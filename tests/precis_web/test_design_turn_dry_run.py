@@ -15,7 +15,7 @@ from precis.store import Store
 from precis_se.atomic.apply import HANDLER_LEVEL_OPS
 from precis_se.atomic.generate import finish_generate, prepare_generate
 from precis_se.ops import SeTree
-from precis_web.design_turn import (
+from precis_se.web.design_turn import (
     _SE_DRY_RUN_PREPARE,
     _SE_DRY_RUN_SKIPPED,
     dry_run_se,
@@ -31,7 +31,7 @@ def test_every_handler_level_op_is_prepared_or_deliberately_skipped() -> None:
     unhandled = roster - set(_SE_DRY_RUN_PREPARE) - _SE_DRY_RUN_SKIPPED
     assert not unhandled, (
         f"handler-level op(s) {sorted(unhandled)} are neither prepared nor "
-        "skipped by precis_web.design_turn.dry_run_se — the pure table would "
+        "skipped by precis_se.web.design_turn.dry_run_se — the pure table would "
         "report them as unknown ops in every workbench proposal"
     )
     # Both tables name only handler-level ops, and never the same one twice.

@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import math
 import re
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -33,6 +32,7 @@ from precis_se.atomic import sites as se_atomic_sites
 from precis_se.atomic.clearance import VDW_RADII_A, AtomCloud
 from precis_se.handler import SeHandler, _render_clearance_digest
 from precis_se.ops import SeTree, apply_ops
+from tests._host import SE_SKILLS_DIR
 
 #: (n,0) zigzag tube radius is n·a/(2π) with a = √3·σ, σ = 1.42 Å —
 #: R(12) ≈ 4.698, R(24) ≈ 9.395, so the coaxial centre-distance gap is
@@ -1257,9 +1257,7 @@ def test_atomic_view_errors_point_at_the_atomic_skill(handler: SeHandler) -> Non
 
 
 def test_se_help_views_list_names_the_atomic_views() -> None:
-    text = (
-        Path(__file__).resolve().parents[1] / "src/precis/data/skills/precis-se-help.md"
-    ).read_text(encoding="utf-8")
+    text = (SE_SKILLS_DIR / "precis-se-help.md").read_text(encoding="utf-8")
     views = next(ln for ln in text.splitlines() if ln.startswith("`tree · block"))
     block = text[text.index(views) :].split("\n\n")[0]
     assert "sites" in block and "precis-se-atomic-help" in block

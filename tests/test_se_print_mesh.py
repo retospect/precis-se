@@ -110,9 +110,9 @@ def test_write_mesh_ships_the_mesh_the_report_judged(tmp_path: Path) -> None:
 
 
 def _dimple_mesh():
-    from tests.test_cad_mesh_check import _ledge_with_plateau_dimple
+    from tests._cad_shapes import ledge_with_plateau_dimple
 
-    return _ledge_with_plateau_dimple()
+    return ledge_with_plateau_dimple()
 
 
 def test_tail_tolerance_follows_the_source_field_pitch(
@@ -317,7 +317,7 @@ def test_flat_bed_ignores_a_non_field_block() -> None:
 def test_slicer_cantilever_findings_error_on_the_foot_warn_on_a_shelf() -> None:
     import manifold3d as m3d
 
-    from tests.test_cad_mesh_check import _block_with_fin, _manifold_mesh
+    from tests._cad_shapes import block_with_fin, manifold_mesh
 
     def findings(v: np.ndarray, f: np.ndarray) -> list[Any]:
         built = se_printing.PrintMesh(parts=[("p", v, f)])
@@ -327,14 +327,14 @@ def test_slicer_cantilever_findings_error_on_the_foot_warn_on_a_shelf() -> None:
             if i.rule == "slicer_cantilever"
         ]
 
-    rounded = findings(*_block_with_fin(rounded_foot=True))
+    rounded = findings(*block_with_fin(rounded_foot=True))
     assert [i.severity for i in rounded] == ["error"]
     assert "cannot reach this layer" in rounded[0].detail
-    assert findings(*_block_with_fin(rounded_foot=False)) == []
+    assert findings(*block_with_fin(rounded_foot=False)) == []
 
     column = m3d.Manifold.cube([4.0, 4.0, 10.0])
     shelf = m3d.Manifold.cube([12.0, 4.0, 0.6]).translate([3.9, 0.0, 5.0])
-    warned = findings(*_manifold_mesh(column + shelf))
+    warned = findings(*manifold_mesh(column + shelf))
     assert [i.severity for i in warned] == ["warn"]
 
 

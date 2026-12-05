@@ -11,19 +11,17 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 import pytest
 
 from precis.dispatch import Hub
 from precis.handlers.skill import SkillHandler, _list_skills
 from precis.mcpd import calls
+from tests._host import SE_DIR, SE_SKILLS_DIR
 
 SKILL = "precis-workspace-help"
-SKILL_FILE = (
-    Path(__file__).resolve().parents[2] / "src/precis/data/skills" / f"{SKILL}.md"
-)
-HANDLER = Path(__file__).resolve().parents[2] / "src/precis_se/handler.py"
+SKILL_FILE = SE_SKILLS_DIR / f"{SKILL}.md"
+HANDLER = SE_DIR / "handler.py"
 
 
 @pytest.fixture

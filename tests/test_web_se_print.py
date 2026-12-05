@@ -162,7 +162,7 @@ def test_page_render_never_calls_print_files(
     """gr537832 — the report pays printsolid's ray-cast volume per block
     (minutes on a realized design), so the page route must not call
     ``print_files`` at all; it renders the empty slot only."""
-    from precis_web.routes import se_print as web_se_print
+    from precis_se.web.routes import se_print as web_se_print
 
     _seed(runtime_with_store, "webprint-nopay")
 
@@ -184,8 +184,8 @@ def test_print_panel_second_call_hits_the_cache(
 ) -> None:
     """The panel is cached by the design's validation identity: a second
     fetch of an unchanged design does not rerun the report."""
-    from precis_web.routes import blocktree_view as bv
-    from precis_web.routes import se_print as web_se_print
+    from precis_se.web.routes import blocktree_view as bv
+    from precis_se.web.routes import se_print as web_se_print
 
     _seed(runtime_with_store, "webprint-cache")
     bv._PRINT_PANEL.clear()
@@ -234,8 +234,8 @@ def test_print_panel_concurrent_requests_compute_once(
 
     import httpx
 
-    from precis_web.routes import blocktree_view as bv
-    from precis_web.routes import se_print as web_se_print
+    from precis_se.web.routes import blocktree_view as bv
+    from precis_se.web.routes import se_print as web_se_print
 
     _seed(runtime_with_store, "webprint-dedup")
     bv._PRINT_PANEL.clear()
@@ -274,8 +274,8 @@ def test_print_panel_concurrent_requests_compute_once(
 def test_print_panel_error_is_not_cached(
     client, runtime_with_store, monkeypatch
 ) -> None:
-    from precis_web.routes import blocktree_view as bv
-    from precis_web.routes import se_print as web_se_print
+    from precis_se.web.routes import blocktree_view as bv
+    from precis_se.web.routes import se_print as web_se_print
 
     _seed(runtime_with_store, "webprint-err")
     bv._PRINT_PANEL.clear()
@@ -302,8 +302,8 @@ def test_print_panel_cache_invalidates_after_a_design_edit(
 ) -> None:
     """An edit changes the validation identity, so the next fetch reruns
     the report instead of serving the stale entry."""
-    from precis_web.routes import blocktree_view as bv
-    from precis_web.routes import se_print as web_se_print
+    from precis_se.web.routes import blocktree_view as bv
+    from precis_se.web.routes import se_print as web_se_print
 
     _seed(runtime_with_store, "webprint-edit")
     bv._PRINT_PANEL.clear()
@@ -334,7 +334,7 @@ def test_se_print_key_is_uncacheable_on_a_transient_cad_sha_failure(
     stable-looking key that must not remember the result."""
     from types import SimpleNamespace
 
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     tree = SimpleNamespace(
         blocks={

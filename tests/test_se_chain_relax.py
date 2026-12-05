@@ -36,7 +36,7 @@ from precis_se.chain.layout import helix_geometry
 from precis_se.chain.relax import op_relax_chain
 from precis_se.handler import SeHandler
 from precis_se.ops import OpError, SeTree, apply_ops
-from precis_web.design_turn import is_auto_apply
+from precis_se.web.design_turn import is_auto_apply
 
 #: The pair's axis separation — the criterion's "starting 6 nm apart".
 PAIR_SPACING_M = 6.0e-9

@@ -62,6 +62,12 @@ _ALLOWED: dict[str, str] = {
         "hexfold structure scene, which is Å-native, into the flow kernel's "
         "metre lengths — the structure-enclave crossing"
     ),
+    "web/routes/blocktree_view.py": (
+        "the 3D page poses a bound structure scene's Å atoms into the "
+        "design's metre world for the atomic overlay — the structure-enclave "
+        "crossing, the same one as atomic/validate.py. The module came into "
+        "this package with the split; it was outside this sweep before"
+    ),
     "datums.py": (
         "region resolution poses the bound structure's Å atoms into the "
         "se metre world (the structure-enclave crossing), and the mol: "

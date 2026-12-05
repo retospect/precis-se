@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -24,6 +23,7 @@ from precis_se.atomic.generators import GENERATORS, GeneratorError
 from precis_se.atomic.generators._types import ENVELOPE_UNIT, GeneratedBlock
 from precis_se.atomic.generators.sp2 import VDW_MARGIN_A
 from precis_se.ops import SeTree
+from tests._host import host_path
 
 TUBE_SPEC = """\
 hexfold 0.1
@@ -324,7 +324,7 @@ def _relaxed_geometry(block: GeneratedBlock) -> tuple[float, float, float]:
 _RELAXED_TOL_A = 0.01
 
 
-_PILLAR_HX = Path(__file__).resolve().parents[1] / "hexfold" / "examples" / "pillar.hx"
+_PILLAR_HX = host_path("hexfold", "examples", "pillar.hx")
 
 _GOLDEN_SPECS = {
     "tube": TUBE_SPEC,

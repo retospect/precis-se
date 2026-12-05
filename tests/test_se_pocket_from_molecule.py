@@ -15,7 +15,6 @@ import json
 import re
 import sys
 import types
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -29,6 +28,7 @@ from precis.structure.cell import Cell
 from precis.structure.scene import Atom as StructAtom
 from precis.structure.scene import Scene as StructScene
 from precis_se.handler import SeHandler
+from tests._host import host_path
 
 _NO = np.array([[0.0, 0.0, 0.0], [1.155, 0.0, 0.0]])
 
@@ -251,7 +251,7 @@ def test_no_backend_measure_is_uncomputable_not_unchecked(
 
 # ── slice 2b: the posed-NO fixture, the op, class hash ───────────────────
 
-_EXAMPLES = Path(__file__).resolve().parents[1] / "hexfold" / "examples"
+_EXAMPLES = host_path("hexfold", "examples")
 
 
 def _generated_structure(store: Store, slug: str, block: Any) -> None:

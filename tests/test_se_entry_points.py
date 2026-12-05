@@ -1,0 +1,120 @@
+"""The package registers with precis-mcp through entry points, and every one
+of them loads.
+
+precis-mcp logs a warning and goes on when an entry point of a plugin fails
+to load, so a broken one would show only as a kind, a job type or a page
+that is silently missing. These tests fail instead.
+"""
+
+from __future__ import annotations
+
+from importlib.metadata import EntryPoint, distribution
+
+import pytest
+
+DIST = "precis-se"
+
+#: group -> the names this package registers under it
+EXPECTED = {
+    "precis.handlers": {"se"},
+    "precis.mcpd_kinds": {"se"},
+    "precis.job_types": {
+        "se_propose_atomic",
+        "se_simp",
+        "se_manufacture",
+        "hexfold_relax",
+        "se_pocket_realize",
+    },
+    "precis.migrations": {"precis_se"},
+    "precis.skills": {"precis_se"},
+    "precis.handle_codes": {"se"},
+    "precis.web": {"se"},
+}
+
+
+def _declared() -> list[EntryPoint]:
+    return list(distribution(DIST).entry_points)
+
+
+def _ids() -> list[str]:
+    return [f"{ep.group}:{ep.name}" for ep in _declared()]
+
+
+def test_groups_and_names() -> None:
+    got: dict[str, set[str]] = {}
+    for ep in _declared():
+        got.setdefault(ep.group, set()).add(ep.name)
+    assert got == EXPECTED
+
+
+@pytest.mark.parametrize("ep", _declared(), ids=_ids())
+def test_entry_point_loads(ep: EntryPoint) -> None:
+    if ep.group == "precis.web":
+        pytest.importorskip("fastapi", reason="the pages need precis-se[web]")
+    assert ep.load() is not None
+
+
+def test_handler_is_the_se_kind() -> None:
+    from precis_se.handler import SeHandler
+
+    (ep,) = [e for e in _declared() if e.group == "precis.handlers"]
+    assert ep.load() is SeHandler
+    assert SeHandler.spec.kind == "se"
+
+
+def test_job_types_carry_their_entry_point_name() -> None:
+    from precis.workers.job_types import JobTypeSpec
+
+    for ep in _declared():
+        if ep.group != "precis.job_types":
+            continue
+        spec = ep.load()
+        if not isinstance(spec, JobTypeSpec):
+            spec = spec()
+        assert isinstance(spec, JobTypeSpec)
+        assert spec.name == ep.name
+
+
+def test_migrations_and_skills_are_packages_with_their_files() -> None:
+    from importlib.resources import files
+
+    sql = [p.name for p in files("precis_se.migrations").iterdir()]
+    assert any(name.endswith(".sql") for name in sql)
+    assert "0001_se_kind.sql" in sql
+    guides = [p.name for p in files("precis_se.skills").iterdir()]
+    assert "precis-se-help.md" in guides
+
+
+def test_precis_sees_the_kind(runtime_with_store, hub_stateless) -> None:
+    """A booted hub holds the kind. It needs a store: without one precis
+    logs "se: store required" and leaves the kind out."""
+    assert "se" in runtime_with_store.hub.kinds
+    assert "se" not in hub_stateless.kinds
+
+
+def test_precis_sees_the_wrapper() -> None:
+    from precis.mcpd.kinds import all_kinds, plugin_kinds
+    from precis_se.mcpd import Se
+
+    assert plugin_kinds().get("se") is Se
+    assert all_kinds().get("se") is Se
+
+
+def test_the_web_app_serves_the_se_pages() -> None:
+    pytest.importorskip("fastapi", reason="the pages need precis-se[web]")
+    from fastapi import FastAPI
+
+    from precis_se.web import STATIC_URL, register
+
+    app = FastAPI()
+    register(app)
+    # by endpoint name: it holds however the installed FastAPI nests the
+    # routes of an included router
+    assert app.url_path_for("se_detail", slug="d") == "/se/d"
+    assert app.url_path_for("se_flow_page", slug="d").startswith("/se/d/")
+    assert app.url_path_for("se_print_download", slug="d", block_fmt="b.stl")
+    assert (
+        app.url_path_for("se_structure_package", slug="d", block_fmt="b.png")
+        == "/se/d/package/b.png"
+    )
+    assert any(getattr(r, "path", "") == STATIC_URL for r in app.routes)

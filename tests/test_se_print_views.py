@@ -6,7 +6,7 @@ pointer lines.
 
 Reuses the seat-clamp fixture (``tests.test_se_fasten_seatclamp`` /
 ``tests.test_se_print_solid``) and the T-shape fixture
-(``tests.test_cad_printability``) — the worked examples se-print-
+(``tests._cad_shapes``) — the worked examples se-print-
 implementer.md names for this rung's acceptance criteria.
 
 No new migration ships with this rung: ``se_blocks.build_frame jsonb`` has
@@ -41,7 +41,7 @@ from precis_se import printing as se_printing
 from precis_se.handler import SeHandler, _render_print_block
 from precis_se.ops import SeTree
 from precis_se.validate import ValidationIssue
-from tests.test_cad_printability import _T_SHAPE
+from tests._cad_shapes import T_SHAPE as _T_SHAPE
 from tests.test_se_fasten_seatclamp import _ensure_fastener_specs, _seat_clamp
 
 #: The one call every component mint response ends with, whatever the rest of

@@ -3,7 +3,6 @@ sheet through ``fuse{reducer}`` + ``opening(port=)``, read by the se path."""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -12,10 +11,9 @@ from hexfold.build import build
 from hexfold.check import check
 from hexfold.report import Severity
 from precis_se.atomic.generators.hexfold_spec import build_hexfold
+from tests._host import host_path
 
-_EXAMPLE = (
-    Path(__file__).resolve().parent.parent / "hexfold/examples/tunnel_two_steps.hx"
-)
+_EXAMPLE = host_path("hexfold", "examples", "tunnel_two_steps.hx")
 
 
 @pytest.fixture(scope="module")

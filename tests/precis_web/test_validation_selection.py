@@ -17,10 +17,10 @@ from precis.structure.cell import Cell
 from precis.structure.scene import Atom, Scene
 from precis_se.handler import SeHandler
 from precis_se.ops import PortSpec, SeBlock, SeTree, compose_world_pose
+from precis_se.web.blocktree_3d import scene_scale
+from precis_se.web.routes import blocktree_view as web
 from precis_web.app import create_app
-from precis_web.blocktree_3d import scene_scale
 from precis_web.config import WebConfig
-from precis_web.routes import blocktree_view as web
 from tests.precis_web.test_blocktree_view import _SE_MIGRATIONS, _apply_migrations
 from tests.test_web_se_atomic3d import _seed_atomic_se, _seed_c60_structure
 

@@ -14,7 +14,7 @@ import numpy as np
 
 from precis_se import catalog, fasten
 from precis_se.ops import ConnectSpec, SeBlock, SeTree
-from precis_web.blocktree_3d import TOOL_VOLUMES_GROUP, tool_volume_group
+from precis_se.web.blocktree_3d import TOOL_VOLUMES_GROUP, tool_volume_group
 
 M4 = {
     "thread_size": "M4",

@@ -17,10 +17,11 @@ from pathlib import Path
 
 import pytest
 
+from tests._host import SE_STATIC_DIR, host_static_dir
 from tests._node import needs_node
 
 _REPO = Path(__file__).resolve().parents[1]
-_STATIC = _REPO / "src" / "precis_web" / "static"
+_STATIC = SE_STATIC_DIR
 
 
 @needs_node
@@ -37,7 +38,11 @@ def test_shared_view_state_smoke() -> None:
 
 
 def _read(name: str) -> str:
-    return (_STATIC / name).read_text(encoding="utf-8")
+    """A script of this package, or one precis-mcp ships
+    (``molecule-core.js``, ``molecule-host.js``)."""
+    own = _STATIC / name
+    path = own if own.is_file() else host_static_dir() / name
+    return path.read_text(encoding="utf-8")
 
 
 def test_every_overlay_mesh_kind_consults_the_shared_eye_state() -> None:

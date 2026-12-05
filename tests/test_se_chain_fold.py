@@ -586,7 +586,7 @@ def test_a_route_that_contradicts_the_mfe_fires_chain_fold_disagree() -> None:
 def test_fold_layout_is_handler_level_and_a_proposal_in_the_web_turn() -> None:
     # Imported in-test: ``precis_web`` needs fastapi, which the host venv
     # skips (the container is where the web turn is exercised).
-    from precis_web.design_turn import is_auto_apply, op_vocabulary
+    from precis_se.web.design_turn import is_auto_apply, op_vocabulary
 
     assert "fold_layout" in HANDLER_LEVEL_OPS
     assert "fold_layout" not in known_ops()
@@ -601,7 +601,7 @@ def test_the_pure_dry_run_skips_fold_layout_without_running_it() -> None:
     pure table, which would report it as an unknown op — and on a host
     without the ``[chain]`` extra running it would raise instead of
     proposing."""
-    from precis_web.design_turn import dry_run_se
+    from precis_se.web.design_turn import dry_run_se
 
     tree = SeTree()
     ops = [{"op": "fold_layout", "strand": "hp", "sequence": HAIRPIN}]

@@ -1,4 +1,4 @@
-"""Pure-function coverage for :mod:`precis_web.blocktree_svg` — the
+"""Pure-function coverage for :mod:`precis_se.web.blocktree_svg` — the
 projection/traversal/colour core behind the se/nm web reader (gr335242
 items 1-3), independent of any store/handler."""
 
@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 
 from precis.blocktree.types import BlockNode, Connect, Tree
-from precis_web.blocktree_svg import (
+from precis_se.web.blocktree_svg import (
     BlockDraw,
     MemberLine,
     build_block_draws,
@@ -108,7 +108,7 @@ def _fork_tree() -> Tree[BlockNode, Connect]:
 
 def test_plan_visibility_envelope_level_collapses_fork_to_a_box() -> None:
     tree = _fork_tree()
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     plan = plan_visibility(tree, children_map(tree), level="envelope", isolate=None)
     assert plan.shown["hub"] == "shape"  # a genuine leaf, never collapsed
@@ -119,7 +119,7 @@ def test_plan_visibility_envelope_level_collapses_fork_to_a_box() -> None:
 
 def test_plan_visibility_interfaces_level_reveals_one_more_layer() -> None:
     tree = _fork_tree()
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     plan = plan_visibility(tree, children_map(tree), level="interfaces", isolate=None)
     assert plan.shown["fork"] == "shape"
@@ -129,7 +129,7 @@ def test_plan_visibility_interfaces_level_reveals_one_more_layer() -> None:
 
 def test_plan_visibility_refined_level_shows_every_leaf() -> None:
     tree = _fork_tree()
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     plan = plan_visibility(tree, children_map(tree), level="refined", isolate=None)
     assert plan.shown["fork"] == "shape"
@@ -139,7 +139,7 @@ def test_plan_visibility_refined_level_shows_every_leaf() -> None:
 
 def test_plan_visibility_isolate_narrows_to_one_subtree() -> None:
     tree = _fork_tree()
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     plan = plan_visibility(tree, children_map(tree), level="refined", isolate="fork")
     assert "hub" not in plan.shown
@@ -149,7 +149,7 @@ def test_plan_visibility_isolate_narrows_to_one_subtree() -> None:
 
 def test_plan_visibility_unknown_isolate_raises_key_error() -> None:
     tree = _fork_tree()
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     with pytest.raises(KeyError):
         plan_visibility(tree, children_map(tree), level="refined", isolate="nope")
@@ -163,7 +163,7 @@ def test_plan_visibility_stops_on_a_stored_parent_cycle() -> None:
         a=BlockNode(name="a", parent="b", envelope="cyl:r1h1"),
         b=BlockNode(name="b", parent="a", envelope="cyl:r1h1"),
     )
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     plan = plan_visibility(tree, children_map(tree), level="refined", isolate="a")
     assert plan.shown == {"a": "shape", "b": "shape"}
@@ -174,7 +174,7 @@ def test_plan_visibility_stops_on_a_stored_parent_cycle() -> None:
 
 def test_plan_visibility_override_reveals_one_subtree_at_a_different_level() -> None:
     tree = _fork_tree()
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     # ambient level collapses everything at the root -- but 'fork' itself
     # is overridden to 'refined', so ITS subtree still shows every leaf.
@@ -193,7 +193,7 @@ def test_plan_visibility_override_reveals_one_subtree_at_a_different_level() -> 
 
 def test_plan_visibility_override_can_collapse_deeper_than_ambient() -> None:
     tree = _fork_tree()
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     plan = plan_visibility(
         tree,
@@ -212,7 +212,7 @@ def test_plan_visibility_override_force_opens_ancestors_to_reach_a_nested_target
     None
 ):
     tree = _fork_tree()
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     # ambient level 'envelope' would normally collapse 'fork' immediately
     # (depth 0) and never even reach 'fork_arm' -- overriding fork_arm's
@@ -232,7 +232,7 @@ def test_plan_visibility_override_force_opens_ancestors_to_reach_a_nested_target
 
 def test_plan_visibility_override_of_unreachable_name_is_silently_dropped() -> None:
     tree = _fork_tree()
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     # isolate narrows to 'fork' -- an override naming 'hub' (outside that
     # subtree) must not raise or otherwise disturb the render.
@@ -249,7 +249,7 @@ def test_plan_visibility_override_of_unreachable_name_is_silently_dropped() -> N
 
 def test_plan_visibility_override_rejects_unknown_level_name() -> None:
     tree = _fork_tree()
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     with pytest.raises(ValueError, match="unknown abstraction level"):
         plan_visibility(
@@ -262,7 +262,7 @@ def test_plan_visibility_override_rejects_unknown_level_name() -> None:
 
 
 def test_descendants_stops_on_a_stored_cycle() -> None:
-    from precis_web.blocktree_svg import _descendants
+    from precis_se.web.blocktree_svg import _descendants
 
     kids = {"a": ["b"], "b": ["a"]}
     assert set(_descendants("a", kids)) == {"b"}
@@ -270,7 +270,7 @@ def test_descendants_stops_on_a_stored_cycle() -> None:
 
 def test_build_block_draws_box_covers_hidden_descendant_extent() -> None:
     tree = _fork_tree()
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     kids = children_map(tree)
     plan = plan_visibility(tree, kids, level="envelope", isolate=None)
@@ -384,7 +384,7 @@ def test_plan_visibility_level_of_records_the_governing_level() -> None:
     None for both), so ``shown`` alone cannot tell them apart — the 3D
     viewer's realized-mesh rung reads ``level_of`` instead."""
     tree = _fork_tree()
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     kids = children_map(tree)
     realized = plan_visibility(tree, kids, level="realized", isolate=None)
@@ -398,7 +398,7 @@ def test_plan_visibility_level_of_records_the_governing_level() -> None:
 
 def test_plan_visibility_level_of_follows_a_subtree_override() -> None:
     tree = _fork_tree()
-    from precis_web.blocktree_svg import children_map
+    from precis_se.web.blocktree_svg import children_map
 
     plan = plan_visibility(
         tree,

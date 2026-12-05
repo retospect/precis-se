@@ -29,9 +29,10 @@ from precis_se.handler import SeHandler
 from precis_web.app import create_app
 from precis_web.config import WebConfig
 from tests._flow_hex import hex_chamber_field, hex_chamber_ops
+from tests._host import SE_STATIC_DIR
 
 _SE_MIGRATIONS = Path(precis_se.__file__).parent / "migrations"
-_STATIC = Path(__file__).resolve().parents[2] / "src" / "precis_web" / "static"
+_STATIC = SE_STATIC_DIR
 
 
 def _apply_migrations(store: Any, directory: Path) -> None:
@@ -71,7 +72,7 @@ def test_flow_tab_loads_hex_chamber_payload(
     _seed_hex(runtime_with_store, store)
     page = flow_client.get("/se/hex_chamber/flow")
     assert page.status_code == 200
-    assert "/static/se-flow-player.js" in page.text
+    assert "/ext/se/se-flow-player.js" in page.text
     assert "/se/hex_chamber/flow.json?block=chamber&amp;pocket=flow" in page.text or (
         "/se/hex_chamber/flow.json?block=chamber\\u0026pocket=flow" in page.text
     )
@@ -169,7 +170,7 @@ def test_player_uses_token_solve_inputs(monkeypatch, store: Any) -> None:
     from types import SimpleNamespace
 
     from precis_se.flow import FlowSpec
-    from precis_web.routes import se_flow
+    from precis_se.web.routes import se_flow
 
     spec = FlowSpec("in", "out", 1.0, cells=120, seed=7, n=240, seed_z=(0.1, 0.4))
     fp = SimpleNamespace(block="c", pocket="flow", spec=spec)

@@ -121,7 +121,7 @@ def _seed_se(runtime_with_store, slug: str = "unicycle_web") -> None:
 
 
 def test_stability_tier_confirmed_mechanism_is_error() -> None:
-    from precis_web.routes.blocktree_view import _stability_tier
+    from precis_se.web.routes.blocktree_view import _stability_tier
 
     assert (
         _stability_tier(
@@ -149,14 +149,14 @@ def test_stability_tier_confirmed_mechanism_is_error() -> None:
 
 def test_stability_tier_tripwire_is_warn_not_error() -> None:
     from precis_se import stability as se_stability
-    from precis_web.routes.blocktree_view import _stability_tier
+    from precis_se.web.routes.blocktree_view import _stability_tier
 
     assert _stability_tier(se_stability.TRIPWIRE_LINE) == "warn"
 
 
 def test_stability_line_partial_is_warn_with_count() -> None:
     from precis_se.stability import StabilityReport
-    from precis_web.routes.blocktree_view import _stability_line
+    from precis_se.web.routes.blocktree_view import _stability_line
 
     kw: dict[str, Any] = dict(
         j=2, b=1, c=0, rank=1, m=0, rb_dim=0, m_internal=0, s=0, verdict="rigid"
@@ -170,7 +170,7 @@ def test_stability_line_partial_is_warn_with_count() -> None:
 
 
 def test_stability_tier_rigid_and_prestress_and_no_members_are_ok() -> None:
-    from precis_web.routes.blocktree_view import _stability_tier
+    from precis_se.web.routes.blocktree_view import _stability_tier
 
     assert _stability_tier("rigid (statically determinate)") == "ok"
     assert (
@@ -601,7 +601,7 @@ def test_se_scene3d_json_shapes_tree_and_connections(
     assert r.status_code == 200
     body = r.json()
 
-    # viewer-toggles fix (precis_web/blocktree_3d.py's module docstring):
+    # viewer-toggles fix (precis_se/web/blocktree_3d.py's module docstring):
     # the root id is now the design's own kind LABEL (``adapter.label``),
     # not the slug — it must equal the vendored treeview's own root path
     # exactly, byte for byte, or nothing under it resolves in
@@ -678,7 +678,7 @@ def test_se_scene3d_json_container_paths_flags_doubled_uid_leaf(
     its own envelope AND visible children — ``fork``, here, which has
     ``fork_arm`` as a visible child — doubles its last path segment
     (``.../<name>/<name> (envelope)``, post viewer-toggles fix — the
-    ``precis_web.blocktree_3d`` module docstring's "container leaf"
+    ``precis_se.web.blocktree_3d`` module docstring's "container leaf"
     convention). That path must be reported in
     ``container_paths`` so the client can default it to translucent, and
     the leaf's own display name must differ from the group's (``"fork
@@ -1015,7 +1015,10 @@ def test_se_block_findings_and_subject_parsing() -> None:
     (:mod:`precis_se.validate`'s own subject conventions), off a bare
     :class:`~precis_se.ops.SeTree` — no store, no HTTP."""
     from precis_se.ops import SeTree, apply_ops
-    from precis_web.routes.blocktree_view import _se_block_findings, _se_finding_blocks
+    from precis_se.web.routes.blocktree_view import (
+        _se_block_findings,
+        _se_finding_blocks,
+    )
 
     names = {"crown", "fork_left"}
     assert _se_finding_blocks("crown.left_socket", names) == ["crown"]
@@ -1204,7 +1207,7 @@ def test_se_note_routes_404_on_unknown_slug(client: TestClient) -> None:
 def test_se_note_rewrite_returns_proposal(
     blocktree_client, runtime_with_store, monkeypatch
 ) -> None:
-    from precis_web.routes import blocktree_view as btv
+    from precis_se.web.routes import blocktree_view as btv
 
     _seed_se(runtime_with_store)
     monkeypatch.setattr(
@@ -1233,7 +1236,7 @@ def test_se_note_rewrite_degrades_to_raw_text_on_llm_failure(
     """Capture must never block on the model: a failed rewrite comes
     back 200 with the raw words, flagged ``degraded`` so the UI says so
     honestly."""
-    from precis_web.routes import blocktree_view as btv
+    from precis_se.web.routes import blocktree_view as btv
 
     _seed_se(runtime_with_store)
 
@@ -1258,7 +1261,7 @@ def test_se_note_rewrite_rejects_empty_comment(
 
 
 def test_note_name_slugs_and_dedupes() -> None:
-    from precis_web.routes.blocktree_view import _note_name
+    from precis_se.web.routes.blocktree_view import _note_name
 
     assert _note_name("question", "Should the hub bore be 17mm?", set()) == (
         "q-should-the-hub-bore"
@@ -1274,7 +1277,7 @@ def test_note_name_slugs_and_dedupes() -> None:
 def test_payload_cache_charges_a_payload_at_its_heap_size() -> None:
     """A cached payload dict costs several times its JSON length in memory,
     so the byte cap charges it at that multiple; a body is charged as is."""
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     payload = {"coords": [[0.1, 0.2, 0.3]] * 10}
     json_len = len(json.dumps(payload, separators=(",", ":")))
@@ -1362,7 +1365,7 @@ def test_se_view3d_page_does_not_compute_heavy_payloads(
     """gr462703 — the HTML shell returns without running the validator or
     building the scene/atomic payloads; those come from their own fetches."""
     _seed_se(runtime_with_store)
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     def boom(*a, **k):
         raise AssertionError("heavy payload computed during the page request")
@@ -1401,7 +1404,7 @@ def test_se_tool_volumes_serves_the_group_and_findings_without_geometry(
     blocktree_client, runtime_with_store, monkeypatch
 ) -> None:
     from precis_se.validate import ValidationIssue
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     issue = ValidationIssue(
         rule="fastener_insertion_path",
@@ -1553,7 +1556,7 @@ def test_view3d_page_renders_the_meshes_toggle_only_with_a_cad_binding(
 
 
 def test_viewer_mesh_budget_counts_cells_and_stops_remaining_blocks() -> None:
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     budget = bv._ViewerMeshBudget(remaining=10)
     assert budget.take(4)
@@ -1575,7 +1578,7 @@ def test_bounded_viewer_pitch_coarsens_until_the_padded_grids_fit() -> None:
     import numpy as np
 
     from precis.cad.fieldmesh import field_grid
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     lo = np.array([0.0, 0.0, 0.0])
     hi = np.array([1.0, 1.0, 1.0])
@@ -1595,7 +1598,7 @@ def test_bounded_viewer_pitch_sums_every_box_the_mesher_will_allocate() -> None:
     import numpy as np
 
     from precis.cad.fieldmesh import field_grid
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     # Two unit boxes at a pitch where each fits the cap alone but the
     # sum does not — the count must be the SUM, not any one grid.
@@ -1630,7 +1633,7 @@ def test_scene3d_meshes_failure_keeps_envelope_and_reports_block(
 ) -> None:
     """A bound design whose mesh backend refuses degrades that block to its
     envelope — never a 500 — and says so in the payload's notes."""
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     def broken(spec: Any, *, pitch: Any = None, lattice: Any = None) -> Any:
         raise RuntimeError("test extraction is not watertight")
@@ -1654,7 +1657,7 @@ def test_scene3d_meshes_impossible_grid_never_meshes_and_explains(
 ) -> None:
     """A padded grid that can never fit the cap degrades to the envelope
     with a visible note — the mesher must not run at all."""
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     def forbidden(spec: Any, *, pitch: Any = None, lattice: Any = None) -> Any:
         pytest.fail("the mesher must not run when the grid can never fit")
@@ -1681,7 +1684,7 @@ def test_scene3d_meshes_budget_exhaustion_falls_back_with_one_counted_note(
     import numpy as np
 
     from precis.handlers.cad import CadHandler
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     CadHandler(hub=runtime_with_store.hub).put(id="box3_web", text=_MESH_CAD)
     ops: list[dict[str, Any]] = [
@@ -1794,7 +1797,7 @@ def _viewer_start_pitch(design: Any) -> float:
     import numpy as np
 
     from precis.cad.relate import _positive_bounds
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     box = _positive_bounds(design, design.whole())
     assert box is not None
@@ -1812,7 +1815,7 @@ def test_scene3d_meshes_cap_counts_the_cutter_inflated_grid(
 
     from precis.cad.fieldmesh import field_grid
     from precis.handlers.cad import CadHandler
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     CadHandler(hub=runtime_with_store.hub).put(id="cutter_web", text=_CUTTER_CAD)
     bv._MESH_CACHE.clear()
@@ -1844,7 +1847,7 @@ def test_scene3d_meshes_budget_is_summed_across_components(
 
     from precis.cad.fieldmesh import field_grid
     from precis.handlers.cad import CadHandler
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     monkeypatch.setattr(bv, "_VIEWER_MESH_CELL_CAP", 40_000)
     CadHandler(hub=runtime_with_store.hub).put(id="trio_web", text=_TRIO_CAD)
@@ -1879,7 +1882,7 @@ def test_scene3d_meshes_smooth_union_counts_the_meshers_padding(
 
     from precis.cad.relate import _bounds
     from precis.handlers.cad import CadHandler
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     CadHandler(hub=runtime_with_store.hub).put(id="blend_web", text=_BLEND_CAD)
     bv._MESH_CACHE.clear()
@@ -1913,7 +1916,7 @@ def test_scene3d_meshes_expand_failure_logs_once_then_serves_the_cache(
     from types import SimpleNamespace
 
     from precis.cad.scene import NodeSpec, SceneSpec
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     # cad_save writes without the put path's eager expand, so a dangling
     # use: reaches the viewer's expand step itself.
@@ -1935,7 +1938,7 @@ def test_scene3d_meshes_expand_failure_logs_once_then_serves_the_cache(
     )
     bv._MESH_CACHE.clear()
     node = SimpleNamespace(bound="broken_web", name="blk")
-    with caplog.at_level(logging.ERROR, logger="precis_web.routes.blocktree_view"):
+    with caplog.at_level(logging.ERROR, logger="precis_se.web.routes.blocktree_view"):
         first = bv._se_realized_component_meshes(store, node)
         second = bv._se_realized_component_meshes(store, node)
     assert first == second

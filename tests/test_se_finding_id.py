@@ -13,7 +13,6 @@ import pytest
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.finding_id import finding_hash
-from precis.pcb.drc import DrcFinding, finding_key
 from precis.store import Store
 from precis_se import finding_id as fid
 from precis_se.handler import SeHandler
@@ -62,6 +61,10 @@ def test_id_is_order_independent_and_ignores_detail() -> None:
 
 def test_se_and_pcb_share_the_hash_rule_shape() -> None:
     assert fid.finding_id("r", "x—y") == finding_hash("r", ["x", "y"])
+    pcb_drc = pytest.importorskip(
+        "precis_pcb.drc", reason="the pcb half needs precis-pcb (precis-se[pcb])"
+    )
+    DrcFinding, finding_key = pcb_drc.DrcFinding, pcb_drc.finding_key
     f = DrcFinding(rule="r", severity="error", where="", detail="", objects=())
     assert finding_key(f) == finding_hash("r", [], None)
 

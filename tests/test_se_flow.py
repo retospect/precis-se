@@ -1035,7 +1035,7 @@ def test_flow_fork_moves_block_declaration_into_physics(store, tmp_path):
 
 
 def test_imported_flow_player_repeats_swarm(store, tmp_path):
-    from precis_web.routes.se_flow import player_payload
+    from precis_se.web.routes.se_flow import player_payload
 
     outcome, _result, _tree = _flow_workspace_run(
         store, tmp_path, cells=120, seed=7, n=240, seed_z=[0.1, 0.4]

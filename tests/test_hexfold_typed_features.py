@@ -7,17 +7,14 @@ every registered type is documented in skill ``precis-hexfold-seams-help``
 from __future__ import annotations
 
 import importlib
-from pathlib import Path
 
 from precis_se.atomic.generators import typed_features
 from precis_se.atomic.generators.fin import build_fin
 from precis_se.atomic.generators.sp3_seam import build_sp3_seam
 from precis_se.atomic.generators.y_junction import build_y_junction
+from tests._host import SE_SKILLS_DIR
 
-_SEAMS_HELP = (
-    Path(__file__).resolve().parents[1]
-    / "src/precis/data/skills/precis-hexfold-seams-help.md"
-)
+_SEAMS_HELP = SE_SKILLS_DIR / "precis-hexfold-seams-help.md"
 
 
 def test_registry_is_the_modules_declarations() -> None:

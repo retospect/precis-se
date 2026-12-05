@@ -104,7 +104,7 @@ def test_the_seven_pure_ops_are_on_the_live_roster() -> None:
 
 
 def test_remove_domain_is_destructive_but_set_domain_is_not() -> None:
-    from precis_web.design_turn import DESTRUCTIVE_SE_OPS
+    from precis_se.web.design_turn import DESTRUCTIVE_SE_OPS
 
     assert "remove_domain" in DESTRUCTIVE_SE_OPS
     # ``clear_chain`` is not, matching ``clear_dof``/``clear_build_frame``:

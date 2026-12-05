@@ -30,10 +30,11 @@ from precis.store import Store
 from precis_se import persist, workspace_import
 from precis_se.handler import SeHandler
 from precis_se.workspace_import import MAX_WS_FILES, import_workspace_run
+from tests._host import host_path
 
 DATA = Path(__file__).resolve().parent / "data"
 FIXTURE = DATA / "two_blocks" / "out"
-EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "hexfold"
+EXAMPLES = host_path("examples", "hexfold")
 
 MAIN_PY = "import precis_geom.out as out\n\nout.block('p')\n"
 

@@ -15,8 +15,13 @@ from __future__ import annotations
 import pathlib
 import re
 
-_STATIC = pathlib.Path(__file__).resolve().parents[2] / "src/precis_web/static"
-_TEMPLATES = _STATIC.parent / "templates"
+from tests._host import SE_STATIC_DIR, SE_TEMPLATES_DIR, host_static_dir
+
+# The viewer's own files ship in this package; ``molecule-core.js`` (the
+# shared molecule renderer the 3D viewer loads) is precis-mcp's.
+_STATIC = SE_STATIC_DIR
+_TEMPLATES = SE_TEMPLATES_DIR
+_HOST_STATIC = host_static_dir()
 
 
 def _read(path: pathlib.Path) -> str:
@@ -27,7 +32,7 @@ def _read(path: pathlib.Path) -> str:
 
 
 def test_surface_material_does_not_write_depth_while_a_ghost() -> None:
-    core = _read(_STATIC / "molecule-core.js")
+    core = _read(_HOST_STATIC / "molecule-core.js")
     surf = re.search(r"const surfMesh = new THREE\.Mesh\((.*?)\);", core, re.S)
     assert surf is not None
     assert "depthWrite: false" in surf.group(1)
@@ -43,7 +48,7 @@ def test_surface_material_does_not_write_depth_while_a_ghost() -> None:
 
 
 def test_overlay_groups_carry_an_explicit_render_order() -> None:
-    core = _read(_STATIC / "molecule-core.js")
+    core = _read(_HOST_STATIC / "molecule-core.js")
     assert "group.renderOrder = _ORDER_ATOMIC;" in core
     assert "targetGroup.renderOrder = _ORDER_TARGET;" in core
     assert "surfMesh.renderOrder = _ORDER_SURFACE;" in core
@@ -134,7 +139,7 @@ def test_se_2d_reader_uses_viewport_js() -> None:
     js = _read(_STATIC / "se-2d.js")
     assert '<object id="se-2d-object"' in tpl
     assert 'data="{{ svg_url }}"' in tpl
-    assert "/static/viewport.js" in tpl and "/static/se-2d.js" in tpl
+    assert "/static/viewport.js" in tpl and "/ext/se/se-2d.js" in tpl
     for name in ("in", "out", "fit", "reset"):
         assert f'data-vp="{name}"' in tpl
     assert "PrecisViewport.attach" in js and "active: true" in js
@@ -179,7 +184,7 @@ def test_no_element_colour_sits_on_a_canvas_background() -> None:
     the unknown-element default — must stand off every canvas the viewer
     renders on: the se page's white/light background and the standalone
     host's dark clear colour (molecule-host.js)."""
-    core = _read(_STATIC / "molecule-core.js")
+    core = _read(_HOST_STATIC / "molecule-core.js")
     table = re.search(r"const _ATOMIC_CPK = \{(.*?)\};", core, re.S)
     assert table is not None
     entries = dict(re.findall(r'(\w+):\s*"(#[0-9a-fA-F]{6})"', table.group(1)))
@@ -226,7 +231,7 @@ def test_strain_stats_carry_the_box_plot_five() -> None:
     """The plot's data: molecule-core's _layerStats returns quartiles,
     Tukey whisker bounds and a capped outlier sample alongside the
     min/max/p95 the rest of the row still reads."""
-    core = _read(_STATIC / "molecule-core.js")
+    core = _read(_HOST_STATIC / "molecule-core.js")
     stats = re.search(r"function _layerStats\(values\) \{(.*?)\n\}", core, re.S)
     assert stats is not None
     body = stats.group(1)
@@ -279,7 +284,7 @@ def test_night_palette_moves_h_and_c_as_asked() -> None:
     C lighter than their day entries — and both stay off the vendored
     dark chrome's #444 backdrop. setNight swaps the live palette through
     the last strain state."""
-    core = _read(_STATIC / "molecule-core.js")
+    core = _read(_HOST_STATIC / "molecule-core.js")
     day_m = re.search(r"const _ATOMIC_CPK = \{(.*?)\};", core, re.S)
     night_m = re.search(r"const _ATOMIC_CPK_NIGHT = \{(.*?)\};", core, re.S)
     assert day_m is not None and night_m is not None

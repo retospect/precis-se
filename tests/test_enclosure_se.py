@@ -16,7 +16,7 @@ from precis_se.atomic.apply import HANDLER_LEVEL_OPS
 from precis_se.enclosure.generator import enclosure_box
 from precis_se.handler import SeHandler
 from precis_se.ops import SeTree
-from precis_web.design_turn import _SE_STORE_AWARE_SIGNATURES, dry_run_se
+from precis_se.web.design_turn import _SE_STORE_AWARE_SIGNATURES, dry_run_se
 
 PARAMS: dict[str, Any] = {"x": 80, "y": 60, "z": 30}
 

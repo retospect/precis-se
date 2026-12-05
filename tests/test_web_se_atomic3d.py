@@ -229,7 +229,7 @@ def _hexagon(
 
 
 def test_strain_arrays_ideal_bond_is_zero_and_non_carbon_is_omitted() -> None:
-    from precis_web.routes.blocktree_view import _strain_arrays
+    from precis_se.web.routes.blocktree_view import _strain_arrays
 
     elements, cart, bonds = _hexagon()
     out = _strain_arrays(elements, cart, bonds)
@@ -324,7 +324,7 @@ def test_atomic3d_json_target_surface_absent_without_meridian(
 def test_target3d_json_etag_304_gzip_and_distinct_body_cache(
     atomic3d_client, runtime_with_store
 ) -> None:
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     bv._ATOMIC3D_CACHE.clear()
     _seed_c60_structure(runtime_with_store, "c60frag8")
@@ -353,7 +353,7 @@ def test_target3d_json_etag_304_gzip_and_distinct_body_cache(
 
 
 def test_atomic3d_numbers_are_quantised_to_an_absolute_step() -> None:
-    from precis_web.routes.blocktree_view import _position_decimals, _round_nested
+    from precis_se.web.routes.blocktree_view import _position_decimals, _round_nested
 
     # Display units are metres x scale: 1e10 makes the unit an Angstrom.
     assert _position_decimals(1e10) == 3
@@ -370,7 +370,7 @@ def test_atomic3d_far_from_origin_keeps_sub_angstrom_resolution(
 ) -> None:
     """A nanometre structure posed 1 m from the origin: relative precision
     would merge the atoms; the absolute step must not."""
-    from precis_web.routes.blocktree_view import _position_decimals
+    from precis_se.web.routes.blocktree_view import _position_decimals
 
     StructureHandler(hub=runtime_with_store.hub).put(
         id="farpair",
@@ -427,7 +427,7 @@ def test_atomic3d_payload_cache_etag_and_invalidation(
     """gr462703 — second request is served from the payload cache (no
     rebuild), an ETag round-trips to a 304, and a changed structure
     revision or ``ATOMIC3D_PAYLOAD_VERSION`` misses."""
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     bv._ATOMIC3D_CACHE.clear()
     calls: list[int] = []
@@ -491,7 +491,7 @@ def test_atomic3d_partial_failure_is_not_cacheable(
     """A block whose payload build raises is skipped, and the partial
     response goes out with no ETag and ``no-store`` — revalidating it would
     serve the broken overlay as a 304 until the structure changed."""
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     bv._ATOMIC3D_CACHE.clear()
 
@@ -516,7 +516,7 @@ def test_atomic3d_body_cache_serves_encoded_bytes(
     """gr462703 verdict 1b — a repeat request serves the cached gzip body
     (no second serialise + compress), and a matching ETag is still a 304
     even when the body is cached."""
-    from precis_web.routes import blocktree_view as bv
+    from precis_se.web.routes import blocktree_view as bv
 
     bv._ATOMIC3D_CACHE.clear()
     compressed: list[int] = []

@@ -43,7 +43,7 @@ from precis_se.chain.export import to_cadnano, to_oxdna, to_scadnano
 from precis_se.chain.layout import helix_geometry
 from precis_se.handler import SeHandler
 from precis_se.ops import SeTree, apply_ops
-from precis_web.design_turn import _SE_STORE_AWARE_SIGNATURES, dry_run_se
+from precis_se.web.design_turn import _SE_STORE_AWARE_SIGNATURES, dry_run_se
 from tests.test_se_chain_origami import _rectangle_tree
 
 SEQ22 = "GCGAATTCGCGATCGCGAATTG"
