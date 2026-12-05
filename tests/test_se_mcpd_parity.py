@@ -6,232 +6,56 @@ every argument the handler takes (its parameters, its ``ARGS`` keys,
 module's ``EXCLUDED`` with a reason that is also a line of
 ``tests/data/mcpd_wrapper_exclusions.se.txt``.
 
-This is the se part of precis-mcp's ``tests/test_mcpd_wrapper_parity.py``.
-That test walks the built-in wrappers only (``precis.mcpd.kinds.KINDS``), so
-since the split nothing there sees this wrapper. The comparison itself is
-precis-mcp's: ``precis.mcpd._inventory``, which its wrapper generator uses
-too.
+precis-mcp's own ``tests/test_mcpd_wrapper_parity.py`` walks only the
+wrappers it ships, so since the split nothing there sees this one. The
+comparison is precis-mcp's public check for a kind package,
+``precis.testing.mcpd_wrapper``; its docstring lists what it covers.
 """
 
 from __future__ import annotations
 
 import ast
 import inspect
-import typing
+from importlib.metadata import entry_points
 from pathlib import Path
-from typing import Any, Literal, get_args, get_origin
 
-import pytest
-from mcp_dispatch import Plugin
-from mcp_dispatch.registry import Action, Package, Registry
-
-from precis.mcpd import _inventory as inventory
-from precis.mcpd.kinds._forward import ARGS_PREFIX
+from precis.testing.mcpd_wrapper import assert_wrapper_parity
 from precis_se import mcpd as wrapper
 from precis_se.handler import SeHandler
 
 KIND = "se"
 EXCLUSIONS_FILE = Path(__file__).parent / "data" / "mcpd_wrapper_exclusions.se.txt"
-MIN_REASON = 20
-SKELETON_MARK = "TODO(mcpd)"
-FORBIDDEN_IMPORTS = (
-    "precis.handlers",
-    "precis.store",
-    "precis.runtime",
-    "precis.dispatch",
-    "precis_se.handler",
-)
-
-VERBS = tuple(inventory.supported_verbs(SeHandler))
 
 
-def _package() -> Package:
-    """The wrapper as the library reflects it: its actions and its search."""
-    return Registry(builtin_skills=False).register(KIND, wrapper.Se)
+def test_the_wrapper_is_in_step_with_the_handler() -> None:
+    assert_wrapper_parity(KIND, wrapper.Se, SeHandler, exclusions_file=EXCLUSIONS_FILE)
 
 
-PACKAGE = _package()
-
-
-def _action(verb: str) -> Action | None:
-    return PACKAGE.search if verb == "search" else PACKAGE.actions.get(verb)
-
-
-def _literal_values(hint: Any) -> set[Any] | None:
-    """The values of a ``Literal`` hint (also inside ``| None``), else None."""
-    if get_origin(hint) is Literal:
-        return set(get_args(hint))
-    found: set[Any] = set()
-    for member in get_args(hint):
-        values = _literal_values(member)
-        if values is not None:
-            found |= values
-    return found or None
-
-
-def test_the_wrapper_is_a_plugin_of_the_se_kind() -> None:
-    assert issubclass(wrapper.Se, Plugin)
-    assert wrapper.KIND == KIND
-    assert inventory.handler_kinds().get(KIND) is SeHandler
-
-
-def test_wrapper_verbs_are_the_handlers_verbs() -> None:
-    have = {
-        name
-        for name, action in PACKAGE.actions.items()
-        if action.fn.__module__ == wrapper.__name__
-    }
-    have |= {"search"} if PACKAGE.search else set()
-    want = set(VERBS)
-    assert have == want, (
-        f"the handler supports {sorted(want)} and the wrapper has actions "
-        f"{sorted(have)}. Missing: {sorted(want - have)}; extra: "
-        f"{sorted(have - want)}."
-    )
-
-
-@pytest.mark.parametrize("verb", VERBS)
-def test_every_handler_argument_is_exposed_or_excluded(verb: str) -> None:
-    action = _action(verb)
-    assert action is not None, f"the wrapper has no action for verb {verb!r}"
-    needed = inventory.argument_set(SeHandler, verb)
-    renames = dict(wrapper.RENAMES.get(verb, {}))
-    for name, target in renames.items():
-        if target.startswith(ARGS_PREFIX):
-            key = target.removeprefix(ARGS_PREFIX)
-            assert target in needed and needed[target].source == "args", (
-                f"se/{verb}: RENAMES sends {name!r} to {target!r}, but `{key}` "
-                "is not a key of the handler's ARGS that collides with a core "
-                "parameter of this verb"
-            )
-    found = inventory.argument_differences(
-        SeHandler,
-        verb,
-        [p.name for p in action.params],
-        list(action.doc.args),
-        renames,
-        wrapper.EXCLUDED.get(verb, {}),
-    )
-    assert not found, (
-        "wrapper out of step with the handler:\n  "
-        + "\n  ".join(found)
-        + "\nFix the parameters, the `Args:` entries, or EXCLUDED of "
-        "src/precis_se/mcpd.py (an exclusion also needs its line in "
-        "tests/data/mcpd_wrapper_exclusions.se.txt)."
-    )
-
-
-def _snapshot() -> set[tuple[str, str, str, str]]:
-    found = set()
-    for line in EXCLUSIONS_FILE.read_text(encoding="utf-8").splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        parts = line.split(None, 3)
-        assert len(parts) == 4, f"a line is `kind verb argument reason`; got {line!r}"
-        found.add((parts[0], parts[1], parts[2], parts[3].strip()))
-    return found
-
-
-def test_exclusions_name_real_arguments_with_a_reason() -> None:
-    for verb, entries in wrapper.EXCLUDED.items():
-        needed = inventory.argument_set(SeHandler, verb)
-        for argument, reason in entries.items():
-            assert argument in needed, (
-                f"se/{verb}: EXCLUDED names {argument!r}, which the handler "
-                f"does not take (it takes {sorted(needed)})"
-            )
-            assert len(reason.strip()) >= MIN_REASON, (
-                f"se/{verb}: the exclusion of {argument!r} needs a reason of "
-                f"at least {MIN_REASON} characters"
-            )
-
-
-def test_exclusions_match_the_reviewed_snapshot() -> None:
-    declared = {
-        (KIND, verb, argument, reason)
-        for verb, entries in wrapper.EXCLUDED.items()
-        for argument, reason in entries.items()
-    }
-    snapshot = _snapshot()
-    added = sorted(declared - snapshot)
-    stale = sorted(snapshot - declared)
-    assert not added and not stale, (
-        f"EXCLUDED in src/precis_se/mcpd.py and {EXCLUSIONS_FILE.name} differ. "
-        f"In the module but not in the file (add a line `kind verb argument "
-        f"reason`): {added}. In the file but not in the module (stale, delete "
-        f"it): {stale}."
-    )
-
-
-@pytest.mark.parametrize("verb", VERBS)
-def test_mode_and_view_literals_cover_the_spec(verb: str) -> None:
-    action = _action(verb)
-    assert action is not None
-    names = {p.name for p in action.params}
-    hints = typing.get_type_hints(action.fn, include_extras=True)
-    facts = inventory.kind_spec_facts(SeHandler)
-
-    if "mode" in names and verb in ("put", "edit"):
-        spec_modes = set(facts.modes if verb == "put" else facts.edit_modes)
-        literal = _literal_values(hints["mode"])
-        if spec_modes:
-            assert literal is not None and spec_modes <= literal, (
-                f"se/{verb}: `mode` must be a Literal covering the handler's "
-                f"modes {sorted(spec_modes)}; got "
-                f"{sorted(literal) if literal else 'no Literal'}."
-            )
-        else:
-            assert literal is None, (
-                f"se/{verb}: the handler declares no modes, so `mode` is a "
-                "plain `str | None` here, not a Literal."
-            )
-
-    if "view" in names:
-        literal = _literal_values(hints["view"])
-        if literal is None:
-            return
-        known = set(facts.views) | set(facts.accepted_views)
-        if verb == "get":
-            assert known <= literal, (
-                f"se/get: `view` is a Literal that lacks "
-                f"{sorted(known - literal)}, which the handler accepts."
-            )
-        else:
-            assert not known or literal <= known, (
-                f"se/{verb}: `view` has values {sorted(literal - known)} that "
-                f"the handler's views {sorted(known)} do not include."
-            )
+def test_the_installed_handler_of_the_kind_is_the_one_compared() -> None:
+    """The check above names ``SeHandler`` itself. This one holds that the
+    handler precis-mcp finds for the kind is that class, and that the
+    comparison passes when the check looks the handler up on its own."""
+    found = [e.load() for e in entry_points(group="precis.handlers") if e.name == KIND]
+    assert found == [SeHandler]
+    assert_wrapper_parity(KIND, wrapper.Se, exclusions_file=EXCLUSIONS_FILE)
 
 
 def test_the_wrapper_does_not_import_the_handler() -> None:
-    """A wrapper only forwards the call: nothing of the handlers, the store
-    or the runtime is imported when an assistant lists its tools."""
-    tree = ast.parse(inspect.getsource(wrapper))
+    """The public check refuses imports of precis-mcp's handlers, store,
+    runtime and dispatcher. The handler of this package is one more: nothing
+    of it is imported when an assistant lists its tools."""
+    forbidden = "precis_se.handler"
     bad = []
-    for node in ast.walk(tree):
+    for node in ast.walk(ast.parse(inspect.getsource(wrapper))):
         if isinstance(node, ast.Import):
             modules = [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.level == 0:
-            modules = [node.module or ""]
         elif isinstance(node, ast.ImportFrom):
-            modules = ["precis_se." + (node.module or "")]
+            parts = (["precis_se"] if node.level else []) + (
+                [node.module] if node.module else []
+            )
+            base = ".".join(parts)
+            modules = [base, *(f"{base}.{alias.name}" for alias in node.names)]
         else:
             continue
-        bad += [
-            m
-            for m in modules
-            if any(m == f or m.startswith(f + ".") for f in FORBIDDEN_IMPORTS)
-        ]
+        bad += [m for m in modules if m == forbidden or m.startswith(forbidden + ".")]
     assert not bad, f"src/precis_se/mcpd.py imports {bad}"
-
-
-def test_no_skeleton_text_is_left() -> None:
-    left = [
-        n
-        for n, line in enumerate(inspect.getsource(wrapper).splitlines(), 1)
-        if SKELETON_MARK in line
-    ]
-    assert not left, (
-        f"src/precis_se/mcpd.py still has {SKELETON_MARK} on lines {left}: an "
-        "assistant reads that text as help."
-    )
