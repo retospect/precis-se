@@ -1,6 +1,6 @@
 """The design-chat panel — design-workbench build, slice 3, the route +
 page half (the engine's own tests are ``tests/test_design_turn.py``).
-The model is a stub: ``precis_web.design_turn._router_call`` is
+The model is a stub: ``precis_se.web.design_turn._router_call`` is
 monkeypatched, so the router is never reached.
 
 * ``POST /se/{slug}/chat`` with two valid pure se ops → 303 → the page
@@ -10,9 +10,8 @@ monkeypatched, so the router is never reached.
   new revision; ``POST /se/{slug}/chat/apply`` → the new revision;
 * chat or apply on ``?rev=1`` of a 2-revision design → 409, no writes,
   the stub never called; the page at ``?rev=1`` hides the panel;
-* ``POST /structure/{slug}/chat`` with an atom op → proposal (hover
-  ``data-atoms``) → apply → ``meta.version`` +1 on the same ref, no
-  ``derived-from`` link;
+* the structure chat (``POST /structure/{slug}/chat``) is precis-mcp's
+  route and engine and is tested there;
 * an empty message → 400; a rejected reply (after its one repair round)
   → 303 to the rejected transcript block, no design write.
 
@@ -36,7 +35,7 @@ from precis.design import history
 from precis.dispatch import Hub
 from precis.handlers.structure import StructureHandler
 from precis_se.handler import SeHandler
-from precis_web import design_turn
+from precis_se.web import design_turn
 from precis_web.app import create_app
 from precis_web.config import WebConfig
 
@@ -298,111 +297,34 @@ def test_empty_message_is_400(client, runtime_with_store, store, stub) -> None:
         client.post("/se/caster_chat/chat", data={"message": "   "}).status_code == 400
     )
     assert client.post("/se/caster_chat/chat", data={}).status_code == 400
-    StructureHandler(hub=Hub(store=store)).put(id="pd_chat", text=_PD)
-    assert (
-        client.post("/structure/pd_chat/chat", data={"message": ""}).status_code == 400
-    )
     assert stub.prompts == []
 
 
 def test_chat_on_a_missing_design_is_404(client, stub) -> None:
     assert client.post("/se/nope/chat", data={"message": "x"}).status_code == 404
-    assert client.post("/structure/nope/chat", data={"message": "x"}).status_code == 404
-
-
-# ── structure ────────────────────────────────────────────────────────────
-
-
-def test_structure_turn_proposes_then_apply_edits_in_place(client, store, stub) -> None:
-    StructureHandler(hub=Hub(store=store)).put(id="pd_chat", text=_PD)
-    ref_id = _ref_id(store, "structure", "pd_chat")
-    assert store.structure_version(ref_id) == 1
-    ops = [{"op": "displace", "atom": "aPd1", "vector": [0.5, 0.0, 0.0]}]
-    stub.reply = _reply(ops, "nudge aPd1 along x")
-    rows_before = _revision_rows(store)
-
-    r = client.post(
-        "/structure/pd_chat/chat", data={"message": "nudge @aPd1", "handles": "aPd1"}
+    assert (
+        client.post("/se/nope/chat/apply", data={"ops": "[]", "turn": ""}).status_code
+        == 404
     )
-    assert r.status_code == 303
-    assert _query(r.headers["location"]) == {"turn": "0"}
-    assert "aPd1 Pd frac=" in stub.prompts[0]
-    # Every structure op is propose-only: no revision, version unchanged.
-    assert _revision_rows(store) == rows_before
-    assert store.structure_version(ref_id) == 1
-
-    page = client.get(r.headers["location"]).text
-    assert 'id="design-chat-proposal"' in page
-    assert 'action="/structure/pd_chat/chat/apply"' in page
-    assert 'data-atoms="aPd1"' in page  # the per-op hover highlight hook
-    assert "nudge aPd1 along x" in page
-
-    r2 = client.post(
-        "/structure/pd_chat/chat/apply",
-        data={"ops": json.dumps(ops), "turn": "design-chat-pd_chat~0"},
-    )
-    assert r2.status_code == 303
-    assert _query(r2.headers["location"]) == {"turn": "0"}
-    # Same ref, version +1 (edit, not derive), no lineage link.
-    assert store.structure_version(ref_id) == 2
-    live = store.get_ref(kind="structure", id="pd_chat")
-    assert live is not None and live.id == ref_id
-    assert (live.meta or {}).get("version") == 2
-    assert store.links_for(ref_id, relation="derived-from") == []
-    revs = history.list_revisions(store, ref_id)
-    assert _revision_rows(store) == rows_before + 1
-    assert revs[-1].rev == 2 and revs[-1].ops == ops
-    assert revs[-1].turn == "design-chat-pd_chat~0"
-
-    page = client.get("/structure/pd_chat").text
-    assert 'id="design-chat-proposal"' not in page
-    assert 'href="/structure/pd_chat?rev=2"' in page
-    # The derive-Apply surface is untouched.
-    assert 'id="sv-proposal"' in page
 
 
-def test_structure_chat_on_a_past_revision_is_refused(client, store, stub) -> None:
-    handler = StructureHandler(hub=Hub(store=store))
-    handler.put(id="pd_chat", text=_PD)
-    handler.edit(
-        id="pd_chat", ops=[{"op": "add_atom", "element": "O", "frac": [0.5, 0.5, 0.5]}]
-    )
-    ref_id = _ref_id(store, "structure", "pd_chat")
-    assert store.structure_version(ref_id) == 2
-    stub.reply = _reply([{"op": "vacancy", "atom": "aO1"}])
-
-    r = client.post("/structure/pd_chat/chat?rev=1", data={"message": "drop the O"})
-    assert r.status_code == 409
-    r2 = client.post(
-        "/structure/pd_chat/chat/apply?rev=1",
-        data={"ops": json.dumps([{"op": "vacancy", "atom": "aO1"}]), "turn": ""},
-    )
-    assert r2.status_code == 409
-    assert stub.prompts == []
-    assert store.structure_version(ref_id) == 2
-    assert store.get_ref(kind="conv", id="design-chat-pd_chat") is None
-
-    past = client.get("/structure/pd_chat?rev=1").text
-    assert 'id="design-chat-readonly"' in past
-    assert 'id="design-chat-form"' not in past
-    current = client.get("/structure/pd_chat?rev=2").text
-    assert 'id="design-chat-form"' in current
+# ── the apply form ───────────────────────────────────────────────────────
 
 
-def test_apply_with_bad_ops_is_400(client, store, stub) -> None:
-    StructureHandler(hub=Hub(store=store)).put(id="pd_chat", text=_PD)
-    r = client.post(
-        "/structure/pd_chat/chat/apply", data={"ops": "not json", "turn": ""}
-    )
+def test_apply_with_bad_ops_is_400(client, runtime_with_store, store, stub) -> None:
+    _seed_se(runtime_with_store, store)
+    before = _revision_rows(store)
+    r = client.post("/se/caster_chat/chat/apply", data={"ops": "not json", "turn": ""})
     assert r.status_code == 400
     r = client.post(
-        "/structure/pd_chat/chat/apply", data={"ops": '{"op": "x"}', "turn": ""}
+        "/se/caster_chat/chat/apply", data={"ops": '{"op": "x"}', "turn": ""}
     )
     assert r.status_code == 400
     # A roster miss on Apply is the engine's rejection, flashed.
     r = client.post(
-        "/structure/pd_chat/chat/apply",
+        "/se/caster_chat/chat/apply",
         data={"ops": json.dumps([{"op": "teleport"}]), "turn": ""},
     )
     assert r.status_code == 303
     assert "unknown op" in _query(r.headers["location"])["chat_error"]
+    assert _revision_rows(store) == before

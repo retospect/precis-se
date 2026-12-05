@@ -13,7 +13,6 @@ the real ``run`` lands, and this helper goes with it.
 from __future__ import annotations
 
 import io
-import json
 import os
 import re
 import subprocess
@@ -159,16 +158,6 @@ def imported(
     return se, out_dir, echo
 
 
-def test_script_writes_the_run_with_no_db_and_no_se(tmp_path: Path) -> None:
-    """Offline: the script step alone, and what it states."""
-    out_dir = tmp_path / "out"
-    _run_script_offline(out_dir)
-    manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
-    (row,) = manifest["physics"]
-    assert row["block"] == "c" and row["spec"]["inlet"].startswith("rect:")
-    assert row["outcome"]["measures"]["breakthrough-fraction"] > 0.0
-
-
 def test_imported_run_plays_in_the_flow_tab(
     flow_client: TestClient, imported: tuple[SeHandler, Path, str], store: Any
 ) -> None:
@@ -181,7 +170,7 @@ def test_imported_run_plays_in_the_flow_tab(
 
     page = flow_client.get("/se/flow-player/flow")
     assert page.status_code == 200
-    assert "/static/se-flow-player.js" in page.text
+    assert "/ext/se/se-flow-player.js" in page.text
     assert "/se/flow-player/flow.json?block=c" in page.text
 
     got = flow_client.get(

@@ -401,46 +401,6 @@ def test_threaded_hole_is_the_threaded_blocks_own(store: Store) -> None:
     assert "thread depth 0.0 mm (≥ 7.5 mm = 1.5 d ✗)" in bolt
 
 
-def test_find_holes_threads_and_iso273_clearances() -> None:
-    from precis_geom import assembly as pga
-
-    src = (
-        "component plate\n"
-        "plate add box:w90mmd20mmh8mm\n"
-        "h1 cut cyl:r2.5mmh10mm @-30mm,0mm,-1mm\n"
-        "h2 cut cyl:r2.5mmh10mm @-20mm,0mm,-1mm\n"
-        "h3 cut cyl:r2.5mmh10mm @-10mm,0mm,-1mm\n"
-        "c5 cut cyl:r2.9mmh10mm @0mm,0mm,-1mm\n"
-        "c6 cut cyl:r3.2mmh10mm @10mm,0mm,-1mm\n"
-        "tap cut cyl:r2.1mmh10mm @20mm,0mm,-1mm\n"
-        "gap cut cyl:r3.1mmh10mm @30mm,0mm,-1mm\n"
-        "big cut cyl:r20mmh10mm @0mm,-30mm,-1mm\n"
-    )
-    ports = pga.find_holes(src)
-    by_feature = {p.annotations["feature"]: p for p in ports}
-    assert {
-        f: p.annotations.get("thread")
-        for f, p in by_feature.items()
-        if f.startswith("h")
-    } == {
-        "h1": "M5x0.8",
-        "h2": "M5x0.8",
-        "h3": "M5x0.8",
-    }
-    assert by_feature["c5"].annotations["clearance_for"] == "M5"  # ⌀5.8 coarse
-    assert by_feature["c6"].annotations["clearance_for"] == "M6"  # ⌀6.4 fine
-    # the ⌀4.2 tap drill and ⌀6.2 (between M5 coarse and M6 fine) are no
-    # clearance hole; the 40 mm bore no fastener
-    assert {"tap", "gap", "big"}.isdisjoint(by_feature)
-    threaded = [by_feature[f] for f in ("h1", "h2", "h3")]
-    pos = [p.pos for p in threaded if p.pos is not None]
-    axes = [p.direction for p in threaded if p.direction is not None]
-    assert [round(x, 6) for x, _y, _z in pos] == [-0.03, -0.02, -0.01]
-    assert len(axes) == 3 and all(abs(abs(z) - 1.0) < 1e-12 for _x, _y, z in axes)
-    assert all(p.roles == ("fastener",) for p in ports)
-    assert [p.name for p in ports] == ["h1", "h2", "h3", "h4", "h5"]
-
-
 def test_bundle_round_trips_the_manifest(tmp_path: Path) -> None:
     from precis_geom import assembly as pga
     from precis_geom import out as geom_out

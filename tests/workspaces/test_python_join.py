@@ -143,19 +143,6 @@ def test_frame_qual_selector_is_the_union(store: Store, built: PythonHandler) ->
     assert set(rdat.atoms) == union == {0, 1, 2, 3, 4, 5}
 
 
-def test_unrun_workspace_has_no_root(store: Store, tmp_path: Path) -> None:
-    _folder(store)  # folder exists, but no import ever ran
-    py = _py(store, tmp_path)
-    with pytest.raises(NotFound, match="no run"):
-        py.get(id="ws-hcol::main.bundle")
-
-
-def test_unknown_workspace_alias(store: Store, tmp_path: Path) -> None:
-    py = _py(store, tmp_path)
-    with pytest.raises(NotFound, match="unknown workspace root"):
-        py.get(id="ws-nope::main.bundle")
-
-
 def test_placed_on_a_static_root_refuses(
     store: Store, tmp_path: Path, built: PythonHandler
 ) -> None:

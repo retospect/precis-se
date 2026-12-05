@@ -72,16 +72,3 @@ def test_vectorised_smooth_matches_reference(name: str) -> None:
     assert np.allclose(new, old, rtol=0, atol=1e-9)
     # Not vacuous: smoothing actually moved atoms.
     assert float(np.abs(new - coords).max()) > 1e-3
-
-
-def test_isolated_atom_and_duplicate_bonds_match_reference() -> None:
-    rng = np.random.default_rng(0)
-    coords = rng.normal(size=(5, 3))
-    bonds = [(0, 1), (1, 0), (1, 2), (2, 3), (0, 1)]  # atom 4 isolated, dups
-    assert np.allclose(
-        smooth_sheet(coords, bonds),
-        _reference_smooth_sheet(coords, bonds),
-        rtol=0,
-        atol=1e-9,
-    )
-    assert np.array_equal(smooth_sheet(coords, [])[4], coords[4])

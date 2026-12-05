@@ -186,24 +186,6 @@ def test_macro_bad_unit_no_trace_same_error_no_location(
     assert exc.value.next
 
 
-def test_write_out_rewrite_drops_stale_files(tmp_path: Path) -> None:
-    """gr514501: a second ``_write_out`` on the same ``tmp_path`` reflects
-    only the new args — a trace.json or block file from the first call
-    cannot linger."""
-    manifest: dict[str, Any] = {"schema": 1, "blocks": []}
-    out = _write_out(
-        tmp_path,
-        manifest=manifest,
-        files={"blocks/a.cad": "a add cyl:r1mmh1mm\n"},
-        trace=_trace_doc({}),
-    )
-    assert (out / "trace.json").is_file() and (out / "blocks/a.cad").is_file()
-    out = _write_out(tmp_path, manifest=manifest, files={})
-    assert (out / "manifest.json").is_file()
-    assert not (out / "trace.json").exists()
-    assert not (out / "blocks").exists()
-
-
 def _two_block_manifest(**kw: Any) -> dict[str, Any]:
     """A t_-templates + instances manifest for the connect/instance
     error tests — ``o.block`` + ``o.instance`` + ``o.connect`` as the

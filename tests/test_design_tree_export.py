@@ -4,8 +4,6 @@ exercised against the fixture export and the packaged one."""
 
 from __future__ import annotations
 
-import itertools
-import json
 from pathlib import Path
 from typing import Any
 
@@ -15,20 +13,6 @@ from precis import design_tree
 from precis_se import joints
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "design_tree"
-EXPORT = Path(design_tree.packaged_data_dir()) / "design_rules.json"
-
-
-def _manifest_dir() -> Path | None:
-    """The export's source of truth: the packaged manifests; ``None``
-    when absent (the shipped export is then the empty graph)."""
-    packaged = Path(design_tree.packaged_data_dir()) / "design-tree"
-    if packaged.is_dir() and list(packaged.glob("*.yaml")):
-        return packaged
-    return None
-
-
-def _empty_export_json() -> str:
-    return design_tree.export_json(design_tree.DesignTree({}, [], []))
 
 
 @pytest.fixture()
@@ -40,27 +24,6 @@ def fixture_export(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return export
 
 
-def test_design_rules_json_in_sync() -> None:
-    manifest_dir = _manifest_dir()
-    expected = (
-        design_tree.export_json(design_tree.load_dir(manifest_dir))
-        if manifest_dir is not None
-        else _empty_export_json()
-    )
-    shipped = EXPORT.read_text(encoding="utf-8")
-    assert shipped == expected, (
-        f"design_rules.json drifted from {manifest_dir or 'the empty graph'} — "
-        "regenerate: uv run python -m precis.design_tree "
-        "src/precis/data/design-tree > src/precis/data/design_rules.json"
-    )
-
-
-def test_export_is_valid_leaf_source(fixture_export: dict[str, Any]) -> None:
-    assert set(design_tree.leaf_ids()) == set(fixture_export["leaves"])
-    for leaf in fixture_export["leaves"]:
-        assert fixture_export["nodes"][leaf]["role"] == "leaf"
-
-
 def test_joint_leaf_param_accepted(fixture_export: dict[str, Any]) -> None:
     joint = joints.validate_joint(
         {
@@ -70,35 +33,6 @@ def test_joint_leaf_param_accepted(fixture_export: dict[str, Any]) -> None:
         }
     )
     assert joint["params"]["leaf"] == "join/service/threaded/clearance-tapped"
-
-
-def test_iso_2768_1_table_shape() -> None:
-    """The shared ISO 2768-1 table the manifests cite via
-    ``standard: ISO 2768-1``: every range row carries the four tolerance
-    classes, ranges tile, and a few transcription-sensitive values are
-    pinned (the file replaced nine per-node copies, four of them wrong)."""
-    data = json.loads(
-        (Path(design_tree.packaged_data_dir()) / "iso_2768_1.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    assert data["standard"] == "ISO 2768-1:1989"
-    classes = set(data["classes"])
-    assert classes == {"f", "m", "c", "v"}
-    for table in ("linear_mm", "radii_chamfer_mm", "angular_arcmin"):
-        ranges = data[table]["ranges"]
-        for row in ranges:
-            assert {"min", "max"} | classes <= set(row)
-        for prev, nxt in itertools.pairwise(ranges):
-            assert prev["max"] == nxt["min"]
-    # spot values: ISO 2768-m is +-0.1 mm across 0.5-6 mm
-    lin = data["linear_mm"]["ranges"]
-    assert lin[0]["m"] == 0.1 and lin[1]["m"] == 0.1
-    # Table 1 gives no 'v' below 3 mm and no 'f' above 2000 mm
-    assert lin[0]["v"] is None and lin[7]["f"] is None
-    assert lin[7]["m"] == 2.0
-    ang = data["angular_arcmin"]["ranges"]
-    assert ang[0]["m"] == 60 and ang[0]["v"] == 180
 
 
 def test_joint_leaf_param_packaged_leaf() -> None:

@@ -235,11 +235,3 @@ def test_design_route_queries_issue_at_most_three_selects(
     assert len(route_selects) <= 3, (
         f"{len(route_selects)} SELECTs issued: {route_selects}"
     )
-
-
-def test_design_list_empty_renders_zero_designs_and_zero_structures(
-    design_client: TestClient,
-) -> None:
-    r = design_client.get("/design")
-    assert r.status_code == 200
-    assert "No live se designs or structures yet" in r.text

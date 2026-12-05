@@ -5,7 +5,6 @@ se-viewer-structure-file-export.md). Round-trips through ``ase.io.read``."""
 from __future__ import annotations
 
 import io
-import json
 
 import numpy as np
 import pytest
@@ -15,7 +14,6 @@ ase_io = pytest.importorskip("ase.io")
 
 from fastapi.testclient import TestClient
 
-from precis.handlers.structure import StructureHandler
 from precis_web.app import create_app
 from precis_web.config import WebConfig
 from tests.test_web_se_atomic3d import (
@@ -41,69 +39,6 @@ def web(store, runtime_with_store, tmp_path) -> TestClient:
 
 def _read(text: str, fmt: str):
     return ase_io.read(io.StringIO(text), format=fmt)
-
-
-def _seed_periodic(runtime_with_store, slug: str) -> None:
-    StructureHandler(hub=runtime_with_store.hub).put(
-        id=slug,
-        text=json.dumps(
-            {
-                "cell": {"a": 4.0, "b": 4.0, "c": 4.0, "pbc": [True, True, True]},
-                "ops": [
-                    {"op": "add_atom", "element": "Cu", "cart": [0.0, 0.0, 0.0]},
-                    {"op": "add_atom", "element": "Cu", "cart": [2.0, 2.0, 0.0]},
-                ],
-            }
-        ),
-    )
-
-
-def test_structure_export_xyz_and_pdb_round_trip(
-    web,
-    runtime_with_store,
-) -> None:
-    _seed_c60_structure(runtime_with_store, "c60exp")
-    for fmt, ase_fmt in (("xyz", "extxyz"), ("pdb", "proteindatabank")):
-        r = web.get(f"/structure/c60exp/export.{fmt}")
-        assert r.status_code == 200
-        assert (
-            r.headers["content-disposition"] == f'attachment; filename="c60exp.{fmt}"'
-        )
-        atoms = _read(r.text, ase_fmt)
-        assert len(atoms) == 60
-        got = np.sort(atoms.get_positions().round(3), axis=0)
-        want = np.sort(np.asarray(_C60.coords).round(3), axis=0)
-        assert np.allclose(got, want, atol=1e-3)
-
-
-def test_structure_export_links_follow_periodicity(
-    web,
-    runtime_with_store,
-) -> None:
-    _seed_c60_structure(runtime_with_store, "c60links")
-    _seed_periodic(runtime_with_store, "cubulk")
-
-    free = web.get("/structure/c60links").text
-    assert 'id="sv-export-xyz"' in free
-    assert 'id="sv-export-pdb"' in free
-    assert 'id="sv-export-cif"' not in free
-
-    bulk = web.get("/structure/cubulk").text
-    assert 'id="sv-export-xyz"' in bulk
-    assert 'id="sv-export-cif"' in bulk
-    assert 'id="sv-export-pdb"' not in bulk
-
-    r = web.get("/structure/cubulk/export.cif")
-    assert r.status_code == 200
-    atoms = _read(r.text, "cif")
-    assert len(atoms) == 2
-    assert all(atoms.pbc)
-
-
-def test_structure_export_404s(web, runtime_with_store) -> None:
-    _seed_c60_structure(runtime_with_store, "c60four")
-    assert web.get("/structure/nope/export.xyz").status_code == 404
-    assert web.get("/structure/c60four/export.mol").status_code == 404
 
 
 def test_se_atoms_xyz_one_block_60_atoms_inside_envelope(

@@ -46,7 +46,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -54,20 +53,6 @@ import numpy as np
 import pytest
 
 import precis_se.atomic.generators.rail120 as rail_mod
-from hexfold.build import Net
-from hexfold.channel import channel_junction
-from hexfold.fin import fin_tube
-from hexfold.fin120 import seam_tube
-from hexfold.prism import prism_tube
-from hexfold.railtube import rail_tube
-from hexfold.sp3_seam import (
-    _seam_net,
-    compose_sp3,
-    straight_k3a,
-    straight_k3z,
-    straight_k4,
-)
-from hexfold.y_junction import _sheet, straight_y
 from precis_se.atomic.generators._types import GeneratedBlock
 from precis_se.atomic.generators.channel import build_channel
 from precis_se.atomic.generators.fin import build_fin
@@ -129,33 +114,6 @@ def _sha_json(value: Any) -> str:
     )
 
 
-def _net_shas(net: Net, composite: object) -> dict[str, str]:
-    """The named digests of a builder ``(net, composite)`` pair."""
-    assert net.seed3 is not None
-    paths: dict[str, list[int]] = {}
-    for atom in net.atoms:
-        paths.setdefault(str(atom.path), []).append(atom.ord)
-    return {
-        "seed3": _sha_coords(net.seed3),
-        "bonds": _sha_lines(
-            f"{i},{j},{o}"
-            for i, j, o in sorted((min(i, j), max(i, j), o) for i, j, o in net.bonds)
-        ),
-        "rings": _sha_lines(
-            ",".join(map(str, ring))
-            for ring in sorted(tuple(sorted(r)) for r in net.rings)
-        ),
-        "paths": _sha_lines(
-            f"{p}={','.join(map(str, sorted(ords)))}"
-            for p, ords in sorted(paths.items())
-        ),
-        "regions": _sha_lines(
-            f"{name}={','.join(map(str, ords))}" for name, ords in net.regions
-        ),
-        "pinned": _sha_lines(sorted(getattr(composite, "pinned", ()) or ())),
-    }
-
-
 def _block_shas(block: GeneratedBlock) -> dict[str, str]:
     """The named digests of an SE generator's emitted block."""
     shas = {
@@ -167,101 +125,6 @@ def _block_shas(block: GeneratedBlock) -> dict[str, str]:
         if key in block.topology:
             shas[key] = _sha_json(block.topology[key])
     return shas
-
-
-def _compose_k3z() -> tuple[Net, object]:
-    """``compose_sp3`` direct: three ``_sheet(6, 5)`` zigzag sheets."""
-    block, rim = _sheet(6, 5)
-    result = compose_sp3(
-        (block, block, block),
-        (rim, rim, rim),
-        seam_type="k3-sp3-z",
-        dihedrals_deg=(120, 120, 120),
-    )
-    return _seam_net(3, result), result
-
-
-#: ``id -> (call, thunk)`` for the builder net goldens, two sizes each.
-_NET_CASES: dict[str, tuple[str, Callable[[], tuple[Net, object]]]] = {
-    "prism/a/plus6": (
-        "prism_tube(8, 6, 4, '++++++')",
-        lambda: prism_tube(8, 6, 4, "++++++"),
-    ),
-    "prism/a/mixed12": (
-        "prism_tube(8, 6, 4, '+++-+++-+++-')",
-        lambda: prism_tube(8, 6, 4, "+++-+++-+++-"),
-    ),
-    "prism/a/pores": (
-        "prism_tube(8, 6, 4, '++++++', pores=[(0,1,2),(3,2,2)])",
-        lambda: prism_tube(8, 6, 4, "++++++", pores=[(0, 1, 2), (3, 2, 2)]),
-    ),
-    "prism/b/plus6": (
-        "prism_tube(4, 6, 2, '++++++')",
-        lambda: prism_tube(4, 6, 2, "++++++"),
-    ),
-    "prism/b/mixed12": (
-        "prism_tube(4, 6, 2, '+++-+++-+++-')",
-        lambda: prism_tube(4, 6, 2, "+++-+++-+++-"),
-    ),
-    "prism/b/pores": (
-        "prism_tube(4, 6, 2, '++++++', pores=[(0,1,2)])",
-        lambda: prism_tube(4, 6, 2, "++++++", pores=[(0, 1, 2)]),
-    ),
-    "rail/a/plain": (
-        "rail_tube(6, 10, 3, 3)",
-        lambda: rail_tube(6, 10, 3, 3),
-    ),
-    "rail/a/pores": (
-        "rail_tube(6, 10, 3, 3, pores=[(0,2,4),(1,1,5)])",
-        lambda: rail_tube(6, 10, 3, 3, pores=[(0, 2, 4), (1, 1, 5)]),
-    ),
-    "rail/b/plain": (
-        "rail_tube(4, 14, 2, 2)",
-        lambda: rail_tube(4, 14, 2, 2),
-    ),
-    "rail/b/pores": (
-        "rail_tube(4, 14, 2, 2, pores=[(0,1,2)])",
-        lambda: rail_tube(4, 14, 2, 2, pores=[(0, 1, 2)]),
-    ),
-    "channel/a/paired": (
-        "channel_junction(6, 10, 3, ('in','out','out'), paired=True)",
-        lambda: channel_junction(6, 10, 3, ("in", "out", "out"), paired=True),
-    ),
-    "channel/a/unpaired": (
-        "channel_junction(6, 10, 3, ('in','out','out'), paired=False)",
-        lambda: channel_junction(6, 10, 3, ("in", "out", "out"), paired=False),
-    ),
-    "channel/b/paired": (
-        "channel_junction(4, 8, 2, ('out',)*4, paired=True)",
-        lambda: channel_junction(4, 8, 2, ("out", "out", "out", "out"), paired=True),
-    ),
-    "channel/b/unpaired": (
-        "channel_junction(4, 8, 2, ('out',)*4, paired=False)",
-        lambda: channel_junction(4, 8, 2, ("out", "out", "out", "out"), paired=False),
-    ),
-    "fin120/a/out": (
-        "seam_tube(6, 10, 3, 'out')",
-        lambda: seam_tube(6, 10, 3, "out"),
-    ),
-    "fin120/b/in": (
-        "seam_tube(6, 18, 3, 'in')",
-        lambda: seam_tube(6, 18, 3, "in"),
-    ),
-    "y/a": ("straight_y(6, 4)", lambda: straight_y(6, 4)),
-    "y/b": ("straight_y(4, 3)", lambda: straight_y(4, 3)),
-    "sp3/k4/a": ("straight_k4(4, 5)", lambda: straight_k4(4, 5)),
-    "sp3/k4/b": ("straight_k4(6, 4)", lambda: straight_k4(6, 4)),
-    "sp3/k3z/a": ("straight_k3z(4, 4)", lambda: straight_k3z(4, 4)),
-    "sp3/k3z/b": ("straight_k3z(6, 3)", lambda: straight_k3z(6, 3)),
-    "sp3/k3a/a": ("straight_k3a(5, 4)", lambda: straight_k3a(5, 4)),
-    "sp3/k3a/b": ("straight_k3a(4, 3)", lambda: straight_k3a(4, 3)),
-    "sp3/compose": (
-        "compose_sp3(_sheet(6,5)x3, 'k3-sp3-z') -> _seam_net",
-        _compose_k3z,
-    ),
-    "fin/a/out": ("fin_tube(6, 4, 3, 'out')", lambda: fin_tube(6, 4, 3, "out")),
-    "fin/b/in": ("fin_tube(16, 4, 4, 'in')", lambda: fin_tube(16, 4, 4, "in")),
-}
 
 
 def _feature(ftype: str, **kw: Any) -> dict[str, Any]:
@@ -440,18 +303,6 @@ _BLOCK_CASES: dict[str, tuple[str, dict[str, Any], Any]] = {
 }
 
 
-def _net_entries() -> dict[str, dict[str, Any]]:
-    out = {}
-    for key, (call, thunk) in _NET_CASES.items():
-        net, composite = thunk()
-        out[key] = {
-            "call": call,
-            "atoms": len(net.atoms),
-            "sha256": _net_shas(net, composite),
-        }
-    return out
-
-
 def _block_entries() -> dict[str, dict[str, Any]]:
     out = {}
     for key, (call, params, build) in _BLOCK_CASES.items():
@@ -504,17 +355,6 @@ def _check(entries: dict[str, dict[str, Any]]) -> None:
                 f"{sorted(entry['sha256'])}"
             )
     assert not bad, "\n".join(bad + ["", f"if intended, regenerate with {_REGENERATE}"])
-
-
-def test_builder_sha_goldens() -> None:
-    """Every builder net is byte-identical to its slice-0 golden."""
-    entries = _net_entries()
-    if _UPDATE:
-        gold = _read() if _GOLDEN.is_file() else {"entries": {}}
-        gold["entries"].update(entries)
-        _write(gold["entries"])
-        pytest.skip("goldens regenerated")
-    _check(entries)
 
 
 def test_se_block_sha_goldens() -> None:

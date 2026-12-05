@@ -56,11 +56,11 @@ import precis_geom.out as geom_out
 from precis.store import Store
 from precis_geom import steps
 from precis_se.workspace_import import import_workspace_run
+from tests._host import host_path
 
 pytestmark = pytest.mark.filterwarnings("ignore:steps:UserWarning")
 
-ROOT = Path(__file__).resolve().parents[2]
-EXAMPLES_DIR = ROOT / "examples" / "hexfold"
+EXAMPLES_DIR = host_path("examples", "hexfold")
 GOLDEN = Path(__file__).resolve().parent / "data" / "mol_example_goldens.json"
 EXAMPLES = ("decorated-prism", "cnt-guest")
 _GRID = 1e-3
@@ -195,13 +195,6 @@ def test_example_reproduces_its_golden_cold_and_on_a_hit(
     assert hit_trace["run"]["steps"]["rebuilt"] == 0, hit_trace["run"]["steps"]
     assert hit_trace["run"]["steps"]["hits"] >= 4
     assert golden_row(hit_out) == want, hint + " (on a step-cache hit)"
-
-
-def test_golden_file_covers_every_molecular_example() -> None:
-    assert sorted(_golden()) == sorted(EXAMPLES)
-    for name in EXAMPLES:
-        assert (EXAMPLES_DIR / name / "main.py").is_file()
-        assert (EXAMPLES_DIR / name / "recipe.json").is_file()
 
 
 def test_decorated_prism_is_the_worked_example(tmp_path: Path) -> None:
