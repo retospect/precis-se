@@ -300,18 +300,16 @@ def _owned_conv(
     ownership metadata remain readable through that link. Append may initialize
     a metadata-owned empty conversation while holding its ordered parent locks.
     """
-    with nullcontext(conn) if conn is not None else store.pool.connection() as c:
+    with nullcontext(conn) if conn is not None else host_of(store).reading() as c:
         conv = host_of(store).records.get(
             "conv", conv_slug(slug, kind=kind), include_retired=True, tx=c
         )
         if conv is None:
             return None
         parent = host_of(store).records.get(kind, slug, tx=c)
-        links = c.execute(
-            "SELECT dst_ref_id FROM links WHERE src_ref_id=%s AND relation='related-to' "
-            "ORDER BY dst_ref_id" + (" FOR UPDATE" if allow_empty else ""),
-            (conv.id,),
-        ).fetchall()
+        links = host_of(store).links.targets(
+            conv.id, "related-to", for_update=allow_empty, tx=c
+        )
         meta = conv.meta or {}
         exact_meta = meta.get("design_kind") == kind and meta.get("design") == slug
         legacy_meta = meta.get("design_kind") in (None, kind) and meta.get(
@@ -320,7 +318,7 @@ def _owned_conv(
         parent_ok = parent is not None and (
             expected_ref_id is None or parent.id == expected_ref_id
         )
-        linked = parent_ok and links == [(parent.id,)]
+        linked = parent_ok and links == [parent.id]
         empty = (
             allow_empty
             and parent_ok

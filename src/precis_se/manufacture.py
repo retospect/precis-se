@@ -2083,10 +2083,8 @@ def _record_failure(
 ) -> None:
     try:
         with host_of(store).designs.mutation(ref_id) as conn:
-            row = conn.execute(
-                "SELECT meta FROM refs WHERE ref_id = %s", (ref_id,)
-            ).fetchone()
-            existing = dict(((row[0] if row else None) or {}).get(META_KEY) or {})
+            header = host_of(store).designs.header(ref_id, tx=conn)
+            existing = dict((header[1] if header else {}).get(META_KEY) or {})
             existing["failed"] = {
                 "cad": cad_slug,
                 "retired": retired,
@@ -2174,11 +2172,9 @@ def realize_manufacture(
                     }
                 ],
             )
-            row = conn.execute(
-                "SELECT title, meta FROM refs WHERE ref_id = %s", (ref_id,)
-            ).fetchone()
-            meta_now = dict((row[1] if row else None) or {})
-            title_now = (row[0] if row else None) or design_slug
+            header = host_of(store).designs.header(ref_id, tx=conn)
+            meta_now = dict(header[1]) if header else {}
+            title_now = (header[0] if header else None) or design_slug
             description = str(meta_now.get("description") or "").strip()
             host_of(store).designs.save(
                 ref_id=ref_id,

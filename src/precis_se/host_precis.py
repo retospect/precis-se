@@ -9,13 +9,18 @@ asked. Two arguments are renamed on the way: ``tx`` is the store's
 ``conn``, ``include_retired`` its ``include_deleted``.
 
 The designs are the rows of the ``se_*`` tables: :class:`_Designs` hands
-the tree operations to :mod:`precis_se.persist`.
+the tree operations and the other statements on those rows to
+:mod:`precis_se.persist`.
+
+A few operations have no operation of the store behind them and are a
+statement on precis-mcp's tables. Those statements are here and nowhere
+else in the package; their entry in ``_OPS`` is ``pool``.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from precis_se import persist
@@ -56,6 +61,13 @@ class _Need:
             target = getattr(target, name)
         return True
 
+    def _on(self, tx: Tx) -> Any:
+        """The unit of work the caller is in, or a connection of the pool
+        for one statement."""
+        if tx is _UNSET or tx is None:
+            return self._store.pool.connection()
+        return nullcontext(tx)
+
 
 class _Designs(_Need):
     __slots__ = ()
@@ -69,6 +81,13 @@ class _Designs(_Need):
         "save": "tx",
         "retire": "tx",
         "provenance": "pool",
+        "header": "pool",
+        "set_header": "pool",
+        "merge_meta": "pool",
+        "slug_of": "pool",
+        "block_uids": "pool",
+        "overview": "pool",
+        "completion_snapshot": "pool",
     }
 
     def find(
@@ -125,6 +144,37 @@ class _Designs(_Need):
             self._store, **_given(ref_id=ref_id, margin_only=margin_only)
         )
 
+    def header(
+        self, ref_id: int, *, tx: Tx = _UNSET
+    ) -> tuple[str | None, dict[str, Any]] | None:
+        return persist.design_header(self._store, ref_id, **_given(conn=tx))
+
+    def set_header(
+        self, ref_id: int, *, title: str, meta: dict[str, Any], tx: Tx = _UNSET
+    ) -> None:
+        persist.set_design_header(
+            self._store, ref_id, title=title, meta=meta, **_given(conn=tx)
+        )
+
+    def merge_meta(
+        self, ref_id: int, patch: dict[str, Any], *, tx: Tx = _UNSET
+    ) -> None:
+        persist.merge_design_meta(self._store, ref_id, patch, **_given(conn=tx))
+
+    def slug_of(self, ref_id: int) -> str | None:
+        return persist.design_slug(self._store, ref_id)
+
+    def block_uids(self, ref_id: int) -> dict[str, int]:
+        return persist.block_uids(self._store, ref_id)
+
+    def overview(self, *, limit: int) -> list[dict[str, Any]]:
+        return persist.design_overview(self._store, limit=limit)
+
+    def completion_snapshot(self, ref_id: int, *, tx: Tx = _UNSET) -> Any:
+        from precis_se import completion
+
+        return completion.se_completion_snapshot(self._store, ref_id, **_given(conn=tx))
+
 
 class _Records(_Need):
     __slots__ = ()
@@ -137,6 +187,7 @@ class _Records(_Need):
         "patch_meta": "update_ref",
         "retire": "retire_ref",
         "restore": "restore_ref",
+        "kind_of": "pool",
     }
 
     def get(
@@ -190,6 +241,13 @@ class _Records(_Need):
 
     def restore(self, ref_id: int, *, tx: Tx = _UNSET) -> bool:
         return self._store.restore_ref(ref_id, **_given(conn=tx))
+
+    def kind_of(self, ref_id: int) -> str | None:
+        with self._store.pool.connection() as conn:
+            row = conn.execute(
+                "SELECT kind FROM refs WHERE ref_id = %s", (ref_id,)
+            ).fetchone()
+        return str(row[0]) if row is not None else None
 
 
 class _Structures(_Need):
@@ -266,6 +324,7 @@ class _Catalogue(_Need):
         "board_features": "pcb_features_list",
         "reaction_precedents": "rxn_precedent_count",
         "taxon_start_nodes_reached": "taxon_start_nodes_reached",
+        "design_tree_finding": "pool",
     }
 
     def component_values(self, ref_id: int) -> dict[str, Any]:
@@ -295,6 +354,16 @@ class _Catalogue(_Need):
     def taxon_start_nodes_reached(self, ref_id: int) -> list[int]:
         return self._store.taxon_start_nodes_reached(ref_id)
 
+    def design_tree_finding(self, node_id: str) -> int | None:
+        with self._store.pool.connection() as conn:
+            row = conn.execute(
+                "SELECT ref_id FROM refs WHERE kind = 'finding' "
+                "AND meta->'dtree'->>'id' = %s AND retired_at IS NULL "
+                "ORDER BY ref_id LIMIT 1",
+                (node_id,),
+            ).fetchone()
+        return int(row[0]) if row is not None else None
+
 
 class _Links(_Need):
     __slots__ = ()
@@ -305,6 +374,7 @@ class _Links(_Need):
         "neighbourhood": "neighbourhood",
         "tags": "tags_for",
         "add_tag": "add_tag",
+        "targets": "pool",
     }
 
     def of(
@@ -331,6 +401,44 @@ class _Links(_Need):
     def add_tag(self, ref_id: int, tag: Any, *, set_by: str, tx: Tx = _UNSET) -> None:
         self._store.add_tag(ref_id, tag, set_by=set_by, **_given(conn=tx))
 
+    def targets(
+        self,
+        ref_id: int,
+        relation: str,
+        *,
+        for_update: bool = _UNSET,
+        tx: Tx = _UNSET,
+    ) -> list[int]:
+        sql = (
+            "SELECT dst_ref_id FROM links WHERE src_ref_id=%s AND relation=%s "
+            "ORDER BY dst_ref_id"
+        )
+        if for_update is not _UNSET and for_update:
+            sql += " FOR UPDATE"
+        with self._on(tx) as conn:
+            rows = conn.execute(sql, (ref_id, relation)).fetchall()
+        return [int(r[0]) for r in rows]
+
+
+#: The folder of a workspace and its files: the rows
+#: :mod:`precis.handlers._python_ws` reads for the ``ws-<slug>`` python
+#: roots (``_FOLDER_SQL``/``_FILES_SQL``). precis cannot import precis_se,
+#: so the reader keeps its own copy; keep these aligned with it.
+_WS_FOLDER_SQL = """
+SELECT r.ref_id, r.meta FROM refs r
+WHERE r.kind = 'folder' AND r.retired_at IS NULL
+  AND (r.meta->'workspace'->>'slug' = %s
+       OR EXISTS (SELECT 1 FROM ref_identifiers ri
+                   WHERE ri.ref_id = r.ref_id AND ri.id_kind = 'cite_key'
+                     AND ri.id_value = %s))
+"""
+_WS_FILES_SQL = """
+SELECT ref_id,
+       COALESCE(meta->>'workspace_path', meta->>'harvest_orig_path')
+  FROM refs
+ WHERE parent_id = %s AND kind = 'plaintext' AND retired_at IS NULL
+"""
+
 
 class _Text(_Need):
     __slots__ = ()
@@ -341,6 +449,9 @@ class _Text(_Need):
         "insert_chunks": "chunks.insert_chunks",
         "create_draft": "drafts.create_draft",
         "add_draft_chunks": "drafts.add_chunks",
+        "next_ord": "pool",
+        "workspace_folders": "pool",
+        "workspace_files": "pool",
     }
 
     def search(self, **query: Any) -> list[Any]:
@@ -364,6 +475,30 @@ class _Text(_Need):
 
     def add_draft_chunks(self, **chunk: Any) -> Any:
         return self._store.drafts.add_chunks(**chunk)
+
+    def next_ord(self, ref_id: int, *, tx: Tx = _UNSET) -> int:
+        with self._on(tx) as conn:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(ord), -1) + 1 FROM chunks WHERE ref_id = %s",
+                (ref_id,),
+            ).fetchone()
+        return int(row[0])
+
+    def workspace_folders(
+        self, workspace: str, *, tx: Tx = _UNSET
+    ) -> list[tuple[int, dict[str, Any] | None]]:
+        with self._on(tx) as conn:
+            rows = conn.execute(
+                _WS_FOLDER_SQL, (workspace, f"ws-{workspace}")
+            ).fetchall()
+        return [(int(r[0]), r[1]) for r in rows]
+
+    def workspace_files(
+        self, folder_id: int, *, tx: Tx = _UNSET
+    ) -> list[tuple[int, str | None]]:
+        with self._on(tx) as conn:
+            rows = conn.execute(_WS_FILES_SQL, (folder_id,)).fetchall()
+        return [(int(r[0]), r[1]) for r in rows]
 
 
 class PrecisHost(Host):
@@ -408,6 +543,9 @@ class PrecisHost(Host):
 
     def atomic(self) -> AbstractContextManager[Any]:
         return self.store.atomic()
+
+    def reading(self) -> AbstractContextManager[Tx]:
+        return self.store.pool.connection()
 
 
 NEEDS: dict[str, type[_Need]] = {

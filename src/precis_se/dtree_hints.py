@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from precis import design_tree as core_design_tree
 from precis.mcpd.verbcall import render_verb
+from precis_se.host import host_of
 
 if TYPE_CHECKING:
     from precis.store import Store
@@ -156,17 +157,10 @@ def _finding_ref_id(store: Store, leaf_id: str) -> int | None:
     lookup fault degrades to the search row — the hint is a courtesy on
     a write that already succeeded."""
     try:
-        with store.pool.connection() as conn:
-            row = conn.execute(
-                "SELECT ref_id FROM refs WHERE kind = 'finding' "
-                "AND meta->'dtree'->>'id' = %s AND retired_at IS NULL "
-                "ORDER BY ref_id LIMIT 1",
-                (leaf_id,),
-            ).fetchone()
+        return host_of(store).catalogue.design_tree_finding(leaf_id)
     except Exception as exc:
         log.warning("se: leaf-hint finding lookup failed: %s", exc)
         return None
-    return int(row[0]) if row is not None else None
 
 
 def _has_principles(tree: SeTree, block: str) -> bool:

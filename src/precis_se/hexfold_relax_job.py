@@ -1059,7 +1059,7 @@ def _dispatch(ctx: Any, spec: Any) -> None:
     executor = str((ctx.meta or {}).get("executor") or "")
     node = os.environ.get("PRECIS_NODE")
     budget: float | None = None
-    with ctx.store.pool.connection() as _conn:
+    with host_of(ctx.store).reading() as _conn:
         budget = slice_budget_s(_conn, executor)
     yield_due = {"due": False}
 
@@ -1071,7 +1071,7 @@ def _dispatch(ctx: Any, spec: Any) -> None:
             return
         if time.monotonic() - started < budget:
             return
-        with ctx.store.pool.connection() as conn:
+        with host_of(ctx.store).reading() as conn:
             if lane_has_waiters(
                 conn,
                 executor=executor,

@@ -453,11 +453,7 @@ def unknown_keys(
 def _kind_for_ref_id(store: Any, ref_id: int | None) -> str | None:
     if ref_id is None:
         return None
-    with store.pool.connection() as conn:
-        row = conn.execute(
-            "SELECT kind FROM refs WHERE ref_id = %s", (ref_id,)
-        ).fetchone()
-    return str(row[0]) if row is not None else None
+    return host_of(store).records.kind_of(ref_id)
 
 
 def _display_source(store: Any, row: dict[str, Any]) -> str | None:

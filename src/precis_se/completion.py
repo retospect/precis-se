@@ -28,6 +28,7 @@ from precis.structure.completion import (
 from precis.structure.completion_codec import CodecError, dumps_wire
 from precis.structure.completion_identity import InvalidGeometry, exact_token, integer
 from precis.structure.completion_types import SeCompletionSnapshot
+from precis_se.host import host_of
 
 MAX_BLOCKS = 256
 SE_ARGS = frozenset({"shown_design_token"})
@@ -260,7 +261,7 @@ def read_se_completion(
     shown = args.get("shown_design_token")
     if shown is not None and type(shown) is not str:
         raise ValueError("shown_design_token must be a string")
-    snapshot = se_completion_snapshot(store, ref_id)
+    snapshot = host_of(store).designs.completion_snapshot(ref_id)
     if snapshot is None:
         return None
     envelope = se_completion_envelope(snapshot, shown_design_token=shown)

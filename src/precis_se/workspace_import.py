@@ -127,8 +127,6 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from psycopg.types.json import Jsonb
-
 from precis.cad.dsl import DslError
 from precis.cad.dsl import parse as parse_config
 from precis.cad.scene import (
@@ -2862,48 +2860,38 @@ def import_workspace_run(
             result.findings.append(f"fit: recompute failed: {exc}")
 
         # Ownership record for the next import's drop set.
-        conn.execute(
-            "UPDATE refs SET meta = meta || %s WHERE ref_id = %s",
-            (
-                Jsonb(
-                    {
-                        "workspaces": {
-                            workspace: {
-                                "blocks": sorted(manifest_blocks),
-                                "instances": sorted(inst_entries),
-                                "connects": [
-                                    {"a": c["a"], "b": c["b"]}
-                                    for c in manifest["connects"]
-                                ],
-                                "rays": sorted(manifest_rays),
-                                "measures": sorted(declared_measures),
-                                "physics": physics_record,
-                                "loads": sorted(new_loads),
-                                "modes": sorted(new_modes),
-                                "materials": sorted(new_materials),
-                                "templates": sorted(
-                                    e.name for e in manifest["blocks"] if e.template
-                                ),
-                                "run_job": run_job,
-                                "script_sha": script_sha,
-                                **({"fit": fit_record} if fit_record else {}),
-                                "ports": ports_snapshot,
-                            }
-                        }
+        host_of(store).designs.merge_meta(
+            ref.id,
+            {
+                "workspaces": {
+                    workspace: {
+                        "blocks": sorted(manifest_blocks),
+                        "instances": sorted(inst_entries),
+                        "connects": [
+                            {"a": c["a"], "b": c["b"]} for c in manifest["connects"]
+                        ],
+                        "rays": sorted(manifest_rays),
+                        "measures": sorted(declared_measures),
+                        "physics": physics_record,
+                        "loads": sorted(new_loads),
+                        "modes": sorted(new_modes),
+                        "materials": sorted(new_materials),
+                        "templates": sorted(
+                            e.name for e in manifest["blocks"] if e.template
+                        ),
+                        "run_job": run_job,
+                        "script_sha": script_sha,
+                        **({"fit": fit_record} if fit_record else {}),
+                        "ports": ports_snapshot,
                     }
-                ),
-                ref.id,
-            ),
+                }
+            },
+            tx=conn,
         )
         # trace.json + manifest stored once on the run job (design ref when
         # the import ran without a job — slice 0's containerless path).
         home = run_job if run_job is not None else ref.id
-        row = conn.execute(
-            "SELECT COALESCE(MAX(ord), -1) + 1 FROM chunks WHERE ref_id = %s",
-            (home,),
-        ).fetchone()
-        assert row is not None
-        ord_next = int(row[0])
+        ord_next = host_of(store).text.next_ord(home, tx=conn)
         chunks = [
             ChunkInsert(
                 ord=ord_next,
@@ -2984,25 +2972,6 @@ _IMPORT_OP_KEYS = frozenset(
 #: sole op of its edit call; ``_put_impl`` and ``pin``'s branch ops
 #: refuse both.
 WORKSPACE_DOOR_OPS = frozenset({"import_workspace", "workspace_upload_link"})
-
-#: The workspace folder predicates — the rows
-#: :mod:`precis.handlers._python_ws` reads for the ``ws-<slug>`` python
-#: roots (``_FOLDER_SQL``/``_FILES_SQL``). precis cannot import precis_se,
-#: so the reader keeps its own copy; keep these aligned with it.
-_WS_FOLDER_SQL = """
-SELECT r.ref_id, r.meta FROM refs r
-WHERE r.kind = 'folder' AND r.retired_at IS NULL
-  AND (r.meta->'workspace'->>'slug' = %s
-       OR EXISTS (SELECT 1 FROM ref_identifiers ri
-                   WHERE ri.ref_id = r.ref_id AND ri.id_kind = 'cite_key'
-                     AND ri.id_value = %s))
-"""
-_WS_FILES_SQL = """
-SELECT ref_id,
-       COALESCE(meta->>'workspace_path', meta->>'harvest_orig_path')
-  FROM refs
- WHERE parent_id = %s AND kind = 'plaintext' AND retired_at IS NULL
-"""
 
 
 class _DryRunDone(Exception):
@@ -3243,7 +3212,7 @@ def _sync_workspace_files(
     Returns the echo line."""
     folder_id: int | None = None
     folder_meta: dict[str, Any] = {}
-    rows = conn.execute(_WS_FOLDER_SQL, (workspace, f"ws-{workspace}")).fetchall()
+    rows = host_of(store).text.workspace_folders(workspace, tx=conn)
     for ref_id, meta in rows:
         ws = (meta or {}).get("workspace")
         if isinstance(ws, dict) and ws.get("slug", workspace) == workspace:
@@ -3282,7 +3251,7 @@ def _sync_workspace_files(
         tx=conn,
     )
     existing: dict[str, int] = {}
-    for ref_id, rel in conn.execute(_WS_FILES_SQL, (folder_id,)).fetchall():
+    for ref_id, rel in host_of(store).text.workspace_files(folder_id, tx=conn):
         if rel:
             existing[str(rel)] = int(ref_id)
     created: list[str] = []

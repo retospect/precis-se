@@ -939,59 +939,32 @@ _ADAPTERS: dict[str, _Adapter] = {
     ),
 }
 
-#: One SQL statement per kind's own block table — the blocks' stable
-#: ``uid``s, keyed by name, for the 3D route's leaf-id/mermaid-node-id
-#: scheme (module docstring; :mod:`precis_se.web.blocktree_3d`'s "no lookup
-#: table" pick convention still needs THIS one server-side mapping once
-#: per render, since ``Tree.blocks`` itself is keyed by name — see
-#: ``precis.blocktree.types.BlockNode``'s own docstring). The uid, not
-#: ``se_blocks.id``: a row id is rebuilt by every save, so a viewer path
-#: built from one would churn under an unrelated edit
-#: (docs/backlog/design-state-core.md item 2).
-_UID_SQL = {
-    "se": "SELECT uid, name FROM se_blocks WHERE ref_id = %s AND retired_at IS NULL",
-}
-
 
 def _uid_by_name(store: Store, kind: str, ref_id: int) -> dict[str, int]:
-    with store.pool.connection() as conn:
-        rows = conn.execute(_UID_SQL[kind], (ref_id,)).fetchall()
-    return {r[1]: int(r[0]) for r in rows}
-
-
-#: One SQL statement per kind's own block table — table names are never
-#: interpolated from a request, so this stays a plain literal rather than
-#: a dynamic-identifier query.
-_LIST_SQL = {
-    "se": """
-        SELECT r.ref_id,
-               (SELECT id_value FROM ref_identifiers
-                 WHERE ref_id = r.ref_id AND id_kind = 'cite_key'
-                 ORDER BY created_at, id_value LIMIT 1)             AS slug,
-               r.title,
-               (SELECT count(*) FROM se_blocks b
-                 WHERE b.ref_id = r.ref_id AND b.retired_at IS NULL) AS n_blocks,
-               r.updated_at
-          FROM refs r
-         WHERE r.kind = 'se' AND r.retired_at IS NULL
-         ORDER BY r.ref_id DESC
-         LIMIT %s
-    """,
-}
+    """The blocks' stable ``uid``s, keyed by name, for the 3D route's
+    leaf-id/mermaid-node-id scheme (module docstring;
+    :mod:`precis_se.web.blocktree_3d`'s "no lookup table" pick convention
+    still needs THIS one server-side mapping once per render, since
+    ``Tree.blocks`` itself is keyed by name — see
+    ``precis.blocktree.types.BlockNode``'s own docstring). The uid, not a
+    row id: a row id is rebuilt by every save, so a viewer path built from
+    one would churn under an unrelated edit
+    (docs/backlog/design-state-core.md item 2)."""
+    _ADAPTERS[kind]  # an unknown kind has no blocks to name
+    return host_of(store).designs.block_uids(ref_id)
 
 
 def _list_rows(store: Store, kind: str) -> list[dict[str, Any]]:
-    with store.pool.connection() as conn:
-        rows = conn.execute(_LIST_SQL[kind], (_LIST_LIMIT,)).fetchall()
+    _ADAPTERS[kind]
     return [
         {
-            "ref_id": int(r[0]),
-            "slug": r[1],
-            "title": r[2] or r[1],
-            "n_blocks": int(r[3]),
-            "updated": _ago(r[4]),
+            "ref_id": row["ref_id"],
+            "slug": row["slug"],
+            "title": row["title"] or row["slug"],
+            "n_blocks": row["n_blocks"],
+            "updated": _ago(row["updated_at"]),
         }
-        for r in rows
+        for row in host_of(store).designs.overview(limit=_LIST_LIMIT)
     ]
 
 

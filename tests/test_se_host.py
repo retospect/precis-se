@@ -468,16 +468,43 @@ def test_an_operation_hands_on_what_it_was_given(
         assert result == f"result of {target.rpartition('.')[2]}"
 
 
-def test_every_store_operation_of_the_tables_is_exercised() -> None:
-    tree_operations = {"mutation", "load", "save", "retire", "provenance"}
-    covered = {(row[0], row[1]) for row in HANDED_ON}
-    want = {
-        (need, operation)
+#: Operations with no store operation behind them: they are a statement,
+#: in persist.py for the rows of a design and in host_precis.py for the
+#: rest. Each is held by a test below; the names are checked against the
+#: tables so that a new one cannot go untested.
+BY_PERSIST = {
+    ("designs", "mutation"),
+    ("designs", "load"),
+    ("designs", "save"),
+    ("designs", "retire"),
+    ("designs", "provenance"),
+    ("designs", "header"),
+    ("designs", "set_header"),
+    ("designs", "merge_meta"),
+    ("designs", "slug_of"),
+    ("designs", "block_uids"),
+    ("designs", "overview"),
+    ("designs", "completion_snapshot"),
+}
+BY_STATEMENT = {
+    ("records", "kind_of"),
+    ("catalogue", "design_tree_finding"),
+    ("links", "targets"),
+    ("text", "next_ord"),
+    ("text", "workspace_folders"),
+    ("text", "workspace_files"),
+}
+
+
+def test_every_operation_of_the_tables_is_exercised() -> None:
+    by_table = {
+        (need, operation): target
         for need, filled in host_precis.NEEDS.items()
-        for operation in filled._OPS
-        if not (need == "designs" and operation in tree_operations)
+        for operation, target in filled._OPS.items()
     }
-    assert covered == want
+    statements = {key for key, target in by_table.items() if target in ("pool", "tx")}
+    assert statements == BY_PERSIST | BY_STATEMENT
+    assert {(row[0], row[1]) for row in HANDED_ON} == set(by_table) - statements
 
 
 def test_units_of_work_are_the_store_s() -> None:
@@ -504,8 +531,22 @@ def test_the_tree_operations_are_persist_s_looked_up_when_called(
 
         return replacement
 
-    for name in ("load_tree", "save_tree", "retire_design", "provenance_rows"):
+    for name in (
+        "load_tree",
+        "save_tree",
+        "retire_design",
+        "provenance_rows",
+        "design_header",
+        "set_design_header",
+        "merge_design_meta",
+        "design_slug",
+        "block_uids",
+        "design_overview",
+    ):
         monkeypatch.setattr(persist, name, note(name))
+    monkeypatch.setattr(
+        "precis_se.completion.se_completion_snapshot", note("se_completion_snapshot")
+    )
 
     @contextmanager
     def mutation(*args: Any) -> Any:
@@ -524,6 +565,15 @@ def test_the_tree_operations_are_persist_s_looked_up_when_called(
     assert designs.retire(3) == "retire_design"
     designs.provenance()
     designs.provenance(ref_id=3, margin_only=True)
+    assert designs.header(3) == "design_header"
+    designs.header(3, tx=TX)
+    designs.set_header(3, title="T", meta={"k": 1}, tx=TX)
+    designs.merge_meta(3, {"k": 1}, tx=TX)
+    assert designs.slug_of(3) == "design_slug"
+    assert designs.block_uids(3) == "block_uids"
+    assert designs.overview(limit=9) == "design_overview"
+    assert designs.completion_snapshot(3) == "se_completion_snapshot"
+    designs.completion_snapshot(3, tx=TX)
     assert seen == [
         ("load_tree", (store, 3), {}),
         ("load_tree", (store, 3), {"conn": TX}),
@@ -537,7 +587,182 @@ def test_the_tree_operations_are_persist_s_looked_up_when_called(
         ("retire_design", (store, 3), {}),
         ("provenance_rows", (store,), {}),
         ("provenance_rows", (store,), {"ref_id": 3, "margin_only": True}),
+        ("design_header", (store, 3), {}),
+        ("design_header", (store, 3), {"conn": TX}),
+        ("set_design_header", (store, 3), {"title": "T", "meta": {"k": 1}, "conn": TX}),
+        ("merge_design_meta", (store, 3, {"k": 1}), {"conn": TX}),
+        ("design_slug", (store, 3), {}),
+        ("block_uids", (store, 3), {}),
+        ("design_overview", (store,), {"limit": 9}),
+        ("se_completion_snapshot", (store, 3), {}),
+        ("se_completion_snapshot", (store, 3), {"conn": TX}),
     ]
+
+
+# ── the statements ───────────────────────────────────────────────────────
+
+
+class Statements:
+    """A connection double: it records each statement and answers with the
+    rows queued for it."""
+
+    def __init__(self, *answers: list[tuple[Any, ...]]) -> None:
+        self.answers = list(answers)
+        self.ran: list[tuple[str, tuple[Any, ...]]] = []
+
+    def execute(self, sql: str, params: tuple[Any, ...] = ()) -> Statements:
+        self.ran.append((" ".join(sql.split()), params))
+        self._rows = self.answers.pop(0) if self.answers else []
+        return self
+
+    def fetchone(self) -> Any:
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return list(self._rows)
+
+
+class Pooled:
+    """A store double with a pool only: every connection it lends is the
+    same :class:`Statements`, and it counts how many it lent."""
+
+    def __init__(self, conn: Statements) -> None:
+        self.conn = conn
+        self.lent = 0
+        self.pool = self
+
+    @contextmanager
+    def connection(self) -> Any:
+        self.lent += 1
+        yield self.conn
+
+
+def test_the_statements_of_the_precis_host() -> None:
+    conn = Statements(
+        [("cad",)],
+        [],
+        [(41,)],
+        [],
+        [(5,), (9,)],
+        [(7,)],
+        [(11, {"workspace": {"slug": "w"}}), (12, None)],
+        [(21, "a/b.py"), (22, None)],
+    )
+    store = Pooled(conn)
+    host = host_of(store)
+    assert host.records.kind_of(3) == "cad"
+    assert host.records.kind_of(4) is None
+    assert host.catalogue.design_tree_finding("n1") == 41
+    assert host.catalogue.design_tree_finding("n2") is None
+    assert host.links.targets(3, "related-to") == [5, 9]
+    assert host.text.next_ord(3) == 7
+    assert host.text.workspace_folders("w") == [
+        (11, {"workspace": {"slug": "w"}}),
+        (12, None),
+    ]
+    assert host.text.workspace_files(11) == [(21, "a/b.py"), (22, None)]
+    assert store.lent == 8
+    assert [params for _, params in conn.ran] == [
+        (3,),
+        (4,),
+        ("n1",),
+        ("n2",),
+        (3, "related-to"),
+        (3,),
+        ("w", "ws-w"),
+        (11,),
+    ]
+    assert conn.ran[4][0] == (
+        "SELECT dst_ref_id FROM links WHERE src_ref_id=%s AND relation=%s "
+        "ORDER BY dst_ref_id"
+    )
+
+
+def test_a_statement_runs_in_the_unit_of_work_it_is_given() -> None:
+    """With ``tx=`` the statement runs on that token and no connection is
+    taken from the pool; ``for_update`` holds the rows it read."""
+    tx = Statements([(5,)], [(0,)], [], [])
+    store = Pooled(Statements())
+    host = host_of(store)
+    assert host.links.targets(3, "related-to", for_update=True, tx=tx) == [5]
+    assert host.text.next_ord(3, tx=tx) == 0
+    assert host.text.workspace_folders("w", tx=tx) == []
+    assert host.text.workspace_files(11, tx=tx) == []
+    assert store.lent == 0
+    assert tx.ran[0][0].endswith("ORDER BY dst_ref_id FOR UPDATE")
+    assert not host.links.targets(3, "r", for_update=False, tx=Statements())
+
+
+def test_reading_lends_a_connection_of_the_pool() -> None:
+    conn = Statements()
+    store = Pooled(conn)
+    with host_of(store).reading() as token:
+        assert token is conn
+    assert store.lent == 1
+
+
+def test_the_statements_on_the_row_of_a_design() -> None:
+    """persist.py's statements on the record of a design: what each sends
+    and what it makes of the answer. Their SQL runs in the database tests
+    of the handler, the importers and the pages."""
+    conn = Statements(
+        [("Box", {"description": "d"})],
+        [("Bare", None)],
+        [],
+        [],
+        [],
+        [("box-3",)],
+        [],
+        [(7, "lid"), (8, "base")],
+        [(3, "box-3", "Box", 2, "2026-12-05"), (2, "old", None, 0, "2026-12-01")],
+    )
+    store = Pooled(conn)
+    assert persist.design_header(store, 3) == ("Box", {"description": "d"})
+    assert persist.design_header(store, 4) == ("Bare", {})
+    assert persist.design_header(store, 5) is None
+    persist.set_design_header(store, 3, title="T", meta={"k": 1})
+    persist.merge_design_meta(store, 3, {"k": 2})
+    assert persist.design_slug(store, 3) == "box-3"
+    assert persist.design_slug(store, 4) is None
+    assert persist.block_uids(store, 3) == {"lid": 7, "base": 8}
+    assert persist.design_overview(store, limit=50) == [
+        {
+            "ref_id": 3,
+            "slug": "box-3",
+            "title": "Box",
+            "n_blocks": 2,
+            "updated_at": "2026-12-05",
+        },
+        {
+            "ref_id": 2,
+            "slug": "old",
+            "title": None,
+            "n_blocks": 0,
+            "updated_at": "2026-12-01",
+        },
+    ]
+    assert store.lent == 9
+    sent = [tuple(getattr(p, "obj", p) for p in params) for _, params in conn.ran]
+    assert sent == [
+        (3,),
+        (4,),
+        (5,),
+        ("T", {"k": 1}, 3),
+        ({"k": 2}, 3),
+        (3,),
+        (4,),
+        (3,),
+        (50,),
+    ]
+    assert conn.ran[3][0] == "UPDATE refs SET title = %s, meta = %s WHERE ref_id = %s"
+    assert conn.ran[4][0] == "UPDATE refs SET meta = meta || %s WHERE ref_id = %s"
+
+    tx = Statements([("In", {})], [], [])
+    assert persist.design_header(store, 3, conn=tx) == ("In", {})
+    persist.set_design_header(store, 3, title="T", meta={}, conn=tx)
+    persist.merge_design_meta(store, 3, {}, conn=tx)
+    assert store.lent == 9
+    assert len(tx.ran) == 3
 
 
 # ── what a host fills ────────────────────────────────────────────────────
@@ -578,6 +803,8 @@ def test_a_need_that_is_not_filled_says_which() -> None:
         bare.transaction()
     with pytest.raises(NotSetUp, match="units of work"):
         bare.atomic()
+    with pytest.raises(NotSetUp, match="units of work"):
+        bare.reading()
 
 
 # ── document names ───────────────────────────────────────────────────────

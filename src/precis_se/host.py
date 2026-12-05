@@ -153,6 +153,46 @@ class Designs(Need, Protocol):
         """The stored provenance claims, of one design or of all."""
         ...
 
+    def header(
+        self, ref_id: int, *, tx: Tx | None = None
+    ) -> tuple[str | None, dict[str, Any]] | None:
+        """``(title, meta)`` of a design as stored now, or ``None``. Inside
+        a unit of work it sees what that unit wrote."""
+        ...
+
+    def set_header(
+        self, ref_id: int, *, title: str, meta: dict[str, Any], tx: Tx | None = None
+    ) -> None:
+        """Replace the title and the whole meta of a design."""
+        ...
+
+    def merge_meta(
+        self, ref_id: int, patch: dict[str, Any], *, tx: Tx | None = None
+    ) -> None:
+        """Set top-level keys of a design's meta in the unit of work that
+        saves its tree; the other keys stay."""
+        ...
+
+    def slug_of(self, ref_id: int) -> str | None:
+        """The slug of a design by id, live or retired."""
+        ...
+
+    def block_uids(self, ref_id: int) -> dict[str, int]:
+        """``{block name: uid}`` of the stored blocks of a design."""
+        ...
+
+    def overview(self, *, limit: int) -> list[dict[str, Any]]:
+        """The newest live designs for a list: ``ref_id``, ``slug``,
+        ``title``, ``n_blocks`` and ``updated_at`` of each."""
+        ...
+
+    def completion_snapshot(self, ref_id: int, *, tx: Tx | None = None) -> Any:
+        """The blocks of a design, what they bind and the state of the
+        bound structures, captured at one moment
+        (:mod:`precis_se.completion`); ``None`` when there is no such live
+        design."""
+        ...
+
 
 # ── things of any kind ───────────────────────────────────────────────────
 
@@ -200,6 +240,10 @@ class Records(Need, Protocol):
     def retire(self, ref_id: int, *, tx: Tx | None = None) -> None: ...
 
     def restore(self, ref_id: int, *, tx: Tx | None = None) -> bool: ...
+
+    def kind_of(self, ref_id: int) -> str | None:
+        """The kind of the record with this id, live or retired."""
+        ...
 
 
 class Structures(Need, Protocol):
@@ -276,6 +320,11 @@ class Catalogue(Need, Protocol):
 
     def taxon_start_nodes_reached(self, ref_id: int) -> list[int]: ...
 
+    def design_tree_finding(self, node_id: str) -> int | None:
+        """The id of the live finding that holds this node of the design
+        tree, or ``None`` when none was imported."""
+        ...
+
 
 class Links(Need, Protocol):
     """Links between records, and the tags on a record."""
@@ -299,6 +348,19 @@ class Links(Need, Protocol):
         self, ref_id: int, tag: Any, *, set_by: str, tx: Tx | None = None
     ) -> None: ...
 
+    def targets(
+        self,
+        ref_id: int,
+        relation: str,
+        *,
+        for_update: bool = False,
+        tx: Tx | None = None,
+    ) -> list[int]:
+        """The ids the record links to by ``relation``, ascending. With
+        ``for_update`` the links are held against other writers until the
+        unit of work ends."""
+        ...
+
 
 class Text(Need, Protocol):
     """Text the host keeps with a record: what search finds, the turns of a
@@ -317,6 +379,24 @@ class Text(Need, Protocol):
     def create_draft(self, **draft: Any) -> tuple[Any, Any]: ...
 
     def add_draft_chunks(self, **chunk: Any) -> Any: ...
+
+    def next_ord(self, ref_id: int, *, tx: Tx | None = None) -> int:
+        """The position after the last chunk of a record (0 when it has
+        none)."""
+        ...
+
+    def workspace_folders(
+        self, workspace: str, *, tx: Tx | None = None
+    ) -> list[tuple[int, dict[str, Any] | None]]:
+        """``(id, meta)`` of the live folders that may be the folder of
+        this workspace: named for it in their meta, or by their slug."""
+        ...
+
+    def workspace_files(
+        self, folder_id: int, *, tx: Tx | None = None
+    ) -> list[tuple[int, str | None]]:
+        """``(id, path in the workspace)`` of the live files of a folder."""
+        ...
 
 
 # ── the host ─────────────────────────────────────────────────────────────
@@ -361,6 +441,11 @@ class Host:
 
     def atomic(self) -> AbstractContextManager[Any]:
         """A unit of work that every operation in its scope joins."""
+        raise NotSetUp("this host has no units of work")
+
+    def reading(self) -> AbstractContextManager[Tx]:
+        """One view for several reads: the operations that take the
+        yielded token as ``tx=`` read the same state."""
         raise NotSetUp("this host has no units of work")
 
 

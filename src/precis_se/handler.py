@@ -107,7 +107,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
-from psycopg.types.json import Jsonb
 
 from precis.blocktree.types import no_block_msg, parse_template_ref
 from precis.cad import dsl as cad_dsl
@@ -1131,9 +1130,8 @@ class SeHandler(Handler):
                 envelopes_before = _envelope_marks(
                     host_of(self.store).designs.load(ref.id, tx=conn)
                 )
-                conn.execute(
-                    "UPDATE refs SET title = %s, meta = %s WHERE ref_id = %s",
-                    (ttl, Jsonb(meta), ref.id),
+                host_of(self.store).designs.set_header(
+                    ref.id, title=ttl, meta=meta, tx=conn
                 )
                 created = False
             host_of(self.store).designs.save(
@@ -1351,9 +1349,8 @@ class SeHandler(Handler):
                 # *different* meta key (version, description) survives —
                 # re-reading ref.meta here and rewriting the whole dict
                 # would clobber it.
-                conn.execute(
-                    "UPDATE refs SET meta = meta || %s WHERE ref_id = %s",
-                    (Jsonb({"prefunits": dict(call_pref)}), ref.id),
+                host_of(self.store).designs.merge_meta(
+                    ref.id, {"prefunits": dict(call_pref)}, tx=conn
                 )
             tightened: list[int] = []
             if op_list:
@@ -1368,9 +1365,8 @@ class SeHandler(Handler):
                 if flatpack_params:
                     # meta['flatpack'] is a top-level merge, not a replace —
                     # the rest of the meta (description, …) is untouched.
-                    conn.execute(
-                        "UPDATE refs SET meta = meta || %s WHERE ref_id = %s",
-                        (Jsonb({"flatpack": flatpack_params[-1]}), ref.id),
+                    host_of(self.store).designs.merge_meta(
+                        ref.id, {"flatpack": flatpack_params[-1]}, tx=conn
                     )
                 host_of(self.store).designs.save(
                     ref_id=ref.id,
@@ -1956,14 +1952,8 @@ class SeHandler(Handler):
 
     def _slug_of(self, ref_id: int) -> str:
         """An se design's slug by ref id (``ref <id>`` when it is gone)."""
-        with self.store.pool.connection() as c:
-            row = c.execute(
-                "SELECT id_value FROM ref_identifiers "
-                "WHERE ref_id = %s AND id_kind = 'cite_key' "
-                "ORDER BY created_at, id_value LIMIT 1",
-                (ref_id,),
-            ).fetchone()
-        return str(row[0]) if row is not None else f"ref {ref_id}"
+        slug = host_of(self.store).designs.slug_of(ref_id)
+        return slug if slug is not None else f"ref {ref_id}"
 
     def _render_revisions(self, ref: Any) -> str:
         revs = design_history.list_revisions(self.store, ref.id)

@@ -2316,3 +2316,116 @@ def design_not_found(store: Any, slug: Any, *, next: Any = None) -> NotFound:
         options=nearest_slugs(str(slug), slugs) or None,
         next=next if next is not None else _DESIGN_LIST_NEXT,
     )
+
+
+# ── the record of a design ───────────────────────────────────────────────
+#
+# What the handler, the importers and the pages read and write of a design
+# besides its tree: the title and the meta of its row in ``refs``, its slug,
+# the uids of its blocks, the list of designs. The statements were in those
+# modules; they are the SQL store's, so they are here and the modules ask
+# ``host_of(store).designs``.
+
+
+def _on(store: Any, conn: Connection | None) -> Any:
+    """``conn`` when the caller is inside a unit of work, otherwise a
+    connection of the pool for this one statement."""
+    return nullcontext(conn) if conn is not None else store.pool.connection()
+
+
+def design_header(
+    store: Any, ref_id: int, *, conn: Connection | None = None
+) -> tuple[str | None, dict[str, Any]] | None:
+    """``(title, meta)`` of a design as stored now, or ``None`` when there
+    is no such row. Read on ``conn`` it sees what the unit of work wrote."""
+    with _on(store, conn) as c:
+        row = c.execute(
+            "SELECT title, meta FROM refs WHERE ref_id = %s", (ref_id,)
+        ).fetchone()
+    return (row[0], dict(row[1] or {})) if row is not None else None
+
+
+def set_design_header(
+    store: Any,
+    ref_id: int,
+    *,
+    title: str,
+    meta: dict[str, Any],
+    conn: Connection | None = None,
+) -> None:
+    """Replace the title and the whole meta of a design (a ``put`` over an
+    existing design)."""
+    with _on(store, conn) as c:
+        c.execute(
+            "UPDATE refs SET title = %s, meta = %s WHERE ref_id = %s",
+            (title, Jsonb(meta), ref_id),
+        )
+
+
+def merge_design_meta(
+    store: Any, ref_id: int, patch: dict[str, Any], *, conn: Connection | None = None
+) -> None:
+    """Set top-level keys of a design's meta inside the unit of work that
+    saves its tree. ``jsonb ||`` merges top-level keys, so a concurrent
+    write to another key survives."""
+    with _on(store, conn) as c:
+        c.execute(
+            "UPDATE refs SET meta = meta || %s WHERE ref_id = %s",
+            (Jsonb(patch), ref_id),
+        )
+
+
+def design_slug(store: Any, ref_id: int) -> str | None:
+    """The slug of a design by id, live or retired, or ``None``."""
+    with store.pool.connection() as c:
+        row = c.execute(
+            "SELECT id_value FROM ref_identifiers "
+            "WHERE ref_id = %s AND id_kind = 'cite_key' "
+            "ORDER BY created_at, id_value LIMIT 1",
+            (ref_id,),
+        ).fetchone()
+    return str(row[0]) if row is not None else None
+
+
+def block_uids(store: Any, ref_id: int) -> dict[str, int]:
+    """``{block name: uid}`` of the live blocks of a design. The uid, not
+    ``se_blocks.id``: a row id is rebuilt by every save."""
+    with store.pool.connection() as c:
+        rows = c.execute(
+            "SELECT uid, name FROM se_blocks WHERE ref_id = %s AND retired_at IS NULL",
+            (ref_id,),
+        ).fetchall()
+    return {r[1]: int(r[0]) for r in rows}
+
+
+_OVERVIEW_SQL = """
+        SELECT r.ref_id,
+               (SELECT id_value FROM ref_identifiers
+                 WHERE ref_id = r.ref_id AND id_kind = 'cite_key'
+                 ORDER BY created_at, id_value LIMIT 1)             AS slug,
+               r.title,
+               (SELECT count(*) FROM se_blocks b
+                 WHERE b.ref_id = r.ref_id AND b.retired_at IS NULL) AS n_blocks,
+               r.updated_at
+          FROM refs r
+         WHERE r.kind = 'se' AND r.retired_at IS NULL
+         ORDER BY r.ref_id DESC
+         LIMIT %s
+    """
+
+
+def design_overview(store: Any, *, limit: int) -> list[dict[str, Any]]:
+    """The newest live designs for a list: ``ref_id``, ``slug``, ``title``,
+    ``n_blocks`` and ``updated_at`` of each, in one statement."""
+    with store.pool.connection() as c:
+        rows = c.execute(_OVERVIEW_SQL, (limit,)).fetchall()
+    return [
+        {
+            "ref_id": int(r[0]),
+            "slug": r[1],
+            "title": r[2],
+            "n_blocks": int(r[3]),
+            "updated_at": r[4],
+        }
+        for r in rows
+    ]

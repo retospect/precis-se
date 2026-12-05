@@ -118,7 +118,7 @@ class DbCatalogueStore:
     def _read(self) -> Any:
         if self._conn is not None:
             return nullcontext(self._conn)
-        return self._store.pool.connection()
+        return host_of(self._store).reading()
 
     def _write(self) -> Any:
         if self._conn is not None:
