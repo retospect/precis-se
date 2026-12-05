@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""scripts/test-needs: write tests/needs.json from measurements.
+
+A measurement is the file that pytest writes with ``--needs-report=FILE``:
+per test, the modules of precis-mcp whose code ran in it. This script turns
+one or more of them into the table that marks the tests ``kernel`` and
+``host`` (tests/_needs.py says what the two mean).
+
+Usage:
+  scripts/test-needs REPORT [REPORT…]          # write tests/needs.json
+  scripts/test-needs --counts REPORT [REPORT…] # print the numbers only
+  scripts/test-needs --prune                   # drop the tests that are gone
+
+A test gets a mark when any of the reports shows the need, in any of its
+parameter cases. A test that is in none of the reports (it was deselected
+or skipped) keeps the marks it has in the table; the report of one full
+run (scripts/test with --needs-report) covers every test that the dev
+container can run. A test that its file no longer defines is dropped.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+
+from tests._needs_table import (  # noqa: E402
+    TABLE,
+    defined_in,
+    file_and_name,
+    marks_of,
+    needs_of,
+)
+
+
+def main(argv: list[str]) -> int:
+    counts_only = "--counts" in argv
+    prune = "--prune" in argv
+    reports = [arg for arg in argv if arg not in ("--counts", "--prune")]
+    if "-h" in argv or "--help" in argv or not (reports or prune):
+        print(__doc__)
+        return 0 if reports or prune else 2
+
+    #: test -> the needs the reports show; and the tests that carry db
+    measured: dict[str, set[str]] = {}
+    with_db: set[str] = set()
+    for report in reports:
+        entries = json.loads(Path(report).read_text(encoding="utf-8"))
+        for nodeid, entry in entries.items():
+            measured.setdefault(nodeid, set()).update(needs_of(entry["modules"]))
+            if "db" in entry["marks"]:
+                with_db.add(nodeid)
+
+    counts: dict[str, int] = {}
+    for nodeid, needs in measured.items():
+        shown = needs | ({"db"} if nodeid in with_db else set())
+        key = " + ".join(sorted(shown)) or "nothing"
+        counts[key] = counts.get(key, 0) + 1
+    if reports:
+        print(f"{len(measured)} tests measured")
+    for key, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        print(f"{count:6d}  {key}")
+    if counts_only:
+        return 0
+
+    old = json.loads(TABLE.read_text(encoding="utf-8")) if TABLE.exists() else {}
+    seen = {file_and_name(nodeid) for nodeid in measured}
+    table: dict[str, dict[str, set[str]]] = {}
+    for file, by_need in old.items():
+        for need, names in by_need.items():
+            for name in names:
+                if (file, name) not in seen:
+                    table.setdefault(file, {}).setdefault(need, set()).add(name)
+    for nodeid, needs in measured.items():
+        file, name = file_and_name(nodeid)
+        for need in needs:
+            table.setdefault(file, {}).setdefault(need, set()).add(name)
+    for file in list(table):
+        defined = defined_in(REPO / file) if (REPO / file).exists() else set()
+        table[file] = {
+            need: names & defined
+            for need, names in table[file].items()
+            if names & defined
+        }
+        if not table[file]:
+            del table[file]
+
+    written = {
+        file: {need: sorted(names) for need, names in sorted(by_need.items())}
+        for file, by_need in sorted(table.items())
+    }
+    TABLE.write_text(json.dumps(written, indent=1) + "\n", encoding="utf-8")
+    marked = {
+        need: sum(len(by_need.get(need, ())) for by_need in written.values())
+        for need in ("kernel", "host")
+    }
+    changed = sum(
+        1 for nodeid in measured if marks_of(nodeid, written) != marks_of(nodeid, old)
+    )
+    print(
+        f"{TABLE.relative_to(REPO)}: {marked['kernel']} tests marked kernel, "
+        f"{marked['host']} marked host; {changed} measured cases changed"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

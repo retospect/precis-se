@@ -13,6 +13,9 @@ pins, the markers, the ``db`` auto-tag, the resets around each test and the
 fixtures without a database. Kept the same as there on purpose; where the two
 drift, precis-mcp's is the reference.
 
+Of this package alone: the marks ``kernel`` and ``host`` and the measurement
+behind them (``tests/_needs.py``, loaded as a plugin below).
+
 A test tree cannot import another distribution's tests, so these helper
 modules beside this file are verbatim copies of files in precis-mcp's
 ``tests/`` directory: ``__init__.py``, ``_fakes.py``, ``_flow_hex.py``,
@@ -51,7 +54,7 @@ from precis.runtime import PrecisRuntime
 from tests._network import _no_outbound_network  # noqa: F401 (autouse fixture)
 from tests._node import require_node  # noqa: F401 (fixture for needs_node)
 
-pytest_plugins = ["precis.testing"]
+pytest_plugins = ["precis.testing", "tests._needs"]
 
 # Names the tests import from here (``from tests.conftest import id_of``).
 from precis.testing.db import (  # noqa: F401

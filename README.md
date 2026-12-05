@@ -96,6 +96,33 @@ The database fixtures (`store`, `hub`, ...) come from precis-mcp's pytest
 plugin `precis.testing`, which builds the test database from the migrations
 of precis-mcp and of every installed plugin package.
 
+### What a test needs
+
+Every test carries marks that say what it needs besides this package:
+
+| Mark | The test needs | Set from |
+|---|---|---|
+| `db` | the test database | the fixtures of the test |
+| `kernel` | the computing libraries of precis-mcp: the cad kernel, `hexfold`, `precis.structure` and the like | `tests/needs.json` |
+| `host` | the service of precis-mcp besides its store: the hub, handlers of other kinds, jobs, the web app, the MCP runtime, the model router | `tests/needs.json` |
+
+A test with none of the three needs this package and the small libraries of
+precis-mcp (errors, units, the block tree): `pytest -m "not db and not kernel
+and not host"` selects those.
+
+`tests/needs.json` is written from a measurement, not by hand:
+
+```sh
+scripts/test --needs-report=build/needs.json   # per test, the modules of precis-mcp that ran
+scripts/test-needs build/needs.json            # writes tests/needs.json, prints the numbers
+```
+
+`--needs-check` measures too and fails a run in which a test ran a kernel or
+the service without the mark. `scripts/ci test` passes it, so a new test
+without a database is held to its marks on every push; pass it to
+`scripts/test` for the tests with one. `tests/_needs.py` says how the
+measurement works and what it leaves out.
+
 ### Without a container
 
 `scripts/ci` is what `.github/workflows/check.yml` runs, one step each, with

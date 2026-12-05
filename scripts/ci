@@ -30,7 +30,9 @@ Steps:
                 installed wheel and asks precis-mcp's registries for the
                 handler, the job types, the wrapper and the eval cases.
   test          the tests that need no database and are not slow
-                (pytest -m "not db and not slow").
+                (pytest -m "not db and not slow"), with --needs-check: a
+                test that runs a kernel or the service of precis-mcp
+                without the mark of tests/needs.json fails the step.
 
 Environment:
   PRECIS_SE_CI_WITH=<requirements>  added to the install step; separated by
@@ -127,7 +129,7 @@ step_test() {
         NUMEXPR_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
         "$PY" -P -m pytest --no-header --tb=short -p no:warnings \
         -p no:cacheprovider -q -rfEs \
-        -m "not db and not slow" -n "${PRECIS_SE_CI_NPROC:-auto}"
+        -m "not db and not slow" -n "${PRECIS_SE_CI_NPROC:-auto}" --needs-check
 }
 
 run_step() {

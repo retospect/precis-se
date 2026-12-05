@@ -344,6 +344,79 @@ parity test walks its built-in wrappers only),
 `tests/test_se_pcb_absent.py`, and
 `test_design_turn.py::test_another_kind_is_refused_by_name`.
 
+### What each test needs
+
+Every test is marked by what it needs besides this package:
+
+- `db`: the test database. Set from the fixtures of the test.
+- `kernel`: it runs code of the computing libraries of precis-mcp (the cad
+  kernel, `hexfold`, `precis.structure` and the others that
+  `tests/_needs_table.py` lists).
+- `host`: it runs code of the service of precis-mcp besides its store: the
+  dispatch and the hub, handlers of other kinds, jobs, the web app, the
+  MCP runtime, the model router.
+
+`kernel` and `host` are measured, not written by hand. A run with
+`--needs-report=FILE` records for every test the modules of precis-mcp
+whose code ran in the test and in the setup of its fixtures
+(`sys.monitoring`, in `tests/_needs.py`). `scripts/test-needs` writes
+`tests/needs.json` from such reports, and the marks are set from that
+table at collection. Three rules keep the measurement the same from run
+to run: what the store of precis-mcp calls counts as the store's; what
+only an import, a logging handler or a thread of an earlier test ran is
+not counted; a fixture that is set up once for several tests counts for
+each of them. `--needs-check` fails a run in which a test ran a kernel or
+the service without the mark, and `scripts/ci test` passes it. A mark
+that a run did not need is no failure, because a result may come from a
+cache.
+
+Measured on 5 Dec 2026 against precis-mcp `434340f08`, over the 4,437
+tests that run in the dev container:
+
+| A test needs | Tests |
+|---|---|
+| nothing but the package and the small libraries | 1233 |
+| a kernel | 1524 |
+| the service | 63 |
+| a kernel and the service | 38 |
+| the database | 110 |
+| the database and a kernel | 597 |
+| the database and the service | 187 |
+| the database, a kernel and the service | 685 |
+
+974 of the 1,233 run no code of precis-mcp at all. How the 973 tests
+that need the service reach it: 575 through the dispatch, the runtime or
+the tools, 187 through the web app, 90 through handlers of other kinds,
+58 through workers and jobs, 23 through the MCP wrapper `precis.mcpd`,
+and 40 through other modules (`precis.cad_resolve`, `precis.quest`,
+`precis.design_tree`).
+
+How far the measurement repeats: two full runs in a row gave the same
+needs for all but one of 4,426 tests, and that one came from a logging
+handler, which is left out since. The last two full runs agree on all
+4,436 tests they share, and a run without a database outside the
+container agrees with the run in the container on all 2,739 they share.
+
+The table keeps a mark per test function, so a test with several
+parameter cases carries what any of its cases needs: 101 cases carry a
+mark that they did not show themselves (69 `kernel`, 32 `host`). What
+the marks select, of the 4,428 tests collected beside a wheel of
+precis-mcp, without its source tree and without precis-pcb:
+
+| Selection | Tests |
+|---|---|
+| `not db` | 2849 |
+| `not db and not host` | 2716 |
+| `not db and not host and not kernel` | 1173 |
+| `db and not host` | 707 |
+
+The numbers to watch: `not db` is what stage a of the plan counts, the
+tests that need no database. 2,716 of its 2,849 run no service: of
+precis-mcp they run the kernels and the small libraries, or nothing. The
+other 133 run the service without a database, and stage a holds only
+when they no longer do. `db and not host`, 707, are the tests for which
+the store is all they ask of a host.
+
 ### Test data
 
 Copied unchanged from precis-mcp `018eb3def`, because the tests above read
@@ -356,9 +429,10 @@ copies where its tests still read them.
 
 ### The last full run
 
-`scripts/test -q -rfEsxX` on 5 Dec 2026: 4230 passed, none failed, 5
-skipped, 3 expected failures, in 11 minutes. The count includes the slow
-tests and the ones precis-mcp runs nightly.
+`scripts/test --needs-check` on 5 Dec 2026, against precis-mcp
+`434340f08`: 4434 passed, none failed, 5 skipped, 3 expected failures, in
+15 minutes, and no test ran more than its marks say. The count includes
+the slow tests and the ones precis-mcp runs nightly.
 
 Skipped:
 
@@ -380,7 +454,7 @@ The three expected failures are named under "Open" (items 6 and 9).
 `chain` extras and the dev group into a fresh environment), `entry-points`
 (`scripts/check_entry_points.py`: every entry point loads, and precis-mcp's
 registries hold the five job types, the wrapper and the eval cases) and
-`test` (`pytest -m "not db and not slow"`).
+`test` (`pytest -m "not db and not slow"` with `--needs-check`).
 
 Run whole on 5 Dec 2026 in a container of the image `python:3.13-slim`
 (arm64, four CPUs, node 20 from Debian, uv from PyPI) against precis-mcp

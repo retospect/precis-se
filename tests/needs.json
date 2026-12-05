@@ -1,0 +1,4183 @@
+{
+ "tests/precis_web/test_blocktree_3d.py": {
+  "kernel": [
+   "test_build_scene_bundles_shapes_connections_explode_and_nodes",
+   "test_build_scene_container_paths_flags_a_block_with_its_own_envelope_and_kids",
+   "test_build_scene_edges_default_off_when_a_block_is_structure_bound",
+   "test_build_scene_id_mirrors_name_chain_for_every_node_kind",
+   "test_build_scene_nm_and_metre_scale_share_topology_and_land_in_working_range",
+   "test_build_scene_stops_on_a_stored_parent_cycle",
+   "test_build_scene_uid_field_present_and_tint_blocks_colours_by_it",
+   "test_build_shapes_node_container_leaf_path_is_parent_plus_envelope_suffix",
+   "test_build_shapes_node_container_paths_empty_when_leaf_has_no_children",
+   "test_build_shapes_node_doubles_id_when_a_block_has_geometry_and_children",
+   "test_build_shapes_node_envelope_level_collapses_fork_to_a_box_leaf",
+   "test_build_shapes_node_leaf_path_is_the_name_chain_and_carries_a_uid_field",
+   "test_build_shapes_node_stops_on_a_stored_parent_cycle",
+   "test_connectivity_lines_dedupes_and_drops_self_loops",
+   "test_connectivity_lines_resolves_through_a_collapsed_box",
+   "test_connectivity_lines_sets_witness_when_effective_envelope_given",
+   "test_connectivity_lines_witness_budget_caps_computations_per_scene",
+   "test_connectivity_lines_witness_is_none_without_effective_envelope",
+   "test_explode_offsets_fallback_when_nothing_is_connected",
+   "test_explode_offsets_pull_connected_blocks_apart",
+   "test_feature_edges_box_has_twelve_edges",
+   "test_group_planar_faces_box_recovers_six_faces",
+   "test_mesh_fn_is_only_called_at_the_realized_rung",
+   "test_meshes_off_is_byte_identical_to_the_envelope_render",
+   "test_realized_container_self_geometry_joins_container_paths",
+   "test_realized_leaf_block_renders_a_component_group",
+   "test_realized_mesh_fn_none_keeps_the_envelope",
+   "test_scene_scale_brings_nm_scale_bounds_into_the_working_range",
+   "test_scene_scale_includes_envelope_extent_beyond_the_pose_points",
+   "test_scene_scale_is_a_near_noop_for_an_already_legible_metre_design",
+   "test_scene_scale_uses_extent_not_midpoint_for_a_symmetric_design",
+   "test_shape_json_arrays_are_internally_consistent",
+   "test_witness_point_cache_avoids_recomputing_clearance",
+   "test_witness_point_cache_distinguishes_different_queries",
+   "test_witness_point_none_on_unparseable_envelope",
+   "test_witness_point_overlapping_pair_is_interfering",
+   "test_witness_point_respects_rotation_for_tipped_cylinders",
+   "test_witness_point_touching_pair_gap_near_zero",
+   "test_world_mesh_box_is_posed_in_world_coords",
+   "test_world_mesh_honest_absence_on_bad_config",
+   "test_z_override_meshes_one_subtree_under_an_envelope_ambient"
+  ]
+ },
+ "tests/precis_web/test_blocktree_svg.py": {
+  "kernel": [
+   "test_build_block_draws_box_covers_hidden_descendant_extent",
+   "test_envelope_polygon_box_projects_to_its_footprint",
+   "test_envelope_polygon_honest_absence_on_bad_config"
+  ]
+ },
+ "tests/precis_web/test_blocktree_view.py": {
+  "host": [
+   "test_scene3d_carries_topology_nodes",
+   "test_scene3d_connections_carry_subject_and_gap",
+   "test_scene3d_findings_bucket_by_block",
+   "test_scene3d_forces_carry_declared_preload_when_solved",
+   "test_scene3d_forces_report_role_without_inventing_numbers",
+   "test_scene3d_level_active_is_relative_to_the_plan",
+   "test_scene3d_meshes_budget_exhaustion_falls_back_with_one_counted_note",
+   "test_scene3d_meshes_budget_is_summed_across_components",
+   "test_scene3d_meshes_cap_counts_the_cutter_inflated_grid",
+   "test_scene3d_meshes_clean_renders_carry_no_notes",
+   "test_scene3d_meshes_expand_failure_logs_once_then_serves_the_cache",
+   "test_scene3d_meshes_failure_keeps_envelope_and_reports_block",
+   "test_scene3d_meshes_impossible_grid_never_meshes_and_explains",
+   "test_scene3d_meshes_param_changes_nothing_below_the_realized_rung",
+   "test_scene3d_meshes_smooth_union_counts_the_meshers_padding",
+   "test_scene3d_meshes_toggle_draws_realized_components",
+   "test_scene3d_nodes_carry_level_rungs_and_override",
+   "test_scene3d_nodes_follow_the_abstraction_ladder",
+   "test_se_argue_box_is_always_present",
+   "test_se_detail_404",
+   "test_se_detail_and_view_svg_url_encode_metacharacter_block_names",
+   "test_se_detail_page_shows_view3d_link_and_overrides_field",
+   "test_se_detail_pages_link_to_the_eye_page_of_the_design",
+   "test_se_detail_renders_selectors_and_image",
+   "test_se_list_empty",
+   "test_se_list_shows_seeded_design",
+   "test_se_note_rewrite_degrades_to_raw_text_on_llm_failure",
+   "test_se_note_rewrite_rejects_empty_comment",
+   "test_se_note_rewrite_returns_proposal",
+   "test_se_note_routes_404_on_unknown_slug",
+   "test_se_note_save_appends_interview_note",
+   "test_se_note_save_dedupes_names",
+   "test_se_note_save_equal_verbatim_gets_no_trailer",
+   "test_se_note_save_multi_anchor_about",
+   "test_se_note_save_rejects_bad_about_shape",
+   "test_se_note_save_rejects_bad_kind",
+   "test_se_note_save_rejects_empty_text",
+   "test_se_note_save_whole_design_argument",
+   "test_se_scene3d_404",
+   "test_se_scene3d_json_bad_level_is_400",
+   "test_se_scene3d_json_bad_override_level_is_400_clean",
+   "test_se_scene3d_json_container_paths_empty_for_a_flat_design",
+   "test_se_scene3d_json_container_paths_flags_doubled_uid_leaf",
+   "test_se_scene3d_json_isolate_is_accepted_and_ignored",
+   "test_se_scene3d_json_shapes_tree_and_connections",
+   "test_se_tool_volumes_404",
+   "test_se_tool_volumes_empty_without_fastener_findings",
+   "test_se_tool_volumes_serves_the_group_and_findings_without_geometry",
+   "test_se_validate_panel_shows_bound_structure_validator",
+   "test_se_view3d_404",
+   "test_se_view3d_hostile_overrides_excluded_from_scene_url",
+   "test_se_view3d_keeps_hidden_overrides_input_as_chip_state_carrier",
+   "test_se_view3d_page_carries_svg_fallback_url",
+   "test_se_view3d_page_carries_the_load_progress_bar",
+   "test_se_view3d_page_does_not_compute_heavy_payloads",
+   "test_se_view3d_page_has_the_tool_volumes_toggle",
+   "test_se_view3d_page_renders",
+   "test_se_view3d_page_shows_the_validate_digest",
+   "test_se_view3d_scene_controls_are_not_a_submitting_form",
+   "test_se_view3d_ships_a_busy_mark_for_the_refetching_controls",
+   "test_se_view_svg_404",
+   "test_se_view_svg_bad_param_is_400",
+   "test_se_view_svg_confirmed_mechanism_is_error_tier_with_full_text",
+   "test_se_view_svg_default_renders_all_blocks",
+   "test_se_view_svg_draws_a_cross_design_instance",
+   "test_se_view_svg_envelope_level_collapses_subtree",
+   "test_se_view_svg_interfaces_level_reveals_one_more_layer",
+   "test_se_view_svg_isolate_narrows_to_one_subtree",
+   "test_se_view_svg_overrides_reveals_one_subtree_at_a_different_level",
+   "test_se_view_svg_overrides_unknown_level_is_400",
+   "test_se_view_svg_part_colour_groups_by_render_root",
+   "test_se_view_svg_refined_level_shows_every_leaf",
+   "test_se_view_svg_unknown_isolate_is_400",
+   "test_view3d_page_mounts_the_cloud_without_mermaid",
+   "test_view3d_page_renders_the_meshes_toggle_only_with_a_cad_binding",
+   "test_view3d_url_permanently_redirects_to_the_new_default"
+  ],
+  "kernel": [
+   "test_bounded_viewer_pitch_coarsens_until_the_padded_grids_fit",
+   "test_bounded_viewer_pitch_sums_every_box_the_mesher_will_allocate",
+   "test_scene3d_carries_topology_nodes",
+   "test_scene3d_connections_carry_subject_and_gap",
+   "test_scene3d_findings_bucket_by_block",
+   "test_scene3d_forces_carry_declared_preload_when_solved",
+   "test_scene3d_forces_report_role_without_inventing_numbers",
+   "test_scene3d_level_active_is_relative_to_the_plan",
+   "test_scene3d_meshes_budget_exhaustion_falls_back_with_one_counted_note",
+   "test_scene3d_meshes_budget_is_summed_across_components",
+   "test_scene3d_meshes_cap_counts_the_cutter_inflated_grid",
+   "test_scene3d_meshes_clean_renders_carry_no_notes",
+   "test_scene3d_meshes_expand_failure_logs_once_then_serves_the_cache",
+   "test_scene3d_meshes_failure_keeps_envelope_and_reports_block",
+   "test_scene3d_meshes_impossible_grid_never_meshes_and_explains",
+   "test_scene3d_meshes_param_changes_nothing_below_the_realized_rung",
+   "test_scene3d_meshes_smooth_union_counts_the_meshers_padding",
+   "test_scene3d_meshes_toggle_draws_realized_components",
+   "test_scene3d_nodes_carry_level_rungs_and_override",
+   "test_scene3d_nodes_follow_the_abstraction_ladder",
+   "test_se_argue_box_is_always_present",
+   "test_se_block_findings_and_subject_parsing",
+   "test_se_detail_and_view_svg_url_encode_metacharacter_block_names",
+   "test_se_detail_page_shows_view3d_link_and_overrides_field",
+   "test_se_detail_pages_link_to_the_eye_page_of_the_design",
+   "test_se_detail_renders_selectors_and_image",
+   "test_se_list_shows_seeded_design",
+   "test_se_note_rewrite_degrades_to_raw_text_on_llm_failure",
+   "test_se_note_rewrite_rejects_empty_comment",
+   "test_se_note_rewrite_returns_proposal",
+   "test_se_note_save_appends_interview_note",
+   "test_se_note_save_dedupes_names",
+   "test_se_note_save_equal_verbatim_gets_no_trailer",
+   "test_se_note_save_multi_anchor_about",
+   "test_se_note_save_rejects_bad_about_shape",
+   "test_se_note_save_rejects_bad_kind",
+   "test_se_note_save_rejects_empty_text",
+   "test_se_note_save_whole_design_argument",
+   "test_se_scene3d_json_bad_level_is_400",
+   "test_se_scene3d_json_bad_override_level_is_400_clean",
+   "test_se_scene3d_json_container_paths_empty_for_a_flat_design",
+   "test_se_scene3d_json_container_paths_flags_doubled_uid_leaf",
+   "test_se_scene3d_json_isolate_is_accepted_and_ignored",
+   "test_se_scene3d_json_shapes_tree_and_connections",
+   "test_se_tool_volumes_empty_without_fastener_findings",
+   "test_se_tool_volumes_serves_the_group_and_findings_without_geometry",
+   "test_se_validate_panel_shows_bound_structure_validator",
+   "test_se_view3d_hostile_overrides_excluded_from_scene_url",
+   "test_se_view3d_keeps_hidden_overrides_input_as_chip_state_carrier",
+   "test_se_view3d_page_carries_svg_fallback_url",
+   "test_se_view3d_page_carries_the_load_progress_bar",
+   "test_se_view3d_page_does_not_compute_heavy_payloads",
+   "test_se_view3d_page_has_the_tool_volumes_toggle",
+   "test_se_view3d_page_renders",
+   "test_se_view3d_page_shows_the_validate_digest",
+   "test_se_view3d_scene_controls_are_not_a_submitting_form",
+   "test_se_view3d_ships_a_busy_mark_for_the_refetching_controls",
+   "test_se_view_svg_bad_param_is_400",
+   "test_se_view_svg_confirmed_mechanism_is_error_tier_with_full_text",
+   "test_se_view_svg_default_renders_all_blocks",
+   "test_se_view_svg_draws_a_cross_design_instance",
+   "test_se_view_svg_envelope_level_collapses_subtree",
+   "test_se_view_svg_interfaces_level_reveals_one_more_layer",
+   "test_se_view_svg_isolate_narrows_to_one_subtree",
+   "test_se_view_svg_overrides_reveals_one_subtree_at_a_different_level",
+   "test_se_view_svg_overrides_unknown_level_is_400",
+   "test_se_view_svg_part_colour_groups_by_render_root",
+   "test_se_view_svg_refined_level_shows_every_leaf",
+   "test_se_view_svg_unknown_isolate_is_400",
+   "test_view3d_page_mounts_the_cloud_without_mermaid",
+   "test_view3d_page_renders_the_meshes_toggle_only_with_a_cad_binding"
+  ]
+ },
+ "tests/precis_web/test_code_view.py": {
+  "host": [
+   "test_code_page_404",
+   "test_code_page_bare_design_slug_is_se_only",
+   "test_code_page_byte_budget_lists_skipped",
+   "test_code_page_empty_state",
+   "test_code_page_entities_not_split_by_sibling_names",
+   "test_code_page_file_param_first_match_across_workspaces",
+   "test_code_page_file_param_selects_without_ws",
+   "test_code_page_foreign_folder_not_listed",
+   "test_code_page_highlights_python",
+   "test_code_page_line_anchors",
+   "test_code_page_links_only_shown_files",
+   "test_code_page_part_of_folder",
+   "test_code_page_renders_files_escaped",
+   "test_code_page_selects_file_param",
+   "test_code_page_truncation",
+   "test_code_page_xdata_attribute_parses",
+   "test_code_requires_auth",
+   "test_scoped_links_fences_alias_resolution"
+  ]
+ },
+ "tests/precis_web/test_code_view_sql.py": {
+  "host": [
+   "test_bare_design_spelling_is_ignored_for_non_se_kinds",
+   "test_files_sql_orders_by_path_and_skips_retired",
+   "test_workspaces_match_design_spelling_and_part_of"
+  ]
+ },
+ "tests/precis_web/test_design_chat.py": {
+  "host": [
+   "test_apply_with_bad_ops_is_400",
+   "test_chat_on_a_missing_design_is_404",
+   "test_empty_message_is_400",
+   "test_model_failure_is_flashed_and_writes_nothing",
+   "test_se_chat_on_a_past_revision_is_refused",
+   "test_se_pure_ops_turn_applies_and_the_page_shows_it",
+   "test_se_rejected_reply_stays_in_the_transcript_and_writes_no_revision",
+   "test_se_store_aware_turn_proposes_then_apply_writes_the_revision"
+  ],
+  "kernel": [
+   "test_apply_with_bad_ops_is_400",
+   "test_empty_message_is_400",
+   "test_model_failure_is_flashed_and_writes_nothing",
+   "test_se_chat_on_a_past_revision_is_refused",
+   "test_se_pure_ops_turn_applies_and_the_page_shows_it",
+   "test_se_rejected_reply_stays_in_the_transcript_and_writes_no_revision",
+   "test_se_store_aware_turn_proposes_then_apply_writes_the_revision"
+  ]
+ },
+ "tests/precis_web/test_design_scrubber.py": {
+  "host": [
+   "test_se_rev_outside_range_is_404",
+   "test_se_revision_fragment_is_the_panel_body",
+   "test_se_scrubber_flags_a_moved_block",
+   "test_se_scrubber_is_not_a_form",
+   "test_se_scrubber_rev1_renders_the_snapshot_tree",
+   "test_se_scrubber_rev2_changed_uids_are_the_added_block",
+   "test_se_without_record_still_renders"
+  ],
+  "kernel": [
+   "test_se_rev_outside_range_is_404",
+   "test_se_revision_fragment_is_the_panel_body",
+   "test_se_scrubber_flags_a_moved_block",
+   "test_se_scrubber_is_not_a_form",
+   "test_se_scrubber_rev1_renders_the_snapshot_tree",
+   "test_se_scrubber_rev2_changed_uids_are_the_added_block",
+   "test_se_without_record_still_renders"
+  ]
+ },
+ "tests/precis_web/test_design_turn_dry_run.py": {
+  "kernel": [
+   "test_join_dry_run_reports_joins_own_error_not_unknown_op",
+   "test_join_dry_runs_clean_and_mints_nothing"
+  ]
+ },
+ "tests/precis_web/test_se_flow_tab.py": {
+  "host": [
+   "test_flow_json_refusals",
+   "test_flow_tab_loads_hex_chamber_payload"
+  ],
+  "kernel": [
+   "test_flow_json_refusals",
+   "test_flow_tab_loads_hex_chamber_payload"
+  ]
+ },
+ "tests/precis_web/test_se_pick_route.py": {
+  "host": [
+   "test_a_block_token_pick_lists_the_block_and_its_ancestors",
+   "test_an_atom_pick_returns_the_same_rows_as_view_pick",
+   "test_atomic3d_carries_a_hover_row_set_per_atom",
+   "test_pick_refusals_are_json_with_the_resolving_message",
+   "test_the_3d_page_wires_the_pick_panel",
+   "test_the_3d_page_wires_the_view_export"
+  ],
+  "kernel": [
+   "test_a_block_token_pick_lists_the_block_and_its_ancestors",
+   "test_an_atom_pick_returns_the_same_rows_as_view_pick",
+   "test_atomic3d_carries_a_hover_row_set_per_atom",
+   "test_pick_refusals_are_json_with_the_resolving_message",
+   "test_the_3d_page_wires_the_pick_panel",
+   "test_the_3d_page_wires_the_view_export"
+  ]
+ },
+ "tests/precis_web/test_se_relax_provenance.py": {
+  "host": [
+   "test_se_page_shows_each_bound_structures_relax_state",
+   "test_se_page_without_bound_structures_has_no_panel"
+  ],
+  "kernel": [
+   "test_se_page_shows_each_bound_structures_relax_state",
+   "test_se_page_without_bound_structures_has_no_panel"
+  ]
+ },
+ "tests/precis_web/test_structure_file_export.py": {
+  "host": [
+   "test_se_atoms_404s",
+   "test_se_atoms_xyz_one_block_60_atoms_inside_envelope",
+   "test_se_viewer_shows_atom_buttons_only_when_bound"
+  ],
+  "kernel": [
+   "test_se_atoms_404s",
+   "test_se_atoms_xyz_one_block_60_atoms_inside_envelope",
+   "test_se_viewer_shows_atom_buttons_only_when_bound"
+  ]
+ },
+ "tests/precis_web/test_structure_package.py": {
+  "host": [
+   "test_package_404s",
+   "test_se_block_package_png_carries_caption_in_metadata",
+   "test_structure_package_and_links"
+  ],
+  "kernel": [
+   "test_package_404s",
+   "test_se_block_package_png_carries_caption_in_metadata",
+   "test_structure_package_and_links"
+  ]
+ },
+ "tests/precis_web/test_tool_volumes.py": {
+  "kernel": [
+   "test_blocked_screw_renders_translucent_volumes_under_the_root",
+   "test_clear_screw_has_no_volumes",
+   "test_subject_slash_cannot_split_the_viewer_path",
+   "test_volumes_follow_the_scene_display_scale"
+  ]
+ },
+ "tests/precis_web/test_validation_selection.py": {
+  "host": [
+   "test_click_read_race_refuses_mixed_snapshot",
+   "test_legacy_target_matches_the_rendered_pinned_atomic_payload",
+   "test_page_and_click_recheck_the_same_snapshot",
+   "test_page_and_scene_races_disable_identity"
+  ],
+  "kernel": [
+   "test_click_read_race_refuses_mixed_snapshot",
+   "test_exact_subjects_pairs_dotted_names_and_absence",
+   "test_identity_changes_with_version_geometry_port_and_uid",
+   "test_legacy_bound_port_uses_pinned_atom_and_display_transform",
+   "test_legacy_target_matches_the_rendered_pinned_atomic_payload",
+   "test_page_and_click_recheck_the_same_snapshot",
+   "test_page_and_scene_races_disable_identity",
+   "test_panel_preserves_diagnostic_counts_and_details",
+   "test_r5_port_targets_include_parent_rotation"
+  ]
+ },
+ "tests/test_authored_foot.py": {
+  "kernel": [
+   "test_a_hole_cell_whose_seam_gains_5_7_pairs_is_refused_before_relaxing",
+   "test_angle_stats_are_zero_on_a_flat_sheet_and_see_a_pucker",
+   "test_k_min_is_the_narrowest_frustum_that_builds",
+   "test_pillar_and_bump_scene_meets_the_s4_bars",
+   "test_rings_are_cycles_so_ring_ideals_land_on_real_corners",
+   "test_scene_text_builds_one_3_plus_3_foot_per_feature",
+   "test_the_free_band_under_a_ball_stays_authored_and_judged"
+  ]
+ },
+ "tests/test_authored_top.py": {
+  "kernel": [
+   "test_a_plan_with_no_candidate_meeting_the_bars_is_refused_with_the_reasons",
+   "test_a_rounded_lid_on_the_pill_meets_the_bars",
+   "test_a_sphere_fillet_larger_than_the_room_is_refused_by_name",
+   "test_a_sphere_on_a_bad_n_is_refused_with_the_reason",
+   "test_a_tabled_top_builds_no_candidate",
+   "test_an_explicit_zero_is_refused_not_read_as_absent",
+   "test_an_unknown_top_is_refused_by_name",
+   "test_candidate_budget_counts_sphere_9_and_distinct_lids_4",
+   "test_identical_lids_count_once_toward_the_budget",
+   "test_lid_with_fillet_r_and_a_sphere_of_radius_r_describe_the_same_hemisphere",
+   "test_misplaced_top_keywords_are_refused",
+   "test_one_candidate_that_will_not_build_is_a_miss_not_the_end_of_the_plan",
+   "test_r_min_fillet_counts_both_curvatures",
+   "test_sphere_above_n12_is_refused_before_planning",
+   "test_tabled_tops_do_not_count_toward_the_scene_ceilings",
+   "test_the_default_fillet_is_capped_by_the_room_and_floored_at_2_angstrom",
+   "test_the_n12_sphere_meets_all_five_bars_and_records_its_plan",
+   "test_the_n12_sphere_relaxes_flatter_and_the_scene_says_so",
+   "test_the_n24_sphere_is_tried_and_reported",
+   "test_the_plan_table_matches_this_hexfold_and_holds_every_key",
+   "test_the_tabled_rows_are_what_the_planner_measures_today",
+   "test_two_sphere_tops_in_one_call_are_refused_before_any_planning"
+  ]
+ },
+ "tests/test_cad_mold.py": {
+  "host": [
+   "test_se_drc_finds_undercut"
+  ],
+  "kernel": [
+   "test_se_drc_finds_undercut"
+  ]
+ },
+ "tests/test_design_revisions.py": {
+  "kernel": [
+   "test_se_edit_records_one_revision_whose_snapshot_round_trips",
+   "test_se_put_with_no_ops_refuses_to_empty_a_populated_design",
+   "test_se_restore_revision_brings_back_rev_n_and_records_itself",
+   "test_se_restore_unknown_revision_names_the_available_range",
+   "test_se_view_revisions_lists_rev_time_ops_and_block_count"
+  ]
+ },
+ "tests/test_design_tree.py": {
+  "host": [
+   "test_implies_tokens_match_the_joint_vocabulary"
+  ]
+ },
+ "tests/test_design_tree_export.py": {
+  "host": [
+   "test_joint_leaf_param_accepted",
+   "test_joint_leaf_param_empty_export",
+   "test_joint_leaf_param_non_string_refused",
+   "test_joint_leaf_param_options_capped",
+   "test_joint_leaf_param_packaged_leaf",
+   "test_joint_leaf_param_unknown_refused"
+  ]
+ },
+ "tests/test_design_turn.py": {
+  "host": [
+   "test_bind_structure_is_a_proposal_not_a_revision",
+   "test_cannot_be_expressed_reply_is_a_no_op_turn_kept_in_the_transcript",
+   "test_concurrent_double_save_is_a_friendly_error_not_a_500",
+   "test_destructive_pure_op_makes_the_whole_turn_a_proposal",
+   "test_invalid_pure_ops_fail_the_dry_run_and_write_nothing",
+   "test_invalid_store_aware_proposal_is_marked_invalid",
+   "test_legacy_block_without_outcome_meta_parses_from_the_body",
+   "test_prose_with_a_narrated_put_rejects_and_writes_nothing",
+   "test_raw_coordinates_reject_the_turn",
+   "test_rejected_turn_does_not_supersede_a_pending_proposal",
+   "test_repair_round_can_end_in_a_no_op",
+   "test_repair_round_converts_a_fused_block_name_into_one_revision",
+   "test_repair_round_is_bounded_to_one",
+   "test_repair_transport_failure_keeps_the_first_verdict",
+   "test_second_turn_appends_block_one_and_links_once",
+   "test_transcript_reads_the_meta_not_the_body",
+   "test_two_pure_se_ops_apply_as_one_revision_with_the_turn_handle",
+   "test_unknown_op_rejects_the_turn_naming_the_op"
+  ],
+  "kernel": [
+   "test_apply_proposal_regates_the_roster",
+   "test_bind_structure_is_a_proposal_not_a_revision",
+   "test_cannot_be_expressed_reply_is_a_no_op_turn_kept_in_the_transcript",
+   "test_concurrent_double_save_is_a_friendly_error_not_a_500",
+   "test_destructive_pure_op_makes_the_whole_turn_a_proposal",
+   "test_invalid_pure_ops_fail_the_dry_run_and_write_nothing",
+   "test_invalid_store_aware_proposal_is_marked_invalid",
+   "test_legacy_block_without_outcome_meta_parses_from_the_body",
+   "test_model_failure_is_an_error_result",
+   "test_prose_with_a_narrated_put_rejects_and_writes_nothing",
+   "test_raw_coordinates_reject_the_turn",
+   "test_rejected_turn_does_not_supersede_a_pending_proposal",
+   "test_repair_round_can_end_in_a_no_op",
+   "test_repair_round_converts_a_fused_block_name_into_one_revision",
+   "test_repair_round_is_bounded_to_one",
+   "test_repair_transport_failure_keeps_the_first_verdict",
+   "test_se_digest_carries_uids_ports_connects_and_the_roster",
+   "test_second_turn_appends_block_one_and_links_once",
+   "test_transcript_reads_the_meta_not_the_body",
+   "test_two_pure_se_ops_apply_as_one_revision_with_the_turn_handle",
+   "test_unknown_op_rejects_the_turn_naming_the_op"
+  ]
+ },
+ "tests/test_dev_loop_scratch.py": {
+  "kernel": [
+   "test_out_block_writes_cad_json_for_a_scenespec",
+   "test_out_run_writes_the_importer_layout",
+   "test_written_out_imports"
+  ]
+ },
+ "tests/test_enclosure_generator.py": {
+  "kernel": [
+   "test_assembled_solids_fit_and_shifted_lid_really_interferes",
+   "test_counterbores_only_cut_the_lid_and_leave_the_seat",
+   "test_generated_configs_are_canonical_and_dimensions_are_si",
+   "test_later_boss_ribs_cannot_refill_an_earlier_pilot",
+   "test_lip_has_clearance_and_material_at_multiple_depths",
+   "test_narrow_automatic_layout_accepts_bosses_that_physically_fit",
+   "test_params_round_trip_and_si_components",
+   "test_ribs_add_material_below_lip_without_filling_pilots",
+   "test_table_driven_pilot_and_clearance_are_actual_holes",
+   "test_wall_thickness_at_side_and_rounded_corner_throughout_depth"
+  ]
+ },
+ "tests/test_enclosure_se.py": {
+  "kernel": [
+   "test_later_invalid_edit_preserves_existing_tree_cad_and_params",
+   "test_mints_two_bound_blocks_and_replayable_cad",
+   "test_multiple_ops_keep_last_params_and_preserve_other_metadata",
+   "test_refused_put_leaves_no_design_or_cad_writes",
+   "test_rerun_updates_existing_designs_without_suffixes",
+   "test_web_dry_run_validates_without_writing_or_mutating_tree"
+  ]
+ },
+ "tests/test_flatpack_generator.py": {
+  "kernel": [
+   "test_cnc_material_has_no_laser_settings",
+   "test_cut_layer_carries_cardboard_laser_settings",
+   "test_laser_override_merges_over_material_defaults",
+   "test_no_score_layer_because_the_box_has_no_score_geometry",
+   "test_valid_edge_values_still_pass"
+  ]
+ },
+ "tests/test_flatpack_nest.py": {
+  "kernel": [
+   "test_cube_cricut_svg_has_only_cut_paths_with_blade_attrs",
+   "test_cube_dxf_has_the_cut_layer_and_five_closed_polylines",
+   "test_cube_laser_svg_matches_golden",
+   "test_given_sheet_fits_without_overlap",
+   "test_kerf_widens_bounding_boxes_and_spacing",
+   "test_no_sheet_derives_one_from_the_strip",
+   "test_sheet_job_has_one_cut_layer_slots_before_outlines"
+  ]
+ },
+ "tests/test_flatpack_panels.py": {
+  "kernel": [
+   "test_figures_fall_back_to_zero_and_say_so",
+   "test_params_echo_is_json_shaped"
+  ]
+ },
+ "tests/test_flatpack_se.py": {
+  "host": [
+   "TestOp::test_drc_clean_of_mating_and_interpenetration"
+  ],
+  "kernel": [
+   "TestChecks::test_broken_params_are_an_error_not_a_crash",
+   "TestChecks::test_cube_is_clean_but_reports",
+   "TestChecks::test_sag_skips_say_why",
+   "TestChecks::test_sag_warns_past_3mm",
+   "TestChecksNegative::test_mating_fires_when_a_gap_is_filled",
+   "TestChecksNegative::test_min_width_fires_on_a_thin_panel",
+   "TestChecksNegative::test_nest_overlap_fires_on_shared_origin",
+   "TestChecksNegative::test_off_sheet_fires_past_the_margin",
+   "TestCutView::test_cricut_body_is_the_file",
+   "TestCutView::test_dxf_body_is_the_file",
+   "TestCutView::test_needs_a_flatpack_design_and_a_format",
+   "TestCutView::test_svg_body_is_the_file",
+   "TestOp::test_block_name_collision_is_named",
+   "TestOp::test_cad_design_has_add_strips_and_cut_slots",
+   "TestOp::test_dogbone_cylinders_in_the_cad_design",
+   "TestOp::test_drc_clean_of_mating_and_interpenetration",
+   "TestOp::test_edit_merges_meta_preserving_description",
+   "TestOp::test_mints_five_blocks_eight_rigid_connects_and_five_cad",
+   "TestOp::test_put_without_the_op_keeps_meta_flatpack",
+   "TestOp::test_rerun_adds_a_shelf_without_suffixes",
+   "TestOp::test_rerun_removing_a_shelf_retires_its_cad",
+   "TestOp::test_two_ops_one_list_retire_between_them",
+   "TestOp::test_view_tree_shows_connects_and_bindings"
+  ]
+ },
+ "tests/test_flow_physics_registry.py": {
+  "kernel": [
+   "test_empty_groups_and_duplicate_ownership",
+   "test_every_registered_subset_requires_an_explicit_tested_entry",
+   "test_lumen_token_refuses_species_input_measure",
+   "test_registered_groups_reach_card_verdict_and_json",
+   "test_registered_token_and_evaluate_keys_are_retained",
+   "test_species_input_measure_activates_without_token",
+   "test_structure_binding_does_not_make_chamber_token_a_lumen",
+   "test_tree_free_physics_check_uses_spec",
+   "test_unknown_token_key_keeps_original_diagnostic",
+   "test_untested_input_refuses_every_adapter",
+   "test_workspace_accepts_measurand_registered_after_physics_import"
+  ]
+ },
+ "tests/test_hexfold/test_ideal_surface.py": {
+  "kernel": [
+   "test_a_cap_carries_six_pentagons",
+   "test_a_cone_angle_that_is_not_whole_defects_is_reported_not_snapped",
+   "test_a_cylinder_must_be_the_exact_tube_it_names",
+   "test_a_filleted_frustum_between_tubes_has_as_many_pentagons_as_heptagons",
+   "test_a_sheet_to_tube_fillet_carries_six_heptagons_in_two_c3_rows",
+   "test_an_arc_through_a_flat_heading_splits_into_bands_of_each_sign",
+   "test_foot_anchor_reproduces",
+   "test_plan_foot_refuses_a_census_its_3_plus_3_build_cannot_realise",
+   "test_rows_that_do_not_split_by_the_order_are_a_misfit",
+   "test_the_census_step_matches_the_coaxial_5_7_reducer",
+   "test_the_defect_list_writes_each_row_as_its_c_k_orbit"
+  ]
+ },
+ "tests/test_hexfold/test_sha_goldens.py": {
+  "kernel": [
+   "test_rail_a_robust_to_ulp_perturbation",
+   "test_se_block_sha_goldens"
+  ]
+ },
+ "tests/test_hexfold/test_sheetnet_decorate.py": {
+  "kernel": [
+   "test_block_records_hydrogenated_beside_terminated"
+  ]
+ },
+ "tests/test_hexfold_relax_job.py": {
+  "host": [
+   "test_cancel_requested_kills_the_relax_child",
+   "test_cancel_writes_checkpoint_back_as_version",
+   "test_ckpt_writer_continues_the_write_counter",
+   "test_dispatch_missing_backend_is_infra",
+   "test_dispatch_relaxes_and_stores_strain",
+   "test_dispatch_without_bookkeeping_fails",
+   "test_flag_off_never_yields",
+   "test_missing_checkpoint_file_starts_fresh",
+   "test_no_checkpoint_no_writeback",
+   "test_no_yield_when_lane_empty",
+   "test_no_yield_when_waiter_loses_claim_order",
+   "test_operator_kill_writes_checkpoint_back_as_version",
+   "test_raced_cancel_beats_the_yield",
+   "test_reclaim_resumes_same_job",
+   "test_restep_job_resumes_from_checkpoint_version",
+   "test_runner_honours_hexfold_relax_cap",
+   "test_same_job_checkpoint_resumes",
+   "test_ssh_node_cancel_requested_cancels_with_no_live_child",
+   "test_ssh_node_operator_kill_fails_with_no_live_child",
+   "test_ssh_node_timeout_fails_the_job_with_no_live_child",
+   "test_timeout_kills_the_relax_child",
+   "test_timeout_writes_checkpoint_back_as_version",
+   "test_unverified_kill_fails_infra_not_yield",
+   "test_validate_submit",
+   "test_yield_releases_claim_and_records_slice",
+   "test_yield_then_resume_completes"
+  ],
+  "kernel": [
+   "test_cancel_requested_kills_the_relax_child",
+   "test_cancel_writes_checkpoint_back_as_version",
+   "test_dispatch_missing_backend_is_infra",
+   "test_dispatch_relaxes_and_stores_strain",
+   "test_dispatch_without_bookkeeping_fails",
+   "test_flag_off_never_yields",
+   "test_missing_checkpoint_file_starts_fresh",
+   "test_no_checkpoint_no_writeback",
+   "test_no_yield_when_lane_empty",
+   "test_no_yield_when_waiter_loses_claim_order",
+   "test_operator_kill_writes_checkpoint_back_as_version",
+   "test_raced_cancel_beats_the_yield",
+   "test_reclaim_resumes_same_job",
+   "test_restep_job_resumes_from_checkpoint_version",
+   "test_same_job_checkpoint_resumes",
+   "test_ssh_node_cancel_requested_cancels_with_no_live_child",
+   "test_ssh_node_operator_kill_fails_with_no_live_child",
+   "test_ssh_node_timeout_fails_the_job_with_no_live_child",
+   "test_timeout_kills_the_relax_child",
+   "test_timeout_writes_checkpoint_back_as_version",
+   "test_unverified_kill_fails_infra_not_yield",
+   "test_validate_submit",
+   "test_writeback_uses_latest_version_not_loaded",
+   "test_yield_releases_claim_and_records_slice",
+   "test_yield_then_resume_completes"
+  ]
+ },
+ "tests/test_precis_geom_flow.py": {
+  "kernel": [
+   "test_server_computers_equal_evaluate"
+  ]
+ },
+ "tests/test_quest_roadmap.py": {
+  "host": [
+   "TestDemandRole::test_demand_prompt_degrades_to_the_part_title_without_the_se_plugin",
+   "TestDemandRole::test_dry_run_prints_demand_role_with_the_se_measures",
+   "TestDemandRole::test_live_demand_writes_meta_and_a_decision",
+   "TestRoadmapRole::test_bridge_outranks_supply_outranks_demand",
+   "TestRoadmapRole::test_lowest_capability_first_by_consumer_count"
+  ],
+  "kernel": [
+   "TestDemandRole::test_dry_run_prints_demand_role_with_the_se_measures"
+  ]
+ },
+ "tests/test_se_advertised.py": {
+  "host": [
+   "test_se_direct_and_cross_kind_search_are_registered",
+   "test_se_in_server_kinds_line_and_toc",
+   "test_se_in_server_overview"
+  ]
+ },
+ "tests/test_se_args_keys.py": {
+  "host": [
+   "test_declared_args_key_not_rejected",
+   "test_junk_args_key_rejected_naming_accepted_keys"
+  ],
+  "kernel": [
+   "test_junk_args_key_rejected_naming_accepted_keys"
+  ]
+ },
+ "tests/test_se_assembly_check.py": {
+  "kernel": [
+   "test_connected_interference_is_info_with_depth",
+   "test_formfind_at_equilibrium_says_nothing",
+   "test_formfind_reports_off_equilibrium_without_mutating",
+   "test_interfering_pair_reports_depth",
+   "test_no_axial_members_means_no_formfind_rows",
+   "test_over_tight_stack_fails_both_and_names_the_chain",
+   "test_overconstrained_finding_names_the_group",
+   "test_rank_tolerance_reads_micro_radian_coaxial_as_redundant",
+   "test_single_hinge_is_not_redundant_and_leaves_one_dof",
+   "test_stack_inside_worst_case_but_outside_rss_fails_rss_only",
+   "test_stack_within_rss_is_clean",
+   "test_two_coaxial_hinges_name_the_redundant_set",
+   "test_two_skew_hinges_lock_the_door_and_are_still_redundant",
+   "test_unmodelled_connects_are_listed_not_guessed",
+   "test_view_renders_the_one_findings_list"
+  ]
+ },
+ "tests/test_se_atomic_angstrom_seam.py": {
+  "kernel": [
+   "test_a_bare_number_envelope_is_rejected_not_silently_read_as_metres",
+   "test_generator_envelope_carries_its_unit_on_every_length",
+   "test_generator_envelope_parses_to_metres_at_the_one_boundary"
+  ]
+ },
+ "tests/test_se_atomic_bind.py": {
+  "host": [
+   "test_a_declared_target_within_the_block_scale_is_not_flagged",
+   "test_a_frame_mismatched_scene_measures_nothing",
+   "test_a_retarget_drops_the_measurement_it_no_longer_speaks_for",
+   "test_a_structure_binding_and_atomic_mode_agree_in_drc",
+   "test_atom_clash_error_for_overlapping_posed_atoms",
+   "test_atom_clash_still_reported_for_a_connected_pair",
+   "test_atom_clash_uses_the_block_pose",
+   "test_atom_clash_warn_between_one_and_two_angstrom",
+   "test_axis_phase_atom_labels_persist_across_a_second_save",
+   "test_bind_declared_direction_vs_measured_z_mismatch",
+   "test_bind_declared_rot_mismatch_past_10deg_is_kept_and_flagged",
+   "test_bind_declared_rot_within_10deg_is_not_flagged",
+   "test_bind_fills_rot_when_only_pose_is_declared",
+   "test_bind_frame_axis_atom_equal_to_atom_is_bad_input",
+   "test_bind_frame_axis_atom_without_phase_atom_is_bad_input",
+   "test_bind_frame_collinear_phase_atom_is_bad_input",
+   "test_bind_frame_phase_atom_without_axis_atom_is_bad_input",
+   "test_bind_frame_zero_length_phase_vector_is_bad_input_named_distinctly",
+   "test_bind_keeps_a_declared_target_and_reports_the_gap",
+   "test_bind_measures_a_rotated_frame",
+   "test_bind_measures_a_trivial_frame",
+   "test_bind_measures_an_empty_port_pose_slot",
+   "test_bind_preflight_is_silent_within_the_margin",
+   "test_bind_preflight_never_blocks_the_bind",
+   "test_bind_preflight_refuses_on_frame_mismatch",
+   "test_bind_preflight_warns_on_a_genuine_protrusion",
+   "test_bind_string_form_still_measures_pose_only_never_rot",
+   "test_bind_structure_expected_element_mismatch_rejected",
+   "test_bind_structure_happy_path",
+   "test_bind_structure_on_an_instance_points_at_its_template",
+   "test_bind_structure_port_atom_map_persists_across_a_second_save",
+   "test_bind_structure_rebind_to_a_different_design_clears_stale_ports",
+   "test_bind_structure_to_the_same_design_is_incremental",
+   "test_bind_structure_unknown_atom_raises",
+   "test_bind_structure_unknown_block_raises",
+   "test_bind_structure_unknown_port_raises",
+   "test_block_view_shows_axis_and_phase_atoms_when_set",
+   "test_generate_cnt_end_to_end",
+   "test_generate_cone_end_to_end",
+   "test_generate_fullerene_end_to_end",
+   "test_generate_refuses_to_overwrite_an_existing_structure_design",
+   "test_literature_query_falls_back_to_the_block_names",
+   "test_literature_query_includes_the_bound_composition",
+   "test_literature_query_includes_the_connect_objective_vocabulary",
+   "test_literature_query_is_deterministic",
+   "test_literature_view_builds_the_whole_design_query",
+   "test_literature_view_no_match_gives_a_recovery_hint",
+   "test_literature_view_surfaces_a_seeded_matching_paper",
+   "test_literature_view_targets_one_block",
+   "test_literature_view_unknown_block_raises",
+   "test_mechanics_view_says_not_fused_for_ports_in_two_designs",
+   "test_rot_source_persists_across_a_second_save",
+   "test_set_port_pose_rot_only_flips_rot_source_and_a_rebind_compares",
+   "test_the_atomic_fill_line_counts_partial_fill",
+   "test_the_atomic_fill_line_excludes_instances_from_the_count",
+   "test_unbind_drops_measured_poses_and_keeps_declared_ones",
+   "test_unbind_drops_measured_rot_and_keeps_a_declared_one",
+   "test_unbind_structure_clears_the_block_and_every_port",
+   "test_validate_dangling_binding_when_the_bound_design_is_deleted",
+   "test_validate_envelope_fit_is_clean_when_the_atoms_fit",
+   "test_validate_envelope_fit_refuses_on_frame_mismatch",
+   "test_validate_envelope_fit_skips_a_block_with_no_envelope",
+   "test_validate_envelope_fit_warns_on_a_protruding_bound_scene"
+  ],
+  "kernel": [
+   "test_a_bare_metres_envelope_still_reaches_add_block_unconverted",
+   "test_a_declared_target_within_the_block_scale_is_not_flagged",
+   "test_a_deferred_dof_check_is_skipped_when_a_later_op_undoes_it",
+   "test_a_frame_mismatched_scene_measures_nothing",
+   "test_a_generated_envelope_is_stored_as_canonical_metres",
+   "test_a_retarget_drops_the_measurement_it_no_longer_speaks_for",
+   "test_a_structure_binding_and_atomic_mode_agree_in_drc",
+   "test_add_block_dof_is_valid_when_its_ports_arrive_later_in_the_same_call",
+   "test_add_block_dof_naming_ports_that_never_arrive_is_refused",
+   "test_atom_clash_error_for_overlapping_posed_atoms",
+   "test_atom_clash_still_reported_for_a_connected_pair",
+   "test_atom_clash_uses_the_block_pose",
+   "test_atom_clash_warn_between_one_and_two_angstrom",
+   "test_axis_phase_atom_labels_persist_across_a_second_save",
+   "test_bind_declared_direction_vs_measured_z_mismatch",
+   "test_bind_declared_rot_mismatch_past_10deg_is_kept_and_flagged",
+   "test_bind_declared_rot_within_10deg_is_not_flagged",
+   "test_bind_fills_rot_when_only_pose_is_declared",
+   "test_bind_frame_axis_atom_equal_to_atom_is_bad_input",
+   "test_bind_frame_axis_atom_without_phase_atom_is_bad_input",
+   "test_bind_frame_collinear_phase_atom_is_bad_input",
+   "test_bind_frame_phase_atom_without_axis_atom_is_bad_input",
+   "test_bind_frame_zero_length_phase_vector_is_bad_input_named_distinctly",
+   "test_bind_keeps_a_declared_target_and_reports_the_gap",
+   "test_bind_measures_a_rotated_frame",
+   "test_bind_measures_a_trivial_frame",
+   "test_bind_measures_an_empty_port_pose_slot",
+   "test_bind_preflight_is_silent_within_the_margin",
+   "test_bind_preflight_never_blocks_the_bind",
+   "test_bind_preflight_refuses_on_frame_mismatch",
+   "test_bind_preflight_warns_on_a_genuine_protrusion",
+   "test_bind_string_form_still_measures_pose_only_never_rot",
+   "test_bind_structure_expected_element_mismatch_rejected",
+   "test_bind_structure_happy_path",
+   "test_bind_structure_missing_block_key_raises",
+   "test_bind_structure_on_an_instance_points_at_its_template",
+   "test_bind_structure_port_atom_map_persists_across_a_second_save",
+   "test_bind_structure_rebind_to_a_different_design_clears_stale_ports",
+   "test_bind_structure_to_the_same_design_is_incremental",
+   "test_bind_structure_unknown_atom_raises",
+   "test_bind_structure_unknown_block_raises",
+   "test_bind_structure_unknown_design_raises",
+   "test_bind_structure_unknown_port_raises",
+   "test_bind_structure_whitespace_block_is_a_missing_arg",
+   "test_block_view_shows_axis_and_phase_atoms_when_set",
+   "test_envelope_fit_atom_inside_margin_is_none",
+   "test_envelope_fit_atom_outside_margin_names_the_worst_offender",
+   "test_envelope_fit_frame_mismatch_when_whole_scene_far_away",
+   "test_envelope_fit_honours_a_custom_margin",
+   "test_envelope_fit_is_posed_at_identity_not_the_blocks_world_pose",
+   "test_envelope_fit_near_drift_stays_a_protrusion",
+   "test_envelope_fit_on_a_malformed_envelope_returns_none_not_raises",
+   "test_generate_cnt_end_to_end",
+   "test_generate_cone_end_to_end",
+   "test_generate_duplicate_block_name_rejected",
+   "test_generate_followed_by_a_failing_op_creates_no_orphan",
+   "test_generate_fullerene_end_to_end",
+   "test_generate_refuses_to_overwrite_an_existing_structure_design",
+   "test_literature_query_includes_the_bound_composition",
+   "test_literature_query_includes_the_connect_objective_vocabulary",
+   "test_literature_view_builds_the_whole_design_query",
+   "test_mechanics_view_renders_buckling_for_a_generated_cnt_block",
+   "test_mechanics_view_renders_unfilled_for_an_unbound_design",
+   "test_mechanics_view_reports_unfilled_for_an_unbound_bond",
+   "test_mechanics_view_says_not_fused_for_ports_in_two_designs",
+   "test_rot_source_persists_across_a_second_save",
+   "test_set_port_pose_rot_only_flips_rot_source_and_a_rebind_compares",
+   "test_the_atomic_fill_line_counts_partial_fill",
+   "test_the_atomic_fill_line_excludes_instances_from_the_count",
+   "test_the_atomic_fill_line_is_absent_from_a_design_with_no_chemistry",
+   "test_the_atomic_fill_line_reads_unfilled_on_a_fresh_scaffold",
+   "test_the_two_atomic_views_are_declared_and_named_in_the_unknown_hint",
+   "test_unbind_drops_measured_poses_and_keeps_declared_ones",
+   "test_unbind_drops_measured_rot_and_keeps_a_declared_one",
+   "test_unbind_structure_clears_the_block_and_every_port",
+   "test_unbind_structure_refuses_a_binding_that_is_not_chemistry",
+   "test_validate_binding_element_mismatch_is_defense_in_depth",
+   "test_validate_bond_length_sanity_stays_quiet_on_a_plausible_bond",
+   "test_validate_bond_length_sanity_warns_on_a_wildly_long_bond",
+   "test_validate_bond_vector_alignment_clean_after_a_rotation_that_aligns_them",
+   "test_validate_bond_vector_alignment_is_clean_when_antiparallel",
+   "test_validate_bond_vector_alignment_rotates_into_world_frame_before_judging",
+   "test_validate_bond_vector_alignment_warns_when_not_antiparallel",
+   "test_validate_connect_cycle_ignores_a_ring_of_structural_edges",
+   "test_validate_connect_cycle_warns_with_the_path",
+   "test_validate_dangling_binding_when_the_bound_atom_is_gone",
+   "test_validate_dangling_binding_when_the_bound_design_is_deleted",
+   "test_validate_envelope_fit_is_clean_when_the_atoms_fit",
+   "test_validate_envelope_fit_refuses_on_frame_mismatch",
+   "test_validate_envelope_fit_skips_a_block_with_no_envelope",
+   "test_validate_envelope_fit_warns_on_a_protruding_bound_scene",
+   "test_validate_external_annotation_requires_the_literal_true",
+   "test_validate_external_port_skips_the_warn_with_an_info_line",
+   "test_validate_port_capability_is_defense_in_depth",
+   "test_validate_undeclared_interpenetration_supersedes_nms_envelope_overlap",
+   "test_view_args_a_clearance_key_is_rejected_on_a_view_that_ignores_it",
+   "test_view_args_arbitrary_junk_key_rejected",
+   "test_view_args_legitimate_keys_still_work",
+   "test_view_args_state_key_rejected_on_unsupported_view",
+   "test_view_args_state_must_be_a_dict"
+  ]
+ },
+ "tests/test_se_atomic_catalogue.py": {
+  "kernel": [
+   "test_a_measured_row_is_stored_and_readable_but_withheld_from_rows",
+   "test_for_store_returns_a_seeded_untrusting_store",
+   "test_get_round_trips_an_edge_row",
+   "test_get_round_trips_bulk_and_seam_rows",
+   "test_put_is_first_wins_unless_forced",
+   "test_resolve_edge_ignores_a_measured_row_by_default",
+   "test_rows_filters_by_zone",
+   "test_seed_loads_the_wildcard_rows_and_is_idempotent",
+   "test_trust_measured_lets_a_measured_row_win"
+  ]
+ },
+ "tests/test_se_atomic_clearance.py": {
+  "host": [
+   "test_closed_cage_lists_every_carbon_and_seals_its_interior",
+   "test_fin_graft_atoms_classify_sp3_not_sites",
+   "test_sites_enumerates_rim_and_ring_carbons",
+   "test_sites_face_and_exposure_match_the_geometry",
+   "test_sites_face_filter",
+   "test_sites_face_filter_accepts_axial",
+   "test_sites_is_read_only",
+   "test_sites_pair_view_is_facing_only",
+   "test_sites_rejects_a_non_atomic_block",
+   "test_sites_shows_stored_generated_record",
+   "test_sites_table_is_capped_by_limit"
+  ],
+  "kernel": [
+   "test_atomic_pair_gap_is_radial_difference_minus_two_vdw",
+   "test_atomic_view_errors_point_at_the_atomic_skill",
+   "test_bad_lining_fails_before_the_sweep",
+   "test_bonded_pair_is_tagged_bonded_not_interpenetrating",
+   "test_cad_only_digest_rows_say_envelope",
+   "test_closed_cage_lists_every_carbon_and_seals_its_interior",
+   "test_coaxial_sweep_reproduces_min_gap_at_every_angle",
+   "test_complementarity_no_rectification_branch",
+   "test_complementarity_verdict_names_two_arcs",
+   "test_dangling_binding_pair_is_skipped_with_a_note",
+   "test_edge_shared_by_two_defect_rings_reads_compound_class",
+   "test_fin_graft_atoms_classify_sp3_not_sites",
+   "test_fused_ring_carbons_classify_by_every_ring_they_sit_on",
+   "test_h_terminated_tube_min_gap_matches_brute_force",
+   "test_interpenetrating_pose_reports_the_under_zero_count",
+   "test_lining_ring_selector_matching_nothing_is_refused",
+   "test_lining_without_sweep_still_prints_verdict_and_no_pose_header",
+   "test_mixed_cad_atomic_digest_still_renders",
+   "test_nested_pair_is_tagged_nested",
+   "test_offset_rotor_gap_varies_and_worst_angle_is_the_touching_side",
+   "test_pocket_count_is_one_at_the_touching_side",
+   "test_ring_defects_classify",
+   "test_sites_enumerates_rim_and_ring_carbons",
+   "test_sites_face_and_exposure_match_the_geometry",
+   "test_sites_face_filter",
+   "test_sites_face_filter_accepts_axial",
+   "test_sites_is_read_only",
+   "test_sites_pair_view_is_facing_only",
+   "test_sites_rejects_a_non_atomic_block",
+   "test_sites_shows_stored_generated_record",
+   "test_sites_table_is_capped_by_limit",
+   "test_sweep_on_a_non_atomic_pair_is_rejected",
+   "test_sweep_takes_united_angles",
+   "test_sweep_writes_no_pose"
+  ]
+ },
+ "tests/test_se_atomic_composite_parts.py": {
+  "kernel": [
+   "test_a_part_removed_from_the_design_is_an_error_naming_the_record",
+   "test_a_part_reparented_onto_a_second_composite_is_an_error"
+  ]
+ },
+ "tests/test_se_atomic_generated_report.py": {
+  "host": [
+   "test_bound_structure_clean_validator_reads_zero",
+   "test_bound_structure_validator_errors_reach_tree_and_validate",
+   "test_stored_hexfold_report_reaches_design_views"
+  ],
+  "kernel": [
+   "test_bound_structure_clean_validator_reads_zero",
+   "test_bound_structure_validator_errors_reach_tree_and_validate",
+   "test_cached_validator_summary_miss_loads_once_then_hits",
+   "test_cached_validator_summary_non_integer_version_skips_the_key",
+   "test_malformed_rows_do_not_hide_valid_stored_findings",
+   "test_stored_error_findings_make_the_design_not_clean",
+   "test_stored_hexfold_report_reaches_design_views",
+   "test_tree_build_report_count_distinguishes_clean_from_missing",
+   "test_tree_line_shows_bound_structure_validator_result"
+  ]
+ },
+ "tests/test_se_atomic_generators.py": {
+  "kernel": [
+   "test_cnt_10_10_atoms_inside_envelope",
+   "test_cone_envelope_is_a_tcone_primitive_containing_the_atoms",
+   "test_cyclodextrin_envelope_fit_protrusion_is_bounded",
+   "test_fullerene_60_envelope_radius_is_shell_radius_plus_vdw_margin",
+   "test_generated_cell_size_is_double_the_extent_plus_fixed_margin",
+   "test_generator_envelope_fit_reports_nothing",
+   "test_tpms_atoms_inside_envelope",
+   "test_tpms_gyroid_default_remesh_refuses_pending_seam_fix",
+   "test_tpms_gyroid_family_builds_and_reports_chi",
+   "test_tpms_p_all_carbon_and_chi_per_cell",
+   "test_tpms_p_bond_count_is_3_over_2_atoms_minus_rim_deficits",
+   "test_tpms_p_default_remesh_ring_histogram_is_within_567",
+   "test_tpms_p_mean_bond_is_carbon",
+   "test_tpms_p_reachable_through_the_registry_like_cnt",
+   "test_tpms_p_remesh_false_yields_the_raw_scaffold",
+   "test_tpms_p_reps_2x1x1_doubles_atoms",
+   "test_tpms_refuses_a_cell_A_that_is_not_carbon",
+   "test_tpms_reports_the_bond_spread_it_does_not_yet_fix",
+   "test_tpms_rim_ports_point_outward_and_flag_sp2_rim"
+  ]
+ },
+ "tests/test_se_atomic_mechanics.py": {
+  "host": [
+   "test_mechanics_view_min_cut_positive_for_a_dumbbell_with_a_shaft",
+   "test_mechanics_view_min_cut_zero_for_a_dumbbell_with_no_shaft"
+  ],
+  "kernel": [
+   "test_euler_buckling_of_a_generated_cnt_matches_hand_calc_via_envelope",
+   "test_mechanics_view_min_cut_positive_for_a_dumbbell_with_a_shaft",
+   "test_mechanics_view_min_cut_zero_for_a_dumbbell_with_no_shaft",
+   "test_min_cut_disconnected_components_is_zero",
+   "test_min_cut_linear_chain_is_one",
+   "test_min_cut_missing_atom_is_zero_not_an_error",
+   "test_min_cut_two_parallel_paths_is_two",
+   "test_strain_energy_no_covalent_neighbors_contributes_nothing",
+   "test_strain_energy_of_a_deliberately_bent_cnt_is_positive_and_larger",
+   "test_strain_energy_of_pristine_generated_cnt_is_near_zero",
+   "test_tube_geometry_from_envelope_rejects_cone",
+   "test_tube_geometry_from_envelope_rejects_non_cyl_and_none"
+  ]
+ },
+ "tests/test_se_atomic_propose.py": {
+  "host": [
+   "test_dispatch_fails_on_unparseable_reply",
+   "test_dispatch_is_tool_less",
+   "test_dispatch_marks_invalid_proposal",
+   "test_dispatch_pins_frontier_tier_with_override",
+   "test_dispatch_writes_valid_proposal",
+   "test_registered_via_injection"
+  ],
+  "kernel": [
+   "test_build_prompt_carries_block_ports_objectives_and_steer",
+   "test_build_prompt_default_steer_when_absent",
+   "test_build_prompt_labels_authored_and_composed_pose_separately",
+   "test_design_findings_concatenates_se_and_atomic_checks",
+   "test_dispatch_fails_on_the_old_nm_param_name",
+   "test_dispatch_fails_on_unknown_block",
+   "test_dispatch_fails_on_unparseable_reply",
+   "test_dispatch_is_tool_less",
+   "test_dispatch_marks_invalid_proposal",
+   "test_dispatch_pins_frontier_tier_with_override",
+   "test_dispatch_writes_valid_proposal",
+   "test_dry_run_envelope_fit_warning_does_not_fail",
+   "test_dry_run_rejects_bad_op",
+   "test_dry_run_rejects_element_mismatch",
+   "test_dry_run_rejects_instance_target",
+   "test_dry_run_rejects_relax_op",
+   "test_dry_run_rejects_structure_validate_error",
+   "test_dry_run_rejects_unknown_atom",
+   "test_dry_run_rejects_unknown_port",
+   "test_dry_run_surfaces_warnings_without_failing",
+   "test_dry_run_unbounded_envelope_skips_fit_check",
+   "test_dry_run_valid_ring_proposal",
+   "test_envelope_fit_warning_reports_protrusion_not_sdf_plus_margin"
+  ]
+ },
+ "tests/test_se_atomic_sugars.py": {
+  "host": [
+   "test_generate_cyclodextrin_end_to_end"
+  ],
+  "kernel": [
+   "test_cyclodextrin_bore_clears_a_threaded_axle",
+   "test_cyclodextrin_fallback_vsepr_angle_quality",
+   "test_cyclodextrin_no_overlap_or_overvalence_or_stretched_bonds",
+   "test_cyclodextrin_torus_envelope_is_bore_preserving",
+   "test_cyclodextrin_vsepr_angle_quality_default_path",
+   "test_generate_cyclodextrin_end_to_end"
+  ]
+ },
+ "tests/test_se_atomic_vocab.py": {
+  "kernel": [
+   "test_a_bond_connect_records_its_kind",
+   "test_a_bond_needs_both_ports_to_afford_the_role",
+   "test_a_design_with_no_chemistry_gets_no_chemistry_columns",
+   "test_a_fully_enveloped_threading_pair_yields_no_topology_finding",
+   "test_a_kind_and_a_joint_on_one_edge_are_mutually_exclusive",
+   "test_a_plain_block_record_carries_no_atomic_lines",
+   "test_a_port_affording_both_halves_bonds_to_either",
+   "test_a_port_outside_the_dof_axis_still_removes",
+   "test_a_port_with_neither_half_is_told_the_complement_it_needs",
+   "test_a_port_with_no_chemistry_keeps_both_fields_empty",
+   "test_a_re_put_does_not_accumulate_threading_rows",
+   "test_a_structural_connect_has_no_kind_and_is_not_gated",
+   "test_a_structure_binding_is_storable",
+   "test_a_symmetric_refusal_names_every_port_that_falls_short",
+   "test_a_threading_pair_naming_a_vanished_block_is_a_drc_error",
+   "test_add_block_takes_a_nested_dof_payload",
+   "test_add_port_stores_the_expected_element_and_hybridization",
+   "test_an_instance_resolves_its_templates_dof_at_read_time",
+   "test_an_interaction_connect_is_not_capability_gated",
+   "test_array_block_refuses_a_dof_key_too",
+   "test_azide_plus_alkyne_bonds_under_the_joinings_name",
+   "test_azide_plus_azide_is_refused_naming_both_ports_roles",
+   "test_clear_dof_removes_it",
+   "test_clearing_a_joint_on_an_atomic_edge_is_still_allowed",
+   "test_connect_kind_is_a_closed_vocabulary",
+   "test_declare_dof_stores_the_canonical_payload",
+   "test_deleting_the_design_retires_its_threading",
+   "test_dof_axis_ports_must_resolve_on_the_blocks_own_ports",
+   "test_dof_kind_is_a_closed_vocabulary",
+   "test_dof_needs_exactly_two_axis_ports",
+   "test_dof_on_an_instance_is_refused_and_points_at_the_template",
+   "test_dof_rejects_an_unregistered_key_instead_of_dropping_it",
+   "test_instance_block_refuses_a_dof_key_rather_than_swallowing_it",
+   "test_mutual_threading_is_refused_as_physically_impossible",
+   "test_ports_reuse_the_face_code_alphabet",
+   "test_remove_threading_drops_exactly_the_named_pair",
+   "test_remove_threading_that_is_not_live_lists_what_is",
+   "test_removing_a_block_drops_the_threading_that_touched_it",
+   "test_removing_a_port_the_dof_axis_names_is_refused",
+   "test_role_on_a_block_is_refused_the_way_fixed_is_on_a_connect",
+   "test_role_still_reaches_a_connects_loads",
+   "test_set_joint_refuses_to_reach_the_same_contradiction_the_long_way",
+   "test_the_atomic_facts_survive_a_save_and_reload",
+   "test_the_block_record_shows_dof_threading_and_the_bond_kind",
+   "test_the_halves_bond_in_either_order_and_gate_on_either_half",
+   "test_the_overridden_role_is_the_one_gated_on",
+   "test_the_ports_view_shows_the_chemistry_columns_when_filled",
+   "test_the_role_can_be_overridden_through_objectives",
+   "test_the_symmetric_covalent_case_is_unchanged",
+   "test_the_topology_view_shows_threading_and_dof_together",
+   "test_the_tree_line_marks_a_declared_dof",
+   "test_threading_a_block_that_does_not_exist_lists_what_does",
+   "test_threading_a_block_through_itself_is_refused",
+   "test_threading_is_directional_and_stored_as_declared",
+   "test_threading_the_same_pair_twice_is_refused",
+   "test_threading_without_an_envelope_is_a_warn_not_an_error",
+   "test_topology_is_in_the_kinds_declared_views_and_the_unknown_view_hint",
+   "test_two_bare_ports_are_told_either_half_would_do",
+   "test_validate_port_capability_rechecks_complementary_halves"
+  ]
+ },
+ "tests/test_se_block_states.py": {
+  "host": [
+   "test_directed_transition_pair_survives_round_trip_with_different_params"
+  ],
+  "kernel": [
+   "test_declare_states_by_uid_addresses_the_same_block",
+   "test_declare_states_loaded_bonded_round_trips",
+   "test_declare_states_rejects_an_empty_port_pose_override",
+   "test_declare_states_rejects_duplicate_name",
+   "test_declare_states_rejects_malformed_port_pose_overrides",
+   "test_declare_states_trans_cis_round_trips",
+   "test_declare_transitions_rejects_self_edge",
+   "test_declare_transitions_requires_error_rolls_back_the_whole_edit",
+   "test_declare_transitions_requires_rejects_a_range_less_box",
+   "test_declare_transitions_requires_rejects_malformed_range",
+   "test_declare_transitions_requires_rejects_stimulus_key",
+   "test_declare_transitions_requires_round_trips_through_edit_then_get",
+   "test_declare_transitions_unknown_driver_kind_rejected",
+   "test_directed_transition_pair_survives_round_trip_with_different_params",
+   "test_edit_rolls_back_the_whole_unit_when_one_op_fails",
+   "test_port_pose_overrides_accept_direction_pose_and_rot_together",
+   "test_port_pose_overrides_move_the_port_direction",
+   "test_reaction_transition_with_no_driver_ref_is_refused",
+   "test_reaction_transition_with_unknown_rxn_slug_is_refused_and_rolls_back",
+   "test_set_current_state_rejects_instance",
+   "test_set_current_state_rejects_undeclared_state_name",
+   "test_state_arg_is_transient_set_current_state_is_persistent",
+   "test_state_arg_poses_block_for_clearance_probe",
+   "test_state_arg_poses_different_states_to_different_geometry",
+   "test_state_arg_rejected_on_a_view_that_does_not_support_it",
+   "test_state_arg_rejects_instance_targeting",
+   "test_state_arg_rejects_undeclared_state_name",
+   "test_state_arg_rejects_unknown_block_name",
+   "test_stateful_and_stateless_blocks_coexist",
+   "test_stateless_block_render_is_unchanged",
+   "test_stateless_blocks_posed_render_matches_unposed",
+   "test_states_survive_an_edit_that_does_not_touch_them",
+   "test_sweep_finds_the_collision_only_in_the_state_that_has_one",
+   "test_sweep_no_state_carrying_blocks_is_a_clean_non_error_result",
+   "test_sweep_rejects_state_arg",
+   "test_sweep_reports_budget_exceeded_honestly",
+   "test_sweep_reports_wall_clock_budget_exceeded_honestly",
+   "test_sweep_single_declared_state_does_not_enter_the_product",
+   "test_sweep_two_state_carrying_blocks_is_the_cross_product",
+   "test_transitions_precede_dependent_states_in_the_same_call"
+  ]
+ },
+ "tests/test_se_block_uid.py": {
+  "kernel": [
+   "test_a_block_may_not_be_named_like_a_uid_token",
+   "test_an_op_by_ambiguous_label_reports_both_uids",
+   "test_block_view_addresses_by_uid",
+   "test_block_view_shows_the_uid",
+   "test_branch_style_copy_preserves_uids",
+   "test_clear_and_rebuild_edit_still_mints",
+   "test_connect_endpoints_are_stored_by_uid",
+   "test_cross_design_template_follows_the_foreign_uid",
+   "test_dangling_cross_design_template_keeps_its_name_text",
+   "test_dangling_reference_round_trips_through_its_name",
+   "test_drc_view_records_the_scenario_too",
+   "test_edit_keeps_every_untouched_block_s_uid",
+   "test_edit_remove_then_re_add_mints_a_new_uid",
+   "test_every_saved_block_carries_a_uid",
+   "test_instance_by_uid_template_stores_the_label",
+   "test_load_follows_the_uid_not_the_name",
+   "test_measure_bom_threading_and_template_are_stored_by_uid",
+   "test_new_block_mints_a_fresh_uid",
+   "test_no_scenario_says_so_rather_than_defaulting",
+   "test_ops_address_existing_blocks_by_uid",
+   "test_resolve_block_by_uid_and_by_label",
+   "test_retired_rows_keep_the_same_uid",
+   "test_scenario_survives_a_later_put",
+   "test_set_binding_and_remove_block_take_a_uid",
+   "test_uid_survives_a_full_put_replace",
+   "test_uid_survives_an_edit"
+  ]
+ },
+ "tests/test_se_body_frame.py": {
+  "kernel": [
+   "test_body_coordinates_invariant_under_rigid_motion",
+   "test_euler_round_trip_and_relative_rotation",
+   "test_h2o_z_is_plane_normal"
+  ]
+ },
+ "tests/test_se_bolt_group.py": {
+  "kernel": [
+   "TestEqualShares::test_axial_load_pools_and_splits_by_preload",
+   "TestEqualShares::test_equal_shares_when_stiffness_is_undeclared",
+   "TestEqualShares::test_stiffness_weights_the_shares",
+   "TestGrouping::test_a_different_member_set_is_a_different_joint",
+   "TestGrouping::test_a_nut_does_not_split_the_joint",
+   "TestGrouping::test_no_declared_load_means_no_joint",
+   "TestGrouping::test_screws_on_the_same_members_are_one_joint",
+   "TestMargins::test_findings_fold_into_the_fasten_result",
+   "TestMargins::test_no_capacity_leaves_the_margin_open",
+   "TestMargins::test_separation_is_a_finding",
+   "TestMargins::test_shear_overload_is_a_finding",
+   "TestMargins::test_tension_overload_is_a_finding",
+   "TestPosition::test_a_single_bolt_takes_the_whole_direct_load",
+   "TestPosition::test_overturning_moment_lands_as_tension",
+   "TestPosition::test_scaling_pattern_and_moment_preserves_load_shares",
+   "TestPosition::test_torsion_distributes_by_radius",
+   "TestView::test_the_joint_renders_on_view_fasten"
+  ]
+ },
+ "tests/test_se_bom.py": {
+  "host": [
+   "test_bom_view_prices_and_masses_through_the_component_kind"
+  ],
+  "kernel": [
+   "test_a_bound_endpoint_does_not_answer_for_a_bearing",
+   "test_a_cad_binding_needs_no_mode_and_stays_silent",
+   "test_a_component_bound_fastener_endpoint_needs_no_bom_line",
+   "test_a_templates_realizations_include_its_instances",
+   "test_add_bom_rejections",
+   "test_an_atomistic_binding_under_a_claimless_mode_is_a_mismatch",
+   "test_an_atomistic_binding_under_a_non_atomic_mode_is_a_mismatch",
+   "test_an_atomistic_binding_with_no_mode_at_all_is_only_a_warning",
+   "test_atomic_mode_bound_to_a_bought_component_is_a_mismatch",
+   "test_atomic_mode_on_an_unbound_block_is_silent",
+   "test_atomic_mode_with_an_atomistic_binding_is_silent",
+   "test_bearing_joint_satisfied_by_a_line_on_either_endpoint",
+   "test_bearing_joint_without_a_bom_line_is_a_finding",
+   "test_block_view_shows_mode_binding_and_realization_count",
+   "test_bom_mode_and_binding_survive_a_round_trip",
+   "test_bom_on_an_array_node_multiplies_by_its_count",
+   "test_bom_view_of_a_design_that_buys_nothing",
+   "test_bom_view_prices_and_masses_through_the_component_kind",
+   "test_bom_view_reports_an_item_that_is_not_in_the_store",
+   "test_bom_view_says_mixed_uom_instead_of_a_bogus_total",
+   "test_connect_line_takes_the_larger_endpoint_count",
+   "test_connect_targeted_line_round_trips_its_four_endpoint_names",
+   "test_disconnecting_takes_only_that_joints_bom_lines",
+   "test_mode_binding_coupling_is_silent_on_a_half_set_binding",
+   "test_nested_arrays_multiply_through",
+   "test_purchase_mode_naming_nothing_to_buy_is_a_finding",
+   "test_purchase_mode_not_satisfied_by_a_joints_bom_line",
+   "test_purchase_mode_satisfied_by_a_binding",
+   "test_purchase_mode_satisfied_by_a_line_on_the_block_itself",
+   "test_remove_bom_drops_one_line",
+   "test_remove_bom_unknown_item_lists_what_is_there",
+   "test_removing_a_block_takes_its_bom_lines",
+   "test_repeat_add_bom_replaces_the_line",
+   "test_set_binding_rejects_an_unknown_kind",
+   "test_set_binding_to_a_component_and_clear",
+   "test_set_mode_accepts_a_known_family_and_clears",
+   "test_set_mode_on_an_instance_points_at_the_template",
+   "test_set_mode_records_intent_for_an_unimplemented_family",
+   "test_set_mode_rejects_an_unknown_family_with_the_list",
+   "test_the_same_connect_without_the_binding_is_a_finding",
+   "test_two_lines_in_different_units_are_flagged_not_silently_summed",
+   "test_unknown_stored_mode_surfaces_as_an_error",
+   "test_unknown_view_lists_bom",
+   "test_unresolved_target_is_excluded_from_totals_and_reported"
+  ]
+ },
+ "tests/test_se_capabilities_rung1.py": {
+  "kernel": [
+   "test_clear_process_override_round_trip",
+   "test_clear_process_override_unknown_field_raises",
+   "test_process_overrides_persist_round_trip",
+   "test_set_process_override_accepts_a_field_null_on_this_material",
+   "test_set_process_override_rejects_beyond_physical_floor",
+   "test_set_process_override_rejects_modeless_block",
+   "test_set_process_override_rejects_unknown_field",
+   "test_set_process_override_unknown_block_raises",
+   "test_set_process_override_write_then_resolve"
+  ]
+ },
+ "tests/test_se_capabilities_s2.py": {
+  "kernel": [
+   "test_set_process_override_rejects_below_the_star_floor",
+   "test_set_process_override_rejects_beyond_suffix_bounds"
+  ]
+ },
+ "tests/test_se_catalog.py": {
+  "kernel": [
+   "TestBearing::test_envelope_is_the_outer_race",
+   "TestDslRoundTrip::test_every_generated_envelope_parses",
+   "TestDslRoundTrip::test_millimetre_scale_metres_do_not_become_exponents",
+   "TestFastenerFormDispatch::test_a_hex_head_screw_takes_the_screw_rule_not_the_nut_rule",
+   "TestNut::test_a_nut_is_not_mistaken_for_a_washer",
+   "TestNut::test_envelope_is_a_hex_prism_at_the_circumradius",
+   "TestScrew::test_envelope_bounds_head_and_shank",
+   "TestSheet::test_with_a_plan_size_it_is_a_box_at_stock_thickness",
+   "TestTube::test_envelope_spans_the_cut_length",
+   "TestWasher::test_envelope_is_a_disc_at_the_outer_diameter"
+  ]
+ },
+ "tests/test_se_catalog_binding.py": {
+  "host": [
+   "TestDegradesTotally::test_a_component_with_no_geometry_specs_reports_why",
+   "TestDerivationIsNotStored::test_a_re_saved_design_still_derives_on_the_next_read",
+   "TestDerivationIsNotStored::test_the_envelope_column_stays_null",
+   "TestDerivedEnvelope::test_a_bound_bolt_gets_its_envelope_from_the_catalog",
+   "TestDerivedEnvelope::test_an_authored_envelope_wins_over_the_catalog",
+   "TestDerivedEnvelope::test_millimetres_become_metres_across_the_boundary",
+   "TestDerivedPorts::test_a_bound_bolt_gets_catalog_ports",
+   "TestDerivedPorts::test_an_authored_port_overrides_only_its_own_name"
+  ],
+  "kernel": [
+   "TestDerivedEnvelope::test_an_authored_envelope_wins_over_the_catalog"
+  ]
+ },
+ "tests/test_se_catalogue_view.py": {
+  "host": [
+   "test_design_without_joins_says_so",
+   "test_non_join_block_and_bad_selectors",
+   "test_pinned_row_governs_and_is_shown_per_side",
+   "test_withheld_measured_row_is_listed_and_named_per_side"
+  ],
+  "kernel": [
+   "test_design_without_joins_says_so",
+   "test_non_join_block_and_bad_selectors",
+   "test_pinned_row_governs_and_is_shown_per_side",
+   "test_withheld_measured_row_is_listed_and_named_per_side"
+  ]
+ },
+ "tests/test_se_chain_drc.py": {
+  "kernel": [
+   "test_a_malformed_block_does_not_stop_the_scan_at_later_blocks",
+   "test_a_malformed_stored_record_is_a_finding_not_a_crash",
+   "test_clash_fires_at_2nm_and_is_clean_at_lattice_spacing",
+   "test_declared_geometry_over_bases_that_cannot_pair_that_way",
+   "test_domain_past_the_helix_end_dangles",
+   "test_four_way_junction_is_clean_and_its_crossovers_reach",
+   "test_honeycomb_21_bp_is_in_register_and_22_is_not",
+   "test_no_chain_declaration_means_no_findings_and_no_work",
+   "test_pairing_geometry_message_uses_dna_lettering_on_a_dna_helix",
+   "test_parallel_pair_on_one_offset_is_an_occupancy_error",
+   "test_register_correct_offsets_recur_at_the_lattice_repeat_per_neighbour",
+   "test_shifting_one_crossover_by_one_bp_fires_loop_short",
+   "test_the_modelled_groove_widths_recover_the_tabulated_ones",
+   "test_the_two_crossover_directions_are_no_longer_one_condition",
+   "test_the_two_grooves_are_different_widths_and_the_minor_one_is_named",
+   "test_three_nt_cannot_bridge_three_nm",
+   "test_three_strands_on_one_offset_is_an_occupancy_error",
+   "test_twenty_nt_across_three_nm_is_slack",
+   "test_two_domains_declaring_different_families_fires_one_disagreement",
+   "test_undeclared_duplex_over_non_complementary_letters_is_a_mismatch",
+   "test_wc_alias_and_its_canonical_spelling_are_not_a_disagreement"
+  ]
+ },
+ "tests/test_se_chain_fill.py": {
+  "kernel": [
+   "test_a_loop_with_no_letters_is_refused_by_name_and_loops_supplies_it",
+   "test_a_single_stranded_offset_is_refused_unless_unknown_is_n",
+   "test_a_wrong_length_sequence_fires_chain_sequence_length",
+   "test_an_inserted_offset_takes_the_partners_bases_complemented_in_reverse",
+   "test_an_rna_strand_gets_u_and_a_deleted_offset_gets_no_letter",
+   "test_fill_writes_every_staple_as_the_complement_of_its_derived_partner",
+   "test_view_chain_shows_route_nt_equal_to_sequence_after_the_fill"
+  ]
+ },
+ "tests/test_se_chain_fold.py": {
+  "kernel": [
+   "test_a_bulge_lays_out_with_its_two_helices_end_to_end",
+   "test_a_closing_coaxial_crossing_stacks_the_last_branch_on_the_outer_helix",
+   "test_a_five_prime_tail_is_a_single_occupancy_stub_the_route_finds",
+   "test_a_multiloops_coaxial_branch_is_stacked_on_its_neighbour",
+   "test_a_planted_eight_nt_staple_staple_complement_fires_chain_offtarget",
+   "test_a_route_that_contradicts_the_mfe_fires_chain_fold_disagree",
+   "test_a_second_zero_nt_crossing_onto_a_taken_helix_end_is_named_not_faked",
+   "test_a_six_kb_scaffold_is_skipped_with_its_length_named",
+   "test_a_three_prime_tail_stub_points_away_from_the_helix_base",
+   "test_drc_renders_with_exactly_one_fold_unavailable_row",
+   "test_the_declared_scaffold_staple_duplexes_are_not_off_target",
+   "test_the_off_target_index_is_linear_and_bounded_in_rows"
+  ]
+ },
+ "tests/test_se_chain_insdel.py": {
+  "kernel": [
+   "test_a_deletion_consumes_no_letter_and_shifts_the_rest",
+   "test_a_free_helix_has_no_residual_and_the_frames_do_not_move",
+   "test_a_lone_helix_is_not_out_of_register_but_a_connected_pair_is",
+   "test_a_single_stranded_run_continues_across_a_deleted_offset",
+   "test_an_insertion_consumes_extra_letters_and_is_unverifiable",
+   "test_an_insertion_goes_the_other_way",
+   "test_an_uncorrected_sheet_names_its_residual_per_helix",
+   "test_one_deletion_per_helix_brings_the_sheet_flat",
+   "test_oxdna_skips_a_deleted_base_and_places_an_inserted_one",
+   "test_phase_after_applies_per_unit_twist",
+   "test_realize_chain_builds_a_deleted_and_an_inserted_base"
+  ]
+ },
+ "tests/test_se_chain_ops.py": {
+  "kernel": [
+   "test_chain_and_domains_round_trip_through_the_store",
+   "test_chain_view_counts_mismatched_and_unverifiable_letters",
+   "test_chain_view_reports_the_derived_occupancy",
+   "test_chain_view_segments_column_reports_real_tiling_after_layout_chain",
+   "test_chain_view_segments_column_says_not_laid_out_before_layout_chain",
+   "test_clear_chain_cascades_both_ways",
+   "test_helix_lengths_store_metres",
+   "test_max_seg_len_refuses_a_bare_number",
+   "test_one_unit_helix_places_its_single_origin_at_the_path_start",
+   "test_redeclaring_a_helix_drops_its_stale_segments",
+   "test_set_domain_moves_one_crossover_by_one_bp_and_back",
+   "test_the_square_lattice_retunes_the_motif_and_honeycomb_does_not",
+   "test_unit_origins_are_exactly_one_rise_apart"
+  ]
+ },
+ "tests/test_se_chain_origami.py": {
+  "kernel": [
+   "test_drc_view_is_fast_and_never_clears_two_segments",
+   "test_layout_chain_is_fast_and_tiles_every_helix_exactly",
+   "test_relax_chain_settles_the_whole_rectangle_inside_the_budget",
+   "test_relayout_replaces_rather_than_accumulates",
+   "test_segment_pairs_are_excluded_from_envelope_overlaps"
+  ]
+ },
+ "tests/test_se_chain_protein.py": {
+  "kernel": [
+   "test_ideal_helix_ca_bend_radius_and_turn_and_tube",
+   "test_import_converged_fold",
+   "test_import_trace_reads_pdb",
+   "test_imported_trace_has_no_self_clash",
+   "test_imported_trace_is_valid_for_drc",
+   "test_max_seg_len_coarsens_the_trace_tube",
+   "test_mixed_design_preserves_duplex_clearance_in_drc_and_relax",
+   "test_mmcif_residue_ids_determine_trace_order",
+   "test_per_ss_segment_fits_compressed_beta_strand",
+   "test_per_ss_segment_helix_run_sits_on_the_helix_motif",
+   "test_per_ss_segment_mints_one_helix_per_run",
+   "test_protein_helix_refuses_strand_routing",
+   "test_protein_still_clashes_against_a_duplex",
+   "test_refusals",
+   "test_trace_along_the_seed_axis_imports",
+   "test_trace_window_splits_around_a_break",
+   "test_tube_radius_is_honoured"
+  ]
+ },
+ "tests/test_se_chain_realize.py": {
+  "host": [
+   "test_hairpin_stem_realizes_and_the_loop_waits_for_relax"
+  ],
+  "kernel": [
+   "test_a_later_failing_op_leaves_no_structure_row",
+   "test_backbone_fidelity_keeps_three_atoms_and_the_same_theorems",
+   "test_build_region_is_right_handed_and_bonds_the_backbone",
+   "test_export_view_takes_only_format",
+   "test_hairpin_stem_realizes_and_the_loop_waits_for_relax",
+   "test_layouts_own_5p_3p_ports_get_the_realizers_chemistry",
+   "test_loop_residue_rows_persist_and_envelope_fit_skips_the_loop",
+   "test_oxdna_export_is_one_path_per_strand",
+   "test_realize_chain_binds_the_segment_and_the_atoms_are_b_dna",
+   "test_realize_chain_is_handler_level_and_a_web_proposal",
+   "test_region_refusals_name_the_fix",
+   "test_relax_loops_chains_the_loop_backbone_with_the_duplex_pinned"
+  ]
+ },
+ "tests/test_se_chain_relax.py": {
+  "host": [
+   "test_a_material_lp_row_replaces_the_coded_floppy_row_one_for_one",
+   "test_the_material_row_also_reaches_the_settles_hinge_stiffness"
+  ],
+  "kernel": [
+   "test_a_hairpin_at_the_helix_end_caps_it_rather_than_lying_flat",
+   "test_a_helix_with_no_layout_chain_children_is_refused_by_name",
+   "test_a_material_lp_row_replaces_the_coded_floppy_row_one_for_one",
+   "test_a_mid_helix_exit_tangent_stays_sideways_and_follows_the_settled_body",
+   "test_a_raw_state_key_must_be_resolved_before_the_settle",
+   "test_a_second_settle_continues_from_the_first_rather_than_resetting",
+   "test_every_user_pose_and_no_move_is_refused_rather_than_settling_nothing",
+   "test_hairpin_gets_its_loop_curve_only_from_relax_chain",
+   "test_move_naming_nothing_is_refused_with_the_roster",
+   "test_only_a_terminal_unit_exit_gets_an_axial_tangent",
+   "test_segment_length_survives_the_settle",
+   "test_settled_poses_are_proposed_and_a_user_pose_needs_move",
+   "test_the_helix_geometry_still_places_the_exits_where_the_azimuths_say",
+   "test_the_loop_curve_round_trips_through_the_store",
+   "test_the_material_row_also_reaches_the_settles_hinge_stiffness",
+   "test_two_helices_joined_by_a_2nt_loop_settle_to_the_loop_contour",
+   "test_unknown_keys_and_a_bad_iters_are_refused",
+   "test_without_a_material_row_the_pure_floppy_rows_survive_unchanged"
+  ]
+ },
+ "tests/test_se_chain_unpair.py": {
+  "kernel": [
+   "test_a_mark_whose_partner_moved_away_is_a_stray",
+   "test_chain_and_drc_views_count_the_unpaired",
+   "test_one_unpaired_offset_is_info_and_not_a_mismatch",
+   "test_pick_labels_an_unpaired_offset_as_a_pair_row",
+   "test_realize_chain_still_places_both_nucleotides_of_an_unpaired_offset",
+   "test_two_consecutive_unpaired_offsets_warn_as_a_folding_question",
+   "test_unpair_marks_both_domains_and_derive_pairing_reports_it",
+   "test_unpair_refusals_name_what_is_there",
+   "test_unpair_refuses_a_single_occupant_and_a_parallel_pair",
+   "test_unpair_replaces_a_geometry_override_and_clear_restores_the_pair"
+  ]
+ },
+ "tests/test_se_channel.py": {
+  "kernel": [
+   "test_channel_inward_misfit_refuses",
+   "test_public_channel_tethered_test_db_roundtrip"
+  ]
+ },
+ "tests/test_se_complementarity.py": {
+  "kernel": [
+   "test_bistability_probe_names_unknown_and_skipped_members",
+   "test_bistable_member_reports_two_equilibria_and_barrier",
+   "test_case_named_declared_is_refused",
+   "test_completeness_clears_when_the_load_is_removed",
+   "test_completeness_clears_when_the_member_is_re_signed",
+   "test_completeness_scope_notes_are_surfaced_at_info",
+   "test_dropped_case_load_is_a_finding_not_a_silent_skip",
+   "test_identical_assignments_are_one_equilibrium_honestly",
+   "test_load_path_matches_the_core_tripod_solve",
+   "test_load_path_named_case_on_a_non_node_block_is_dropped_with_note",
+   "test_load_path_named_cases_layer_on_the_declared_case",
+   "test_load_path_notes_carry_the_honesty_scoping",
+   "test_load_path_reports_refusals_never_a_bare_verdict",
+   "test_load_path_skips_undeclared_rate_and_reports",
+   "test_mechanism_verdict_names_the_case_and_the_cause",
+   "test_monostable_assignment_reports_one_state_honestly",
+   "test_named_load_case_finding_names_the_case",
+   "test_no_solvable_member_reports_not_checked_at_info_not_warn",
+   "test_stability_view_named_case_and_bistable_args",
+   "test_stability_view_renders_the_probe_with_notes_verbatim",
+   "test_stability_view_renders_the_taut_slack_section",
+   "test_tie_driven_into_compression_is_a_warn_finding_naming_member_and_case"
+  ]
+ },
+ "tests/test_se_contracts.py": {
+  "kernel": [
+   "test_absent_component_is_unknown_and_named_by_validate",
+   "test_cone_axis_follows_the_block_rotation",
+   "test_contract_and_cone_survive_a_save",
+   "test_merge_and_unset_and_explicit_provenance",
+   "test_perpendicular_clips_have_no_common_direction"
+  ]
+ },
+ "tests/test_se_datums.py": {
+  "kernel": [
+   "test_c10_resolve_accepts_selector_object_not_just_text",
+   "test_c10_resolve_axis_selector_success_and_not_rotational",
+   "test_c10_resolve_face_predicates",
+   "test_c10_resolve_malformed_stored_envelope_never_crashes",
+   "test_c10_resolve_missing_instance_and_envelope",
+   "test_c10_resolve_port_unknown_name_and_success_with_direction",
+   "test_c11_rank_datums_with_assembly_dir_shows_alignment",
+   "test_c12_evaluate_measure_block_not_found",
+   "test_c12_evaluate_measure_feature_exists_but_unresolvable",
+   "test_c12_evaluate_measure_frame_datum_and_frame_feature_has_no_normal",
+   "test_c12_evaluate_measure_malformed_datum_and_feature_selectors",
+   "test_c13_d_measure_block_or_envelope_missing",
+   "test_c13_d_measure_unknown_param_is_nan",
+   "test_c16_add_measure_datum_must_be_a_string",
+   "test_c17_datums_view_empty_tree_and_multi_block_measure_isolation",
+   "test_c17_datums_view_survives_hand_corrupted_datum_selector",
+   "test_c17_measure_row_survives_evaluate_measure_raising",
+   "test_c17_measures_view_renders_feature_only_and_combined_relations",
+   "test_c17_plain_and_source_related_measures_carry_no_feature_noise",
+   "test_c1_frame_default_prismatic_and_rotational",
+   "test_c2_port_outranks_larger_plain_face",
+   "test_c3_evaluate_derived_and_mismatch_note",
+   "test_c3_mismatch_precedence_band_then_tol_then_exact",
+   "test_c3_non_length_unit_derives_nothing",
+   "test_c4_pose_invariant",
+   "test_c5_d_measure_box_width",
+   "test_c6_face_largest_moves",
+   "test_c7_selector_strict_shape_lenient_existence",
+   "test_c8_datum_persists_and_null_defaults_frame",
+   "test_c8_datums_view_hangs_predicate_measures_off_resolved_row"
+  ]
+ },
+ "tests/test_se_delete_reports_orphans.py": {
+  "host": [
+   "test_a_protected_structure_survives_the_cascade",
+   "test_a_structure_bound_by_two_designs_survives_until_the_last",
+   "test_retiring_a_design_cascades_to_its_bound_structures"
+  ],
+  "kernel": [
+   "test_a_design_with_no_bound_blocks_says_nothing_extra",
+   "test_a_protected_structure_survives_the_cascade",
+   "test_a_structure_bound_by_two_designs_survives_until_the_last",
+   "test_an_unbound_join_endpoint_names_the_same_ops_list_cause",
+   "test_retiring_a_design_cascades_to_its_bound_structures"
+  ]
+ },
+ "tests/test_se_derived_target.py": {
+  "kernel": [
+   "test_a_nonpositive_stored_fillet_radius_refuses",
+   "test_a_rebuild_raising_a_non_hexfold_error_refuses",
+   "test_a_rebuild_without_seed_positions_refuses",
+   "test_a_spec_that_does_not_rebuild_refuses",
+   "test_loose_row_binding_refuses_layout_mismatches",
+   "test_malformed_and_nonfinite_stored_coordinates_refuse",
+   "test_missing_or_unparseable_stored_scene_features_refuse"
+  ]
+ },
+ "tests/test_se_design_history.py": {
+  "kernel": [
+   "test_a_replacing_put_measures_tightening_against_the_stored_tree",
+   "test_checkpoint_label_cannot_take_the_revision_namespace",
+   "test_checkpoint_then_restore_round_trips",
+   "test_diff_joins_parent_and_branch_on_uid",
+   "test_fresh_design_is_at_revision_zero",
+   "test_history_ops_ride_alone",
+   "test_pin_carries_scenario_revisions_and_states_to_the_branch",
+   "test_pin_refuses_an_existing_slug_and_needs_a_reason",
+   "test_pin_reports_what_broke",
+   "test_pin_returns_a_branch_result_and_keeps_both_designs_live",
+   "test_restore_of_a_tighter_revision_counts_as_a_tightening",
+   "test_restore_unknown_label_names_the_checkpoints",
+   "test_set_envelope_on_a_surviving_block_mints_a_revision",
+   "test_two_tightenings_in_one_edit_mint_one_revision_each",
+   "test_unchanged_new_or_cleared_envelopes_mint_nothing"
+  ]
+ },
+ "tests/test_se_design_stores.py": {
+  "host": [
+   "test_a_block_removed_and_added_again_in_one_edit_is_a_new_block",
+   "test_a_design_is_found_by_slug_and_by_id",
+   "test_a_design_that_is_not_there",
+   "test_a_design_without_a_save_has_an_empty_tree",
+   "test_a_load_gives_the_form_a_save_keeps",
+   "test_a_mutation_keeps_the_tree_and_the_meta_together",
+   "test_a_mutation_that_fails_leaves_the_design_as_it_was",
+   "test_a_retired_design_is_absent_and_has_no_blocks",
+   "test_a_save_keeps_one_form_of_a_tree",
+   "test_a_slug_is_free_again_when_its_design_is_retired",
+   "test_a_tree_built_again_takes_the_uids_by_label",
+   "test_an_edit_keeps_the_uids_and_mints_for_what_is_new",
+   "test_saving_what_was_loaded_changes_nothing",
+   "test_the_list_of_designs_counts_the_blocks",
+   "test_the_newest_designs_come_first",
+   "test_the_title_and_the_meta_of_a_design"
+  ],
+  "kernel": [
+   "test_a_block_removed_and_added_again_in_one_edit_is_a_new_block",
+   "test_a_design_is_one_document_beside_the_index",
+   "test_a_design_that_is_not_there",
+   "test_a_load_gives_the_form_a_save_keeps",
+   "test_a_mutation_keeps_the_tree_and_the_meta_together",
+   "test_a_mutation_that_fails_leaves_the_design_as_it_was",
+   "test_a_mutation_writes_the_design_once",
+   "test_a_retired_design_is_absent_and_has_no_blocks",
+   "test_a_retired_design_keeps_the_tree_it_had",
+   "test_a_save_keeps_one_form_of_a_tree",
+   "test_a_slug_is_free_again_when_its_design_is_retired",
+   "test_a_tree_built_again_takes_the_uids_by_label",
+   "test_a_tree_of_a_document_host_is_wired_to_that_host",
+   "test_a_write_under_a_mutation_makes_it_fail_and_wins",
+   "test_an_edit_keeps_the_uids_and_mints_for_what_is_new",
+   "test_saving_what_was_loaded_changes_nothing",
+   "test_the_list_of_designs_counts_the_blocks",
+   "test_the_two_stores_keep_the_same_tree",
+   "test_the_two_stores_name_the_same_provenance"
+  ]
+ },
+ "tests/test_se_dtree_hints.py": {
+  "host": [
+   "test_finish_gate_clean_design_silent",
+   "test_finish_gate_warns_never_refuses",
+   "test_leaf_rows_on_set_joint",
+   "test_leaf_rows_rank_and_degrade",
+   "test_leaf_rows_skip_leaf_set_and_jointless",
+   "test_packaged_export_pin_leaves"
+  ],
+  "kernel": [
+   "test_finish_gate_clean_design_silent",
+   "test_finish_gate_skips_bought_and_matches_dot_anchors",
+   "test_finish_gate_skips_in_use_templates",
+   "test_finish_gate_warns_never_refuses",
+   "test_leaf_rows_empty_export",
+   "test_leaf_rows_none_for_unknown_class",
+   "test_leaf_rows_on_set_joint",
+   "test_leaf_rows_rank_and_degrade",
+   "test_leaf_rows_skip_leaf_set_and_jointless"
+  ]
+ },
+ "tests/test_se_entry_points.py": {
+  "host": [
+   "test_precis_reads_the_eval_cases_of_the_guides",
+   "test_precis_sees_the_kind",
+   "test_precis_sees_the_wrapper",
+   "test_the_design_pages_are_detail_pages_of_the_kind",
+   "test_the_web_app_serves_the_se_pages"
+  ]
+ },
+ "tests/test_se_fasten.py": {
+  "kernel": [
+   "TestAxisWalk::test_a_block_off_the_axis_is_not_a_member",
+   "TestAxisWalk::test_a_rotated_screw_walks_the_other_way",
+   "TestAxisWalk::test_a_screw_pointing_at_nothing_says_so",
+   "TestAxisWalk::test_material_behind_the_head_is_not_a_member",
+   "TestAxisWalk::test_the_stack_is_measured_from_the_poses",
+   "TestBlindHoleDepth::test_a_blind_depth_past_the_member_comes_back_through",
+   "TestBlindHoleDepth::test_a_screw_too_short_sizes_the_hole_from_required_engagement",
+   "TestBlindHoleDepth::test_a_thick_terminal_member_gets_a_blind_hole_not_its_full_depth",
+   "TestBlindHoleDepth::test_thread_forming_takes_tip_clearance_only_no_tap_chamfer",
+   "TestDeclaredAxis::test_a_declared_axis_that_disagrees_with_the_screw_is_a_finding",
+   "TestDeclaredAxis::test_a_matching_axis_is_silent",
+   "TestDeclaredAxis::test_the_opposite_sign_is_the_same_line_not_a_disagreement",
+   "TestDrcIntegration::test_a_short_screw_surfaces_in_the_drc_report",
+   "TestFastenerTargetTruncation::test_a_block_past_the_target_is_excluded",
+   "TestFastenerTargetTruncation::test_a_nut_just_past_the_target_still_terminates_the_stack",
+   "TestFastenerTargetTruncation::test_a_target_the_axis_never_crosses_is_a_finding",
+   "TestLengthAndEngagement::test_a_long_enough_screw_through_a_nut_has_no_finding",
+   "TestLengthAndEngagement::test_a_nutless_stack_taps_the_last_member",
+   "TestLengthAndEngagement::test_a_short_screw_is_a_finding_that_names_the_shortfall",
+   "TestLengthAndEngagement::test_a_tapped_member_thinner_than_one_diameter_is_a_finding",
+   "TestPatternTolerance::test_a_looser_fit_still_warns_but_with_its_own_slack",
+   "TestPatternTolerance::test_a_single_screw_never_warns_about_a_pattern",
+   "TestPatternTolerance::test_the_warning_is_said_once_per_member_not_once_per_hole",
+   "TestPatternTolerance::test_two_holes_in_one_member_warn_about_position_error",
+   "TestRender::test_a_gap_is_rendered_not_hidden",
+   "TestRender::test_findings_reach_the_view",
+   "TestRender::test_the_report_carries_the_numbers_a_designer_acts_on",
+   "TestStampedHoles::test_a_bought_member_is_never_drilled",
+   "TestStampedHoles::test_a_declared_fit_class_overrides_the_house_default",
+   "TestStampedHoles::test_a_hole_is_named_after_the_connect_that_made_it",
+   "TestStampedHoles::test_a_hole_sits_at_the_member_it_enters",
+   "TestStampedHoles::test_an_unlisted_thread_size_stamps_nothing",
+   "TestStampedHoles::test_an_unresolvable_fit_stamps_nothing_and_says_why",
+   "TestStampedHoles::test_designed_members_get_clearance_holes_at_the_house_fit",
+   "TestStampedHoles::test_the_terminal_member_of_a_nutless_stack_is_tapped",
+   "TestThread::test_a_declared_lead_that_disagrees_with_the_pitch_is_a_finding",
+   "TestThread::test_a_declared_lead_that_matches_is_silent",
+   "TestThread::test_a_screw_class_joint_is_in_scope_without_the_mechanism",
+   "TestThread::test_engagement_in_a_tapped_hole_is_bounded_by_the_screw",
+   "TestThread::test_engagement_is_bounded_by_the_thread_when_the_screw_is_short",
+   "TestThread::test_the_thread_is_a_lead_with_limits",
+   "TestTotality::test_a_block_with_no_envelope_does_not_break_the_walk",
+   "TestTotality::test_findings_flattens_every_result",
+   "TestTotality::test_nothing_is_written_back_onto_the_tree",
+   "TestUnitsAreNotFudged::test_every_length_the_pass_reports_is_metres"
+  ]
+ },
+ "tests/test_se_fasten_gr343427.py": {
+  "kernel": [
+   "TestBlindTapDepthFromEngagement::test_a_thick_terminal_member_gets_a_blind_hole_not_full_thickness",
+   "TestBlindTapDepthFromEngagement::test_clearance_holes_through_intermediate_members_are_unaffected",
+   "TestBlindTapDepthFromEngagement::test_the_blind_depth_is_capped_at_the_member_thickness",
+   "TestBlindThreadFormingDepth::test_a_thick_printed_terminal_member_gets_a_blind_core_hole"
+  ]
+ },
+ "tests/test_se_fasten_printed.py": {
+  "kernel": [
+   "TestDrivePolicy::test_a_cross_recess_screw_is_a_finding",
+   "TestDrivePolicy::test_a_row_with_no_drive_is_not_accused_of_having_the_wrong_one",
+   "TestDrivePolicy::test_hex_socket_and_torx_are_silent",
+   "TestHeadFeatures::test_a_cap_head_is_left_proud_and_the_choice_is_reported",
+   "TestHeadFeatures::test_a_counterbore_never_lands_in_the_thread_seat_member",
+   "TestHeadFeatures::test_a_countersunk_head_cuts_a_cone_in_the_near_member",
+   "TestHeadFeatures::test_a_countersunk_head_needs_no_asking",
+   "TestHeadFeatures::test_a_head_form_nobody_declared_stamps_nothing",
+   "TestHeadFeatures::test_asking_for_a_counterbore_stamps_one",
+   "TestHeadFeatures::test_the_countersunk_length_includes_its_head",
+   "TestPrintedHoleCompensation::test_a_hole_in_a_printed_member_is_modelled_oversize",
+   "TestPrintedHoleCompensation::test_an_uncharacterized_process_adds_nothing",
+   "TestPrintedHoleCompensation::test_the_compensation_says_how_confident_it_is",
+   "TestPrintedStrategies::test_a_formed_thread_asks_for_a_boss_in_prose",
+   "TestPrintedStrategies::test_a_nut_trap_stamps_a_hex_pocket_with_its_across_flats",
+   "TestPrintedStrategies::test_a_pocket_deeper_than_its_member_is_a_finding",
+   "TestPrintedStrategies::test_an_insert_stamps_a_pocket_and_demands_the_insert",
+   "TestPrintedStrategies::test_plastic_demands_more_engagement_than_steel",
+   "TestPrintedStrategies::test_the_pocket_sits_at_the_far_face_where_the_nut_loads",
+   "TestPrintedStrategies::test_the_screw_is_drilled_through_to_reach_the_captive_nut",
+   "TestPrintedStrategies::test_thread_forming_stamps_a_core_hole_between_minor_and_major",
+   "TestStrategyResolution::test_a_member_with_no_mode_keeps_the_old_behaviour_and_says_so",
+   "TestStrategyResolution::test_a_nut_in_the_stack_settles_it_without_a_param",
+   "TestStrategyResolution::test_a_printed_member_with_no_strategy_gets_no_hole",
+   "TestStrategyResolution::test_declaring_tapped_on_plastic_is_allowed_but_noted",
+   "TestStrategyResolution::test_metal_still_taps_without_being_asked",
+   "TestStrategyResolution::test_the_finding_names_the_four_alternatives"
+  ]
+ },
+ "tests/test_se_fasten_realized.py": {
+  "kernel": [
+   "TestPiercedMemberClearance::test_a_countersunk_single_member_still_gets_its_cone",
+   "TestPiercedMemberClearance::test_a_single_member_stack_still_withholds_the_bore",
+   "TestPiercedMemberClearance::test_the_near_member_gets_the_counterbore_not_the_seat",
+   "TestPiercedMemberClearance::test_the_pierced_lid_gets_a_shank_clearance",
+   "TestRealizedStack::test_a_member_the_axis_only_pierces_is_still_in_the_stack",
+   "TestRealizedStack::test_a_pre_cut_hole_keeps_the_member_in_the_stack",
+   "TestRealizedStack::test_the_far_end_is_the_deepest_run_of_the_target_block",
+   "TestRealizedStack::test_the_stack_is_lid_then_the_boss_not_the_box_envelope",
+   "TestSurfaceAnchoredStamps::test_the_core_hole_starts_at_the_boss_top"
+  ]
+ },
+ "tests/test_se_fasten_seatclamp.py": {
+  "host": [
+   "TestTheRefusal::test_the_same_design_without_a_strategy_stamps_no_far_end",
+   "TestTheWholeWayThrough::test_a_countersunk_head_cuts_a_cone_in_the_rail",
+   "TestTheWholeWayThrough::test_a_hex_socket_screw_draws_no_drive_complaint",
+   "TestTheWholeWayThrough::test_it_says_which_tool_turns_the_screw",
+   "TestTheWholeWayThrough::test_the_captive_nut_is_demanded_as_a_part",
+   "TestTheWholeWayThrough::test_the_clamp_gets_a_hex_pocket_with_an_across_flats",
+   "TestTheWholeWayThrough::test_the_printed_holes_carry_their_provenance",
+   "TestTheWholeWayThrough::test_the_stack_is_found_and_measured",
+   "TestTheWholeWayThrough::test_the_view_names_the_far_end_it_was_told_to_use"
+  ],
+  "kernel": [
+   "TestTheRefusal::test_the_same_design_without_a_strategy_stamps_no_far_end",
+   "TestTheWholeWayThrough::test_a_countersunk_head_cuts_a_cone_in_the_rail",
+   "TestTheWholeWayThrough::test_a_hex_socket_screw_draws_no_drive_complaint",
+   "TestTheWholeWayThrough::test_it_says_which_tool_turns_the_screw",
+   "TestTheWholeWayThrough::test_the_captive_nut_is_demanded_as_a_part",
+   "TestTheWholeWayThrough::test_the_clamp_gets_a_hex_pocket_with_an_across_flats",
+   "TestTheWholeWayThrough::test_the_printed_holes_carry_their_provenance",
+   "TestTheWholeWayThrough::test_the_stack_is_found_and_measured",
+   "TestTheWholeWayThrough::test_the_view_names_the_far_end_it_was_told_to_use"
+  ]
+ },
+ "tests/test_se_fin.py": {
+  "kernel": [
+   "test_analytic_graft_graph_is_deterministic_and_sigma_exact",
+   "test_default_rows_is_four_and_scene_records_it",
+   "test_inward_fin_that_reaches_the_axis_is_refused_naming_the_tube",
+   "test_public_fin_scene_tethered_test_db_roundtrip",
+   "test_public_inward_misfit_refuses_without_persistence",
+   "test_too_short_tube_has_no_interior_graft_sites"
+  ]
+ },
+ "tests/test_se_fin120.py": {
+  "kernel": [
+   "test_analytic_seam_tube_graph",
+   "test_inward_strip_that_reaches_the_axis_is_refused_naming_the_wall",
+   "test_public_inward_misfit_refuses_without_persistence",
+   "test_public_seam_tube_tethered_test_db_roundtrip",
+   "test_wall_radius_closes_the_two_halves_across_one_bond"
+  ]
+ },
+ "tests/test_se_finding_id.py": {
+  "kernel": [
+   "test_clearance_digest_and_drc_carry_ids",
+   "test_validate_delta_reports_gone",
+   "test_validate_ids_stable_across_runs_and_depth_change"
+  ]
+ },
+ "tests/test_se_finding_values.py": {
+  "host": [
+   "test_drc_pointer_cites_rule_and_comparison",
+   "test_print_table_renders_the_comparison",
+   "test_validate_header_cites_rule_and_comparison"
+  ],
+  "kernel": [
+   "test_asdict_carries_the_comparison",
+   "test_axial_capacity_carries_newtons",
+   "test_comparison_spells_out_the_verdict",
+   "test_drc_pointer_cites_rule_and_comparison",
+   "test_fasten_screw_too_short_carries_metres",
+   "test_flatpack_shelf_sag_carries_metres",
+   "test_layer_vs_load_carries_the_ratio",
+   "test_mate_mismatch_carries_the_tolerance",
+   "test_measure_unmet_carries_the_band",
+   "test_min_feature_finding_carries_the_structured_fields",
+   "test_print_table_renders_the_comparison",
+   "test_validate_header_cites_rule_and_comparison",
+   "test_validate_table_row_carries_measured_expected_comparison"
+  ]
+ },
+ "tests/test_se_fit_view.py": {
+  "kernel": [
+   "test_envelope_only_design_is_labelled",
+   "test_import_stores_report_and_view_matches_offline",
+   "test_recompute_arg_is_accepted",
+   "test_reimport_diff_shows_cleared_and_new",
+   "test_stored_report_labelled_stale_after_edit"
+  ]
+ },
+ "tests/test_se_flow.py": {
+  "host": [
+   "test_flow_computer_field_chamber_loads_grid_via_tree",
+   "test_flow_drc_shares_solve_and_checks_live_values",
+   "test_flow_evenness_uses_the_region_not_the_outlet",
+   "test_flow_first_import_rows_on_two_blocks",
+   "test_flow_fork_keeps_hand_chambers_and_owns_the_copied_pocket",
+   "test_flow_fork_moves_block_declaration_into_physics",
+   "test_flow_hand_authored_pockets_survive_the_drop",
+   "test_flow_hand_edited_flow_pocket_survives_and_blocks_the_row",
+   "test_flow_hand_measure_with_the_rows_name_refuses",
+   "test_flow_import_null_server_value_without_outcome_is_a_finding",
+   "test_flow_import_rect_is_clean_for_drc_and_hashes",
+   "test_flow_import_solves_once_per_row_outside_the_lock",
+   "test_flow_import_without_physics_drops_what_the_last_made",
+   "test_flow_later_instances_and_connects_in_the_same_import",
+   "test_flow_measurands_seeded",
+   "test_flow_op_door_solves_with_no_transaction_open",
+   "test_flow_ops_export_replays",
+   "test_flow_out_of_band_server_value_does_not_block_measure_edits",
+   "test_flow_physics_measure_redeclared_on_the_block_survives",
+   "test_flow_reimport_of_the_same_run",
+   "test_flow_set_desc_through_apply_ops_after_import",
+   "test_flow_token_keeps_full_precision",
+   "test_flow_workspace_import_cells_carried",
+   "test_flow_workspace_import_hard_violation",
+   "test_flow_workspace_import_pocket_and_recheck",
+   "test_flow_workspace_import_resolution_differs",
+   "test_flow_workspace_import_script_mismatch",
+   "test_flow_workspace_import_small_tamper_is_caught",
+   "test_flow_workspace_run_to_player",
+   "test_imported_flow_player_repeats_swarm"
+  ],
+  "kernel": [
+   "test_cad_bound_chamber_patch_ports_solve_on_the_envelope",
+   "test_cad_bound_chamber_rect_ports_solve_on_the_design",
+   "test_domain_refuses_non_thin",
+   "test_drc_keeps_physics_gate_on_lumen_measures",
+   "test_drc_quiet_for_rect_ports_and_unbound_chambers",
+   "test_drc_warns_a_cad_bound_chamber_with_envelope_ports",
+   "test_flow_computer_field_chamber_loads_grid_via_tree",
+   "test_flow_computer_reports_reason",
+   "test_flow_computers",
+   "test_flow_drc_shares_solve_and_checks_live_values",
+   "test_flow_duplicate_rows_on_one_block_refuse",
+   "test_flow_evenness_uses_the_region_not_the_outlet",
+   "test_flow_evenness_with_another_datum_refuses",
+   "test_flow_evenness_without_a_region_refuses",
+   "test_flow_first_import_rows_on_two_blocks",
+   "test_flow_fixture_numbers_depend_on_every_solve_input",
+   "test_flow_fork_keeps_hand_chambers_and_owns_the_copied_pocket",
+   "test_flow_fork_moves_block_declaration_into_physics",
+   "test_flow_hand_authored_pockets_survive_the_drop",
+   "test_flow_hand_edited_flow_pocket_survives_and_blocks_the_row",
+   "test_flow_hand_measure_with_the_rows_name_refuses",
+   "test_flow_import_bad_measure_refuses_with_next",
+   "test_flow_import_null_server_value_without_outcome_is_a_finding",
+   "test_flow_import_rect_is_clean_for_drc_and_hashes",
+   "test_flow_import_refuses_a_manifest_fluid",
+   "test_flow_import_solves_once_per_row_outside_the_lock",
+   "test_flow_import_unknown_measurand_refuses_with_next",
+   "test_flow_import_without_physics_drops_what_the_last_made",
+   "test_flow_later_instances_and_connects_in_the_same_import",
+   "test_flow_op_door_solves_with_no_transaction_open",
+   "test_flow_ops_export_replays",
+   "test_flow_out_of_band_server_value_does_not_block_measure_edits",
+   "test_flow_pass_caches_solver_failure",
+   "test_flow_pass_reuses_paths_for_distinct_evenness_regions",
+   "test_flow_physics_measure_cap_refuses",
+   "test_flow_physics_measure_redeclared_on_the_block_survives",
+   "test_flow_physics_row_cap_refuses",
+   "test_flow_physics_work_cap_passes",
+   "test_flow_physics_work_cap_refuses",
+   "test_flow_pockets_lists_chamber_specs",
+   "test_flow_reimport_of_the_same_run",
+   "test_flow_set_desc_through_apply_ops_after_import",
+   "test_flow_shape_accepted_by_pocket_op",
+   "test_flow_token_keeps_full_precision",
+   "test_flow_vet_refuses_bad_payload_before_any_transaction",
+   "test_flow_view_text_and_json",
+   "test_flow_workspace_import_cells_carried",
+   "test_flow_workspace_import_hard_violation",
+   "test_flow_workspace_import_pocket_and_recheck",
+   "test_flow_workspace_import_resolution_differs",
+   "test_flow_workspace_import_script_mismatch",
+   "test_flow_workspace_import_small_tamper_is_caught",
+   "test_hex_chamber_reproduces_cfdtest_plug",
+   "test_imported_flow_player_repeats_swarm",
+   "test_out_physics_refuses_a_fluid_it_cannot_carry",
+   "test_parabolic_wider_than_plug",
+   "test_parse_flow_shape",
+   "test_parse_flow_shape_cells_refusal_names_the_rule",
+   "test_patch_ports_on_box",
+   "test_payload_subsamples_over_cap",
+   "test_rect_port_builds_the_patch",
+   "test_rect_selector_malformed_refuses_at_every_door",
+   "test_rect_selector_resolves_with_the_block_pose",
+   "test_registered_in_computers",
+   "test_set_measure_keeps_the_band_check_on_a_plain_measure"
+  ]
+ },
+ "tests/test_se_flow_nano.py": {
+  "kernel": [
+   "test_lumen_chamber_card_routes",
+   "test_lumen_flow_spec_and_computers",
+   "test_lumen_routing_gates",
+   "test_lumen_view_flow_text_and_json"
+  ]
+ },
+ "tests/test_se_flow_species.py": {
+  "host": [
+   "test_wall_rate_apparent_order_half",
+   "test_wall_rate_binds_ks_with_provenance",
+   "test_wall_rate_reads_the_v2_record",
+   "test_wall_rate_refusals",
+   "test_wall_rate_v2_record_keeps_the_trust_gate"
+  ],
+  "kernel": [
+   "test_fluid_material_supplies_diffusivity",
+   "test_lagrangian_route_when_pe_eps_high",
+   "test_missing_wall_rate_is_a_reason_not_zero",
+   "test_outlet_conversion_and_hard_drc_gate",
+   "test_parse_flow_shape_fluid_and_species",
+   "test_short_reactive_patch_entrance_corrected_no_flag",
+   "test_size_invariance_through_adapter",
+   "test_species_scoping_and_reasons",
+   "test_wall_rate_apparent_order_half",
+   "test_wall_rate_binds_ks_with_provenance",
+   "test_wall_rate_reads_the_v2_record",
+   "test_wall_rate_refusals",
+   "test_wall_rate_v2_record_keeps_the_trust_gate"
+  ]
+ },
+ "tests/test_se_formfind.py": {
+  "kernel": [
+   "test_already_proposed_poses_move_without_explicit_authorization",
+   "test_collapse_refuses_and_writes_nothing_back",
+   "test_duplicate_q_override_rejects_instead_of_last_wins",
+   "test_formfind_round_trips_through_the_store",
+   "test_member_q_override_weights_the_equilibrium",
+   "test_move_typo_and_anchor_listing_reject",
+   "test_no_anchors_at_all_surfaces_the_solver_refusal",
+   "test_node_already_at_equilibrium_keeps_its_user_stamp",
+   "test_partial_fixity_rides_the_rail",
+   "test_prism_with_struts_solves_to_a_checked_equilibrium",
+   "test_q_override_naming_no_member_rejects_with_roster",
+   "test_rot_and_non_axial_blocks_are_untouched",
+   "test_self_loop_axial_member_rejects",
+   "test_solved_pose_lands_at_equilibrium_and_is_stamped_proposed",
+   "test_stray_keys_reject",
+   "test_undeclared_role_needs_an_explicit_q",
+   "test_user_poses_are_contract_by_default",
+   "test_wrong_sign_densities_reject_by_role"
+  ]
+ },
+ "tests/test_se_fret.py": {
+  "kernel": [
+   "test_declared_link_above_r0_fails",
+   "test_declared_link_below_r0_passes",
+   "test_header_does_not_say_assumed_when_optics_declared",
+   "test_header_says_assumed_when_optics_undeclared",
+   "test_kappa_squared_collinear_head_to_tail_is_four",
+   "test_kappa_squared_mutually_perpendicular_and_to_r_is_zero",
+   "test_kappa_squared_parallel_perpendicular_to_separation_is_one",
+   "test_orientation_null_pair_contributes_zero_rate_to_the_budget",
+   "test_orientation_nulled_declared_link_gets_a_rotation_finding",
+   "test_single_chromophore_design_renders_without_raising",
+   "test_two_identical_acceptors_split_the_excitation_and_conserve_it",
+   "test_undeclared_strongly_coupled_pair_is_a_crosstalk_finding"
+  ]
+ },
+ "tests/test_se_generate_odd_rows.py": {
+  "kernel": [
+   "test_the_hexfold_library_refusal_carries_the_token"
+  ]
+ },
+ "tests/test_se_geometry_plausibility.py": {
+  "kernel": [
+   "test_ancestor_pair_press_mechanism_still_needs_interference",
+   "test_ancestor_pair_still_gets_the_disjoint_check",
+   "test_bearing_housed_coaxial_and_nested_is_clean",
+   "test_budget_exceeded_reports_unchecked_not_clean",
+   "test_captive_with_overlap_is_clean",
+   "test_captive_without_overlap_is_flagged",
+   "test_coaxial_but_not_radially_nested_is_flagged",
+   "test_crossed_axes_are_flagged_not_coaxial",
+   "test_disjoint_declared_connect_is_flagged",
+   "test_drc_surfaces_connect_envelope_disjoint",
+   "test_malformed_stored_joint_does_not_crash_or_double_report",
+   "test_non_circular_envelope_is_an_honest_skip",
+   "test_press_fit_clearance_sign_and_magnitude",
+   "test_press_mechanism_with_real_interference_is_clean",
+   "test_press_mechanism_with_zero_overlap_is_flagged",
+   "test_screw_class_with_overlap_is_clean",
+   "test_screw_class_without_overlap_is_flagged",
+   "test_screw_mechanism_alone_is_out_of_scope",
+   "test_snap_mechanism_is_covered_the_same_way",
+   "test_tangent_bearing_is_flagged_not_coaxial",
+   "test_touching_declared_connect_is_not_flagged",
+   "test_undeclared_joint_still_gets_the_disjoint_check",
+   "test_unicycle_mk2_positive_control_is_clean",
+   "test_unicycle_printed_v1_negative_control_is_flagged"
+  ]
+ },
+ "tests/test_se_held_shape_pocket.py": {
+  "host": [
+   "test_bang_is_reserved_in_block_names",
+   "test_clean_vacancy_has_no_keep_open_finding",
+   "test_held_args_are_vetted",
+   "test_held_pocket_carries_keep_open_cone_and_binding_requirement",
+   "test_held_pocket_round_trips_through_view_ops",
+   "test_spin_polarization_is_off_by_default_and_explicit_when_on",
+   "test_strain_is_positive_and_vacancy_follows_the_removed_bond",
+   "test_wall_atom_inside_the_cone_is_a_drc_error_naming_the_region"
+  ],
+  "kernel": [
+   "test_clean_vacancy_has_no_keep_open_finding",
+   "test_held_args_are_vetted",
+   "test_held_pocket_carries_keep_open_cone_and_binding_requirement",
+   "test_held_pocket_round_trips_through_view_ops",
+   "test_spin_polarization_is_off_by_default_and_explicit_when_on",
+   "test_strain_is_positive_and_vacancy_follows_the_removed_bond",
+   "test_wall_atom_inside_the_cone_is_a_drc_error_naming_the_region"
+  ]
+ },
+ "tests/test_se_hexfold_chain.py": {
+  "kernel": [
+   "test_generated_block_against_a_zigzag_wish_is_the_adapter_not_a_refusal",
+   "test_generated_block_is_a_pinned_chain_part_through_its_ports"
+  ]
+ },
+ "tests/test_se_hexfold_curvature.py": {
+  "kernel": [
+   "test_h1_block_report_reads_only_scene_measurement_and_retains_old_report",
+   "test_h1_exact_boundary_and_defaults_and_lids_preserve_continuation",
+   "test_h1_failed_candidate_zero_is_unknown",
+   "test_h1_handler_refuses_before_geometry_store_or_job",
+   "test_h1_invalid_authored_input_has_input_error_before_lookup",
+   "test_h1_missing_and_malformed_provenance_and_lid_are_truthful",
+   "test_h1_nonfinite_policy_bound_does_not_recommend_infinity",
+   "test_h1_stored_policy_details_do_not_certify_authored_input",
+   "test_h1_test_db_absence_survives_refusal"
+  ]
+ },
+ "tests/test_se_hexfold_dogfood2.py": {
+  "kernel": [
+   "test_check_mode_echo_is_headed_check_not_dry_run",
+   "test_flat_sheet_rim_direction_is_the_frame_axis_not_jitter",
+   "test_framed_generated_block_protrusion_is_a_genuine_drift",
+   "test_generate_sets_atomic_mode_so_drc_has_no_self_inflicted_mismatch",
+   "test_generated_length_anchors_are_stamped_generated",
+   "test_hard_turns_a_stackup_mismatch_into_an_error_gauge_keeps_a_warning",
+   "test_hard_with_a_toleranced_relation_draws_no_minimum_constraint",
+   "test_legacy_generated_block_protrusion_says_regenerate",
+   "test_stick_record_carries_the_geometry_tier"
+  ]
+ },
+ "tests/test_se_hexfold_generator.py": {
+  "kernel": [
+   "test_generated_record_is_persisted_and_rendered_in_the_block_view",
+   "test_hexfold_atoms_sit_inside_their_cylinder_envelope",
+   "test_hexfold_bad_spec_raises_generator_error",
+   "test_hexfold_block_carries_length_anchors_with_snap_bands",
+   "test_hexfold_check_mode_surfaces_parse_errors_as_text",
+   "test_hexfold_determinism",
+   "test_hexfold_dry_run_alias_maps_to_fidelity",
+   "test_hexfold_fidelity_check_returns_report_and_mints_nothing",
+   "test_hexfold_fidelity_defaults_to_stick",
+   "test_hexfold_fidelity_stick_builds_atoms",
+   "test_hexfold_nanobud_sp3_bonds_are_order_one",
+   "test_hexfold_output_is_pinned_golden",
+   "test_hexfold_ports_carry_the_lattice_tag_and_rim_payload",
+   "test_hexfold_tube_counts_and_ports",
+   "test_prepare_generate_binds_atoms_and_ports",
+   "test_prepare_generate_dry_run_alias_returns_none_pending",
+   "test_prepare_generate_fidelity_check_returns_none_pending",
+   "test_prepare_generate_lands_measures_and_stackup_uses_them",
+   "test_prepare_generate_multi_instance_ports_are_undotted"
+  ]
+ },
+ "tests/test_se_hexfold_h2.py": {
+  "kernel": [
+   "test_junction_records_are_consistent_with_the_net",
+   "test_junction_strain_per_seam_and_mouth",
+   "test_one_component_and_hexfold_check_clean",
+   "test_origin_unset_with_sheet_first_builds_clean",
+   "test_reducer_rings_balanced_per_reducer",
+   "test_two_step_tunnel_builds_without_errors"
+  ]
+ },
+ "tests/test_se_hexfold_open_pole.py": {
+  "kernel": [
+   "test_open_pole_needs_its_sphere_n_rules_too",
+   "test_open_pole_on_a_non_sphere_top_is_refused",
+   "test_the_nanobud_open_example_checks_clean_with_the_ring_census",
+   "test_the_open_pole_mints_with_the_h_ring_and_sites"
+  ]
+ },
+ "tests/test_se_hexfold_reducer.py": {
+  "kernel": [
+   "test_reducer_bond_and_angle_within_validator_bands",
+   "test_reducer_builds_through_se_without_geometry_findings",
+   "test_reducer_h_termination_closed_and_no_hh_clash"
+  ]
+ },
+ "tests/test_se_hexfold_relax.py": {
+  "kernel": [
+   "test_bookkeeping_persisted_on_the_block",
+   "test_fragment_cut_caps_and_freezes",
+   "test_relax_block_emits_step_checkpoints",
+   "test_relax_block_polish_and_fragment_passes",
+   "test_relax_block_refuses_a_record_without_junctions",
+   "test_relax_block_resumes_from_checkpoint",
+   "test_strain_bookkeeping_round_trip"
+  ]
+ },
+ "tests/test_se_hexfold_scene_generator.py": {
+  "kernel": [
+   "test_a_pillar_and_a_bump_mint_tethered_with_their_caveats",
+   "test_a_planner_crash_is_named_as_a_hexfold_internal_error",
+   "test_a_seam_phase_cell_is_a_generator_error",
+   "test_bad_types_are_refused",
+   "test_repeated_feature_names_are_a_generator_error"
+  ]
+ },
+ "tests/test_se_insertion_path.py": {
+  "kernel": [
+   "TestAncestors::test_a_bound_parent_is_material_too",
+   "TestAncestors::test_a_material_parent_gives_only_the_warning",
+   "TestAncestors::test_a_pure_grouping_parent_is_not_an_obstacle",
+   "TestBody::test_a_clear_path_adds_no_findings",
+   "TestBody::test_a_sibling_over_the_head_blocks_the_screw_and_mutes_no_tool_access",
+   "TestBody::test_the_head_start_position_is_swept",
+   "TestBody::test_view_fasten_marks_the_error_apart_from_warnings",
+   "TestHand::test_a_screwdriver_blocked_by_the_hand_alone_names_the_hand",
+   "TestHand::test_without_the_hand_the_same_walls_would_pass_the_bit_driver",
+   "TestUnicycle::test_flange_bolts_and_clamp_bolt"
+  ]
+ },
+ "tests/test_se_interpenetration_oriented.py": {
+  "kernel": [
+   "test_bolts_under_cranks_use_composed_placement",
+   "test_parallel_45deg_rods_that_really_overlap_are_flagged",
+   "test_parallel_45deg_rods_with_overlapping_aabbs_do_not_interpenetrate",
+   "test_rods_rotated_about_different_axes_do_not_interpenetrate"
+  ]
+ },
+ "tests/test_se_join.py": {
+  "kernel": [
+   "test_join_addressing_a_nested_part_redirects_with_full_accumulated_prefix",
+   "test_join_addressing_a_part_of_an_existing_composite_errors_and_redirects",
+   "test_join_block_parented_under_an_ordinary_block_stays_joinable",
+   "test_join_composite_takes_over_as_pre_join_pose_net_a_unchanged",
+   "test_join_k_fit_surfaces_alternatives",
+   "test_join_lattice_absent_names_the_port_and_the_fix",
+   "test_join_lattice_mismatch_names_both_values",
+   "test_join_mints_composite_with_ports_bond_and_record",
+   "test_join_part_addressed_refused_when_two_joins_share_an_endpoint_in_one_batch",
+   "test_join_port_mismatch_mints_no_orphan",
+   "test_join_reports_no_reparented_info_when_b_had_no_parent",
+   "test_join_reports_reparented_info_for_an_ordinary_parent_on_b",
+   "test_join_seam_radius_override_threads_through_the_op",
+   "test_join_stale_when_stored_ref_disagrees_with_its_spec",
+   "test_join_unsupported_lattice_pair_names_both_lattices",
+   "test_second_join_onto_composite_port"
+  ]
+ },
+ "tests/test_se_join_dryrun.py": {
+  "host": [
+   "test_dry_run_leaves_the_design_byte_identical",
+   "test_dry_run_matches_the_views_once_minted",
+   "test_dry_run_must_be_a_bool_and_ride_alone",
+   "test_dry_run_refused_in_put",
+   "test_dry_run_reports_the_errors_a_real_join_would_raise",
+   "test_dry_run_then_real_join_still_works"
+  ],
+  "kernel": [
+   "test_dry_run_leaves_the_design_byte_identical",
+   "test_dry_run_matches_the_views_once_minted",
+   "test_dry_run_must_be_a_bool_and_ride_alone",
+   "test_dry_run_refused_in_put",
+   "test_dry_run_reports_the_errors_a_real_join_would_raise",
+   "test_dry_run_then_real_join_still_works"
+  ]
+ },
+ "tests/test_se_join_geo.py": {
+  "kernel": [
+   "test_join_forced_geo_on_stick_rung_blocks_warns",
+   "test_join_geo_rung_matches_whole_spec_fuse_beyond_the_guard_band",
+   "test_join_mixed_rung_is_an_error_and_mints_no_orphan"
+  ]
+ },
+ "tests/test_se_joint_sweep.py": {
+  "kernel": [
+   "test_design_without_joints_draws_no_sweep_finding",
+   "test_discrete_states_at_zero_and_pi_pass_sweep_without_a_range",
+   "test_endpoint_order_does_not_pick_the_moving_end",
+   "test_interference_suppresses_the_clean_line",
+   "test_joints_past_the_evaluation_budget_are_named",
+   "test_moves_drifted_off_both_ends_is_reported_unchecked",
+   "test_moves_naming_neither_end_is_refused_at_write",
+   "test_one_ranged_joint_sweeping_clean_reports_the_swept_count",
+   "test_pose_less_port_or_envelope_less_block_contributes_nothing",
+   "test_prismatic_slide_reports_first_colliding_travel_in_length",
+   "test_range_on_a_rigid_connect_is_refused_at_write",
+   "test_range_short_of_the_post_draws_no_sweep_finding",
+   "test_range_through_ninety_degrees_flags_arm_against_post",
+   "test_revolute_joints_without_a_range_say_the_sweep_did_not_run",
+   "test_rider_not_rigidly_attached_stays_put_during_the_sweep",
+   "test_rigid_closure_excludes_the_fixed_end_even_with_a_loop_back",
+   "test_rigid_rider_collides_during_the_sweep_and_is_restored",
+   "test_state_posing_control_a_quarter_turn_state_is_caught_by_sweep"
+  ]
+ },
+ "tests/test_se_kernel_scale.py": {
+  "kernel": [
+   "test_characteristic_and_scale_degrade_on_unparseable_envelope",
+   "test_clearance_at_nm_scale_reports_metres",
+   "test_clearance_view_names_the_degenerate_cause",
+   "test_clearance_view_refuses_cross_scale_pair",
+   "test_degenerate_frustum_fails_loud_at_construction",
+   "test_design_extent_at_nano_returns_metres",
+   "test_dof_probe_runs_at_nano_scale",
+   "test_dof_probe_skips_cross_scale_pair",
+   "test_envelope_overlaps_gap_is_in_metres",
+   "test_in_band_designs_scale_exactly_one",
+   "test_mixed_scale_pair_is_refused_not_wrong",
+   "test_nanoscale_normalizes_to_kernel_target",
+   "test_nm_scale_box_constructs_cleanly_post_epsilon_audit",
+   "test_planetary_scale_normalizes_down",
+   "test_validate_at_nm_scale_runs_and_finds_the_overlap"
+  ]
+ },
+ "tests/test_se_kinematics.py": {
+  "host": [
+   "test_sourced_step_angle_agreeing_shows_no_disagreement",
+   "test_sourced_step_angle_disagreeing_is_flagged"
+  ],
+  "kernel": [
+   "test_block_without_declared_states_gets_one_line_note",
+   "test_kinematics_view_derives_axis_angle_arm_tip",
+   "test_pose_less_port_override_is_unapplied_and_says_no_pose",
+   "test_revolute_axis_mismatch_absent_without_a_declared_axis",
+   "test_revolute_axis_mismatch_and_agreement",
+   "test_revolute_axis_mismatch_transforms_through_the_block_placement",
+   "test_sourced_step_angle_agreeing_shows_no_disagreement",
+   "test_sourced_step_angle_disagreeing_is_flagged",
+   "test_unchanged_port_reads_as_no_change"
+  ]
+ },
+ "tests/test_se_library_compose.py": {
+  "host": [
+   "test_blocks_without_length_rows_are_skipped_and_counted",
+   "test_compose_conditions_malformed_rejected",
+   "test_compose_conditions_selects_the_313nm_pss_row_over_a_newer_436nm_one",
+   "test_compose_kwarg_reaches_the_handler_over_the_mcp_door",
+   "test_compose_string_form_derives_stimulus",
+   "test_compose_string_form_mcp_door_takes_a_string",
+   "test_compose_string_form_scores_the_same_as_the_equivalent_dict",
+   "test_compose_string_form_several_addressable_edges_need_the_selector",
+   "test_compose_string_form_wants_collision_and_derived_stimulus_override",
+   "test_compose_string_form_zero_addressable_edges_refused",
+   "test_derived_m_max_clamped_to_the_hard_ceiling_says_so",
+   "test_derived_n_max_accounts_for_pss_scaling",
+   "test_explicit_m_max_below_the_derived_bound_says_unreachable",
+   "test_lever_row_ranks_a_rotary_unit_plus_an_arm_by_tip_stroke",
+   "test_lever_row_with_no_complementary_role_says_joining_none_and_skips_connect",
+   "test_never_empty_nearest_miss_shows_distances",
+   "test_no_rotary_unit_in_the_library_says_nothing_to_compose",
+   "test_no_switch_in_the_library_says_nothing_to_compose",
+   "test_series_arithmetic_with_pss_scaling_and_the_unknown_mark",
+   "test_sourced_step_angle_disagreeing_with_the_derived_swing_shows_both",
+   "test_span_box_derives_m_max_from_the_spacer_unit_length",
+   "test_stiffness_unknown_when_the_spacer_has_no_persistence_row",
+   "test_swing_box_ranks_a_rotary_series_by_total_angle",
+   "test_swing_via_compose_string_form_reads_requires",
+   "test_wants_keys_score_on_the_switch_block_and_bistable_carries_tau"
+  ],
+  "kernel": [
+   "test_blocks_without_length_rows_are_skipped_and_counted",
+   "test_compose_conditions_malformed_rejected",
+   "test_compose_conditions_selects_the_313nm_pss_row_over_a_newer_436nm_one",
+   "test_compose_kwarg_reaches_the_handler_over_the_mcp_door",
+   "test_compose_string_form_derives_stimulus",
+   "test_compose_string_form_mcp_door_takes_a_string",
+   "test_compose_string_form_scores_the_same_as_the_equivalent_dict",
+   "test_compose_string_form_several_addressable_edges_need_the_selector",
+   "test_compose_string_form_wants_collision_and_derived_stimulus_override",
+   "test_compose_string_form_zero_addressable_edges_refused",
+   "test_declare_transitions_requires_delta_and_swing_together_refused",
+   "test_derived_m_max_clamped_to_the_hard_ceiling_says_so",
+   "test_derived_n_max_accounts_for_pss_scaling",
+   "test_explicit_m_max_below_the_derived_bound_says_unreachable",
+   "test_lever_row_ranks_a_rotary_unit_plus_an_arm_by_tip_stroke",
+   "test_lever_row_with_no_complementary_role_says_joining_none_and_skips_connect",
+   "test_never_empty_nearest_miss_shows_distances",
+   "test_no_rotary_unit_in_the_library_says_nothing_to_compose",
+   "test_no_switch_in_the_library_says_nothing_to_compose",
+   "test_series_arithmetic_with_pss_scaling_and_the_unknown_mark",
+   "test_sourced_step_angle_disagreeing_with_the_derived_swing_shows_both",
+   "test_span_box_derives_m_max_from_the_spacer_unit_length",
+   "test_stiffness_unknown_when_the_spacer_has_no_persistence_row",
+   "test_swing_box_ranks_a_rotary_series_by_total_angle",
+   "test_swing_via_compose_string_form_reads_requires",
+   "test_wants_keys_score_on_the_switch_block_and_bistable_carries_tau"
+  ]
+ },
+ "tests/test_se_library_search.py": {
+  "host": [
+   "test_a_two_key_query_reads_each_blocks_transitions_once",
+   "test_band_row_wins_over_point_rows",
+   "test_bistable_is_false_when_a_thermal_reverse_path_exists",
+   "test_component_binding_reaches_its_own_spec_value",
+   "test_component_made_of_material_reaches_the_property_value",
+   "test_conditions_filter_falls_back_when_nothing_matches",
+   "test_conditions_filter_narrows_then_band_still_wins_over_newest",
+   "test_conditions_filter_selects_the_matching_row",
+   "test_design_level_made_of_applies_to_every_block_without_a_scope",
+   "test_design_level_made_of_scoped_to_one_block_via_meta",
+   "test_dict_form_weight_changes_the_ranking",
+   "test_four_attribute_query_ranks_near_misses_and_keeps_the_all_miss_row",
+   "test_instances_are_excluded_from_the_library",
+   "test_interval_form_matches_a_value_inside_the_band",
+   "test_interval_form_misses_a_value_outside_the_band",
+   "test_joining_matches_either_half_of_a_named_chemistry",
+   "test_multi_row_property_picks_newest_and_lists_the_others_passed_over",
+   "test_q_narrowing_to_instance_only_designs_falls_back_and_says_so",
+   "test_q_narrows_candidates_and_zero_match_falls_back_to_the_whole_library",
+   "test_single_row_property_provenance_unchanged",
+   "test_structure_bound_block_reports_no_value_rows_with_its_binding",
+   "test_tolerance_boundary_is_inclusive",
+   "test_unknown_key_scores_as_a_miss_and_is_noted_once",
+   "test_wants_kwarg_reaches_the_handler_over_the_mcp_door"
+  ],
+  "kernel": [
+   "test_a_two_key_query_reads_each_blocks_transitions_once",
+   "test_band_row_wins_over_point_rows",
+   "test_bistable_is_false_when_a_thermal_reverse_path_exists",
+   "test_component_binding_reaches_its_own_spec_value",
+   "test_component_made_of_material_reaches_the_property_value",
+   "test_conditions_filter_falls_back_when_nothing_matches",
+   "test_conditions_filter_narrows_then_band_still_wins_over_newest",
+   "test_conditions_filter_selects_the_matching_row",
+   "test_design_level_made_of_applies_to_every_block_without_a_scope",
+   "test_design_level_made_of_scoped_to_one_block_via_meta",
+   "test_dict_form_weight_changes_the_ranking",
+   "test_four_attribute_query_ranks_near_misses_and_keeps_the_all_miss_row",
+   "test_instances_are_excluded_from_the_library",
+   "test_interval_form_matches_a_value_inside_the_band",
+   "test_interval_form_misses_a_value_outside_the_band",
+   "test_joining_matches_either_half_of_a_named_chemistry",
+   "test_multi_row_property_picks_newest_and_lists_the_others_passed_over",
+   "test_q_narrowing_to_instance_only_designs_falls_back_and_says_so",
+   "test_q_narrows_candidates_and_zero_match_falls_back_to_the_whole_library",
+   "test_single_row_property_provenance_unchanged",
+   "test_structure_bound_block_reports_no_value_rows_with_its_binding",
+   "test_tolerance_boundary_is_inclusive",
+   "test_unknown_key_scores_as_a_miss_and_is_noted_once",
+   "test_wants_kwarg_reaches_the_handler_over_the_mcp_door"
+  ]
+ },
+ "tests/test_se_mcpd_parity.py": {
+  "host": [
+   "test_the_installed_handler_of_the_kind_is_the_one_compared",
+   "test_the_wrapper_is_in_step_with_the_handler"
+  ]
+ },
+ "tests/test_se_mold.py": {
+  "host": [
+   "TestHappyPath::test_axial_makes_one_sleeve",
+   "TestHappyPath::test_halves_cuts_two_bound_sla_pieces",
+   "TestHappyPath::test_parting_surface_recorded_on_each_piece",
+   "TestHappyPath::test_piece_geometry_is_box_minus_part_in_its_sector",
+   "TestHappyPath::test_shrink_enlarges_the_cavity",
+   "TestRefusals::test_part_with_internal_cut_is_refused"
+  ],
+  "kernel": [
+   "TestHappyPath::test_axial_makes_one_sleeve",
+   "TestHappyPath::test_halves_cuts_two_bound_sla_pieces",
+   "TestHappyPath::test_parting_surface_recorded_on_each_piece",
+   "TestHappyPath::test_piece_geometry_is_box_minus_part_in_its_sector",
+   "TestHappyPath::test_shrink_enlarges_the_cavity",
+   "TestRefusals::test_part_with_internal_cut_is_refused",
+   "TestRefusals::test_undercut_layout_is_refused"
+  ]
+ },
+ "tests/test_se_molecule_surface.py": {
+  "host": [
+   "test_surface_view_records_no_as_a_doublet",
+   "test_surface_view_refuses_what_does_not_fit",
+   "test_surface_view_unsupported_without_tblite"
+  ],
+  "kernel": [
+   "test_acceptor_rule_follows_lone_pairs",
+   "test_surface_view_records_no_as_a_doublet",
+   "test_surface_view_refuses_what_does_not_fit",
+   "test_surface_view_unsupported_without_tblite",
+   "test_water_classes_and_esp_signs",
+   "test_water_points_sit_on_their_scaled_vdw_sphere"
+  ]
+ },
+ "tests/test_se_notes_freedom.py": {
+  "kernel": [
+   "test_facet_origin_stamped_on_envelope_and_pose",
+   "test_freedom_report_sections",
+   "test_freedom_skips_pure_templates",
+   "test_hard_measure_with_consumer_not_advised",
+   "test_hard_measure_with_no_consumer_advised",
+   "test_magnitude_advisory_skips_non_metre_units",
+   "test_notes_and_freedom_fields_roundtrip"
+  ]
+ },
+ "tests/test_se_ops_export.py": {
+  "host": [
+   "test_a_design_with_no_bindings_prints_no_prerequisite_section",
+   "test_a_slice_names_its_window_and_hands_the_next_call",
+   "test_a_stored_design_copies_into_a_second_design_through_the_view",
+   "test_an_empty_design_exports_a_replayable_empty_list",
+   "test_an_explicit_material_round_trips_through_the_export",
+   "test_an_offset_past_the_end_is_an_honest_empty_slice",
+   "test_an_oversize_unsliced_view_fits_with_the_slice_call",
+   "test_limit_zero_means_everything_from_offset",
+   "test_slice_args_are_vetted_not_dropped",
+   "test_slices_concatenate_back_into_the_full_ops_list",
+   "test_the_header_names_every_ref_the_copy_will_need_to_resolve",
+   "test_the_next_slice_hint_names_the_design",
+   "test_the_payload_stays_one_op_per_line_and_compact",
+   "test_the_rendered_body_states_every_gap_and_fences_a_put_payload",
+   "test_the_view_is_reachable_and_an_unknown_view_still_lists_it"
+  ],
+  "kernel": [
+   "test_a_full_design_round_trips_through_its_own_ops_export",
+   "test_a_note_and_a_measure_use_the_ops_key_names_not_the_records",
+   "test_a_stored_design_copies_into_a_second_design_through_the_view",
+   "test_an_arrayed_block_re_nests_its_stored_spec_under_its_kind",
+   "test_an_instance_never_carries_its_templates_envelope_or_prose",
+   "test_blocks_are_emitted_after_the_parent_and_template_they_name",
+   "test_facet_origin_stamps_are_not_carried_because_no_op_accepts_them",
+   "test_the_export_replays_without_any_destructive_op",
+   "test_the_payload_stays_one_op_per_line_and_compact",
+   "test_the_rendered_body_states_every_gap_and_fences_a_put_payload"
+  ]
+ },
+ "tests/test_se_order.py": {
+  "host": [
+   "test_bom_line_and_bound_leaf_same_slug_do_not_double_count",
+   "test_bought_assembly_hides_children_and_says_covers_n",
+   "test_bound_leaf_through_an_array_counts_once_with_multiplied_qty",
+   "test_foreign_templates_bound_component_counted_for_borrowing_design",
+   "test_moded_part_with_child_fastener_stays_in_to_make",
+   "test_partial_total_rule_when_not_every_line_is_priced",
+   "test_priced_component_named_only_by_a_dangling_bom_line_stays_partial",
+   "test_two_blocks_bound_to_the_same_slug_merge_with_both_names"
+  ],
+  "kernel": [
+   "test_blocks_but_nothing_purchasable_and_no_bom_lines",
+   "test_bought_assembly_hides_children_and_says_covers_n",
+   "test_bound_leaf_through_an_array_counts_once_with_multiplied_qty",
+   "test_foreign_templates_bound_component_counted_for_borrowing_design",
+   "test_moded_part_with_child_fastener_stays_in_to_make",
+   "test_unbound_non_leaf_assembly_is_absent_its_leaf_children_are_not"
+  ]
+ },
+ "tests/test_se_overlap_perf.py": {
+  "kernel": [
+   "test_aabb_cleared_pair_does_not_stop_the_inner_loop",
+   "test_aabb_diag_margin_is_translation_invariant_off_origin",
+   "test_ancestor_skip_continue_does_not_stop_the_inner_loop",
+   "test_budget_exceeded_reports_every_non_cleared_pair_not_just_the_first",
+   "test_close_overlapping_pair_still_gets_a_real_clearance_gap",
+   "test_generous_budget_still_computes_a_real_overlap_not_unchecked",
+   "test_overlap_budget_exceeded_detail_shows_five_and_counts_the_rest",
+   "test_overlap_budget_exceeded_marks_the_result_partial_not_silent",
+   "test_segment_vs_plain_block_overlap_still_surfaces",
+   "test_spread_29_block_design_validates_near_instantly",
+   "test_spread_design_validate_reports_clean_and_fast",
+   "test_subcontact_gap_is_not_aabb_cleared_reaches_narrow_phase",
+   "test_unbounded_budget_never_marks_a_close_pair_unchecked",
+   "test_zero_budget_single_close_pair_is_unchecked_not_computed"
+  ]
+ },
+ "tests/test_se_pick.py": {
+  "kernel": [
+   "test_a_loop_nucleotide_has_no_pair_row",
+   "test_a_record_without_residue_rows_says_why_pair_and_domain_are_missing",
+   "test_a_stem_atom_resolves_through_residue_pair_domain_strand_and_blocks",
+   "test_pick_refusals_say_what_would_resolve"
+  ]
+ },
+ "tests/test_se_plugin.py": {
+  "host": [
+   "test_block_view_shows_loads_and_measures",
+   "test_connect_wires_ports_and_roundtrips",
+   "test_drc_view_renders_probes_and_findings",
+   "test_drc_view_rows_unchanged_with_validate_digest",
+   "test_l2_tier_roundtrips_through_store",
+   "test_link_design_serves_todo_both_directions",
+   "test_link_parent_places_into_folder_and_unfiles",
+   "test_links_view_empty_shows_add_hint",
+   "test_measure_views_render_corrupt_relation_legibly",
+   "test_measures_view_renders_table_and_stackup",
+   "test_search_finds_design_by_description_word"
+  ],
+  "kernel": [
+   "test_add_measure_forward_reference_accepted",
+   "test_add_measure_guards",
+   "test_add_measure_with_relation_and_duplicate",
+   "test_add_port_on_instance_rejected",
+   "test_array_block_linear_renders_multiplicity",
+   "test_array_block_polar_axis_defaults_to_z",
+   "test_array_block_zero_axis_rejected",
+   "test_array_spec_survives_persistence_roundtrip",
+   "test_array_template_in_use_blocks_removal",
+   "test_bare_connect_normalizes_joint_and_objectives",
+   "test_block_view_shows_loads_and_measures",
+   "test_chromophore_connect_optical_and_optics_round_trip",
+   "test_clearance_digest_empty_when_no_connects",
+   "test_clearance_digest_lists_pairs_worst_first",
+   "test_clearance_digest_skips_envelope_less_pair_with_note",
+   "test_clearance_reports_gap_in_metres",
+   "test_clearance_requires_both_args",
+   "test_clearance_requires_envelopes",
+   "test_connect_objectives_vetted_through_registry",
+   "test_connect_resolves_port_via_instance_template",
+   "test_connect_unknown_port_names_roster",
+   "test_connect_wires_ports_and_roundtrips",
+   "test_create_design_with_three_level_tree",
+   "test_cross_design_instance_cycle_rejected",
+   "test_cross_design_instance_resolves_envelope_and_ports_by_reference",
+   "test_delete_retires_design_and_blocks",
+   "test_disconnect_then_remove_port",
+   "test_dof_probe_honest_skips",
+   "test_dof_probe_revolute_bounded_is_ok_prismatic_blocked_warns",
+   "test_dof_probe_revolute_unbounded_axis_travel_warns",
+   "test_dotted_port_name_rejected",
+   "test_drc_flags_malformed_stored_joint",
+   "test_drc_flags_measure_on_missing_block",
+   "test_drc_flags_rigid_vs_compliant_contradiction",
+   "test_drc_flags_rigid_vs_moving_contradiction",
+   "test_drc_flags_stray_stored_objective_key",
+   "test_drc_mate_mismatch_bearing_bore_vs_shaft",
+   "test_drc_mate_mismatch_press_needs_shaft_not_smaller",
+   "test_drc_mechanism_demand_unmet_then_met",
+   "test_drc_stackup_mismatch_is_warn_dangling_is_error",
+   "test_drc_view_clean_design_reads_unfilled_not_done",
+   "test_drc_view_clean_design_says_validate_clean",
+   "test_drc_view_qualifies_clean_headline_when_validate_warns",
+   "test_drc_view_renders_probes_and_findings",
+   "test_drc_view_rows_unchanged_with_validate_digest",
+   "test_duplicate_connect_rejected",
+   "test_edit_accumulates_on_live_tree",
+   "test_edit_requires_ops",
+   "test_editing_the_library_design_updates_every_consumer",
+   "test_envelope_bad_config_rejected_via_real_dsl",
+   "test_get_block_view",
+   "test_get_block_view_unknown_name_raises",
+   "test_get_lists_designs",
+   "test_indirect_two_way_instance_cycle_rejected",
+   "test_instance_block_rejects_template_metadata",
+   "test_instance_cannot_nest_under_its_own_template",
+   "test_instance_of_instance_rejected",
+   "test_instance_resolves_envelope_from_template",
+   "test_joint_axis_on_axisless_class_rejected",
+   "test_joint_clamp_mechanism_validates_and_is_not_a_press_fit",
+   "test_joint_permanent_mechanisms_accepted",
+   "test_joint_unknown_class_rejected",
+   "test_joint_unknown_key_rejected_loudly",
+   "test_joint_unknown_mechanism_refusal_lists_vocabulary",
+   "test_joint_unknown_mechanism_rejected",
+   "test_joint_zero_axis_rejected",
+   "test_l2_tier_roundtrips_through_store",
+   "test_link_design_serves_todo_both_directions",
+   "test_link_parent_places_into_folder_and_unfiles",
+   "test_link_remove_deletes_the_edge",
+   "test_link_requires_target",
+   "test_links_view_empty_shows_add_hint",
+   "test_listing_envelope_trims_float_noise",
+   "test_malformed_stored_relation_is_a_finding_never_a_crash",
+   "test_measure_views_render_corrupt_relation_legibly",
+   "test_measures_view_empty_is_honest",
+   "test_measures_view_glosses_millimetres",
+   "test_measures_view_renders_table_and_stackup",
+   "test_missing_design_suggests_close_ids",
+   "test_optics_none_round_trips_as_none_not_a_stray_row",
+   "test_permanent_mechanism_bom_demand",
+   "test_ports_survive_persistence_roundtrip",
+   "test_ports_view_lists_roles_and_annotations",
+   "test_ports_view_names_the_connect_peer",
+   "test_prismatic_unbounded_both_ways_warns",
+   "test_put_bogus_top_level_shape_leaves_existing_design_unchanged",
+   "test_put_derived_slug_never_clobbers",
+   "test_put_derives_slug_from_title",
+   "test_put_valid_payload_still_works",
+   "test_relation_source_must_be_a_single_string",
+   "test_remove_block_drops_owned_measures_keeps_danglers",
+   "test_remove_block_drops_subtree",
+   "test_remove_block_drops_touching_connects",
+   "test_remove_block_refuses_when_template_in_use",
+   "test_remove_port_blocked_by_connect_via_instance",
+   "test_remove_port_blocked_by_live_connect",
+   "test_render_survives_hand_corrupted_instance_cycle",
+   "test_reput_replaces_tree",
+   "test_screw_class_is_a_helical_pair",
+   "test_search_finds_design_by_description_word",
+   "test_second_save_keeps_exactly_one_live_se_optics_row",
+   "test_set_and_remove_measure",
+   "test_set_desc_amends_without_a_full_re_put",
+   "test_set_desc_needs_desc_or_use",
+   "test_set_desc_on_instance_rejected",
+   "test_set_desc_revises_desc_and_use_independently",
+   "test_set_envelope_on_instance_rejected",
+   "test_set_envelope_revises_and_clears",
+   "test_set_joint_missing_connect_lists_live",
+   "test_set_joint_replaces_and_clears",
+   "test_set_load_needs_exactly_one_target",
+   "test_set_load_on_block_merges_across_calls",
+   "test_set_load_on_block_vets_and_stores",
+   "test_set_load_on_connect_and_clear",
+   "test_set_load_on_connect_merges_across_calls",
+   "test_set_load_stray_key_rejected_never_swallowed",
+   "test_set_measure_explicit_null_pushes_back",
+   "test_set_pose_moves_a_block",
+   "test_tree_lists_siblings_in_connect_order",
+   "test_tree_view_renders_nesting_and_metre_units",
+   "test_tree_without_connects_stays_alphabetical",
+   "test_unit_slip_advisory_flags_metres_that_meant_millimetres",
+   "test_unit_slip_advisory_skips_array_designs",
+   "test_unit_slip_advisory_survives_unbounded_envelope",
+   "test_unknown_joint_key_names_the_coupling_gap",
+   "test_unknown_view_names_the_valid_ones",
+   "test_validate_connect_sanctions_the_overlap",
+   "test_validate_counts_envelopes_on_ordinary_blocks_only",
+   "test_validate_dangling_connect_over_corrupted_tree",
+   "test_validate_flags_ports_without_envelope",
+   "test_validate_flags_unconnected_port_as_warn",
+   "test_validate_flags_undeclared_interpenetration",
+   "test_validate_parent_child_overlap_is_containment_not_finding"
+  ]
+ },
+ "tests/test_se_pocket_from_molecule.py": {
+  "host": [
+   "test_class_hash_of_a_pose_is_pinned",
+   "test_computed_measure_inside_band_reports_nothing",
+   "test_computed_measure_outside_band_reports_measure_unmet",
+   "test_drc_reports_unmet_requirements_on_the_wall",
+   "test_every_acceptor_patch_faces_a_donor_requirement",
+   "test_fractional_window_name_is_dot_free_integer_angstrom",
+   "test_no_backend_measure_is_uncomputable_not_unchecked",
+   "test_pocket_from_molecule_vets_its_args",
+   "test_pocket_from_molecule_writes_and_round_trips",
+   "test_pose_changes_the_name_and_names_are_dot_free",
+   "test_same_pose_rerun_yields_the_same_class_hash",
+   "test_same_window_second_placement_refuses_with_window_hint",
+   "test_translation_only_move_collides_and_names_the_window",
+   "test_uncomputable_measure_names_the_reason"
+  ],
+  "kernel": [
+   "test_class_hash_of_a_pose_is_pinned",
+   "test_computed_measure_inside_band_reports_nothing",
+   "test_computed_measure_outside_band_reports_measure_unmet",
+   "test_drc_reports_unmet_requirements_on_the_wall",
+   "test_every_acceptor_patch_faces_a_donor_requirement",
+   "test_fractional_window_name_is_dot_free_integer_angstrom",
+   "test_no_backend_measure_is_uncomputable_not_unchecked",
+   "test_pocket_from_molecule_vets_its_args",
+   "test_pocket_from_molecule_writes_and_round_trips",
+   "test_pose_changes_the_name_and_names_are_dot_free",
+   "test_same_pose_rerun_yields_the_same_class_hash",
+   "test_same_window_second_placement_refuses_with_window_hint",
+   "test_translation_only_move_collides_and_names_the_window",
+   "test_uncomputable_measure_names_the_reason"
+  ]
+ },
+ "tests/test_se_pocket_realize.py": {
+  "host": [
+   "test_cap_bounds_the_evaluations",
+   "test_loop_ranks_all_three_with_provenance",
+   "test_op_runs_end_to_end_and_vets_args"
+  ],
+  "kernel": [
+   "test_cap_bounds_the_evaluations",
+   "test_cluster_cut_and_cap_dangling",
+   "test_loop_ranks_all_three_with_provenance",
+   "test_op_runs_end_to_end_and_vets_args"
+  ]
+ },
+ "tests/test_se_pocket_realize_job.py": {
+  "host": [
+   "test_dispatch_fails_by_name_on_stale_params",
+   "test_dispatch_fails_infra_without_tblite",
+   "test_dispatch_malformed_params",
+   "test_dispatch_ranks_and_stores_the_report",
+   "test_get_reads_back_the_stored_result",
+   "test_op_enqueues_the_job_when_tblite_is_absent",
+   "test_op_refuses_up_front_when_no_host_has_the_lane",
+   "test_second_identical_op_reuses_the_active_job",
+   "test_validate_submit"
+  ],
+  "kernel": [
+   "test_dispatch_fails_by_name_on_stale_params",
+   "test_dispatch_fails_infra_without_tblite",
+   "test_dispatch_malformed_params",
+   "test_dispatch_ranks_and_stores_the_report",
+   "test_get_reads_back_the_stored_result",
+   "test_op_enqueues_the_job_when_tblite_is_absent",
+   "test_op_refuses_up_front_when_no_host_has_the_lane",
+   "test_second_identical_op_reuses_the_active_job",
+   "test_validate_submit"
+  ]
+ },
+ "tests/test_se_port_pose.py": {
+  "kernel": [
+   "test_a_design_with_no_port_poses_grows_no_pose_column",
+   "test_a_sweep_combination_never_inherits_the_previous_delta",
+   "test_add_port_pose_round_trips_and_renders_with_its_provenance",
+   "test_add_port_pose_without_rot_renders_no_rot_clause",
+   "test_add_port_rot_without_pose_is_refused_naming_the_fix",
+   "test_add_port_scalar_pose_is_refused",
+   "test_bond_length_falls_back_and_says_the_ports_have_no_pose",
+   "test_bond_length_falls_back_when_only_one_end_is_posed",
+   "test_bond_length_flags_a_long_port_to_port_span_with_the_new_wording",
+   "test_bond_length_uses_the_exact_port_to_port_distance_when_both_posed",
+   "test_set_port_pose_keeps_the_se_port_spec",
+   "test_set_port_pose_on_an_unknown_port_names_the_roster",
+   "test_set_port_pose_origin_nudge_keeps_the_stored_rot",
+   "test_set_port_pose_refuses_an_instance_block",
+   "test_set_port_pose_rot_alone_on_a_poseless_port_is_refused",
+   "test_set_port_pose_rot_alone_rewrites_the_frame_over_a_stored_origin",
+   "test_set_port_pose_sets_updates_and_clears",
+   "test_set_port_pose_with_no_fields_at_all_is_refused",
+   "test_state_delta_on_a_poseless_port_invents_no_origin",
+   "test_state_pose_delta_moves_the_port_origin_and_composes_its_rot",
+   "test_state_rot_delta_composes_rather_than_replacing",
+   "test_state_rot_delta_is_applied_in_the_block_frame"
+  ]
+ },
+ "tests/test_se_pose_compose.py": {
+  "kernel": [
+   "test_block_view_omits_world_pose_when_it_matches_authored",
+   "test_block_view_renders_authored_pose_and_labelled_world_pose",
+   "test_compose_parent_cycle_terminates",
+   "test_compose_two_levels_deep_with_rotated_parent",
+   "test_edit_set_pose_stores_relative_not_world",
+   "test_loaded_tree_reads_world_frame_pose",
+   "test_local_position_from_world_inverts_compose",
+   "test_pose_round_trip_byte_identical_across_two_saves",
+   "test_tree_view_renders_authored_pose_not_composed",
+   "test_unicycle_c1_regression_bolt_under_offset_parent"
+  ]
+ },
+ "tests/test_se_precedent.py": {
+  "host": [
+   "test_joining_class_unknown_when_rxn_has_no_reaction_class",
+   "test_joining_precedent_reports_counts",
+   "test_joining_unprecedented_when_zero_yield_rows",
+   "test_precedent_resolves_through_instance_to_template_transitions"
+  ],
+  "kernel": [
+   "test_drc_header_counts_ignore_info_findings",
+   "test_joining_class_unknown_when_rxn_has_no_reaction_class",
+   "test_joining_precedent_reports_counts",
+   "test_joining_unnamed_when_no_reaction_transition_names_an_rxn",
+   "test_joining_unprecedented_when_zero_yield_rows",
+   "test_plain_mechanical_connect_is_silent",
+   "test_precedent_resolves_through_instance_to_template_transitions"
+  ]
+ },
+ "tests/test_se_print_intent.py": {
+  "host": [
+   "test_a_nested_group_root_owns_its_subtree",
+   "test_a_simp_member_pins_the_group_frame_and_the_search_is_skipped",
+   "test_an_fdm_ancestor_without_intent_behaves_exactly_as_before",
+   "test_model_group_exports_one_3mf_with_the_fastener_stand_in_as_its_own_object",
+   "test_proud_head_stand_in_is_shifted_to_the_se_head_top_frame",
+   "test_two_simp_members_disagreeing_is_a_finding_not_silence",
+   "test_unbound_purchase_member_is_a_no_stand_in_finding",
+   "test_unknown_intent_refusal_reaches_the_handler"
+  ],
+  "kernel": [
+   "test_a_nested_group_root_owns_its_subtree",
+   "test_a_simp_member_pins_the_group_frame_and_the_search_is_skipped",
+   "test_an_fdm_ancestor_without_intent_behaves_exactly_as_before",
+   "test_intent_lives_on_the_build_frame_record_and_survives_pin_ops",
+   "test_model_group_exports_one_3mf_with_the_fastener_stand_in_as_its_own_object",
+   "test_proud_head_stand_in_is_shifted_to_the_se_head_top_frame",
+   "test_two_simp_members_disagreeing_is_a_finding_not_silence",
+   "test_unbound_purchase_member_is_a_no_stand_in_finding"
+  ]
+ },
+ "tests/test_se_print_manufacture.py": {
+  "host": [
+   "test_analytic_member_keeps_its_compensated_hole_in_root_and_mesh",
+   "test_blend_chain_finding_only_when_a_later_member_cuts",
+   "test_bought_member_becomes_a_cavity_with_a_pause_height",
+   "test_bridged_dof_is_an_error_and_the_export_is_refused",
+   "test_cavity_is_field_backed_with_fit_and_analytic_without",
+   "test_elided_fastener_leaves_no_hole_in_the_fused_solid",
+   "test_eroded_member_is_one_field_leaf_sized_to_its_own_box",
+   "test_fastener_across_fused_members_is_elided_but_model_still_prints_it",
+   "test_gap_below_an_overridden_floor_is_an_error_finding",
+   "test_gap_is_required_while_the_floor_is_null",
+   "test_gap_regime_survives_the_3mf_path",
+   "test_generic_cad_export_of_the_mfg_design_matches_view_print",
+   "test_horizontal_revolute_is_an_overhang_finding_naming_the_bore",
+   "test_pause_height_follows_a_rotated_cavity_to_within_a_pitch",
+   "test_refusals_and_the_request_shape",
+   "test_revolute_pair_exports_two_objects_separated_by_the_gap",
+   "test_rigid_pair_is_one_object_and_blend_adds_seam_material",
+   "test_rigid_three_member_root_exports_one_object_from_cad_too",
+   "test_seam_local_gap_keeps_the_rigid_seam_intact",
+   "test_simp_on_a_manufacture_root_solves_the_fused_group",
+   "test_stale_fuse_is_flagged_after_a_member_moves",
+   "test_unrealized_manufacture_group_reports_its_plan_and_refuses_export"
+  ],
+  "kernel": [
+   "test_analytic_member_keeps_its_compensated_hole_in_root_and_mesh",
+   "test_blend_chain_finding_only_when_a_later_member_cuts",
+   "test_bought_member_becomes_a_cavity_with_a_pause_height",
+   "test_bridged_dof_is_an_error_and_the_export_is_refused",
+   "test_cavity_is_field_backed_with_fit_and_analytic_without",
+   "test_classify_joints_is_pure_over_the_tree",
+   "test_elided_fastener_leaves_no_hole_in_the_fused_solid",
+   "test_eroded_member_is_one_field_leaf_sized_to_its_own_box",
+   "test_fastener_across_fused_members_is_elided_but_model_still_prints_it",
+   "test_gap_below_an_overridden_floor_is_an_error_finding",
+   "test_gap_is_required_while_the_floor_is_null",
+   "test_gap_regime_survives_the_3mf_path",
+   "test_generic_cad_export_of_the_mfg_design_matches_view_print",
+   "test_horizontal_revolute_is_an_overhang_finding_naming_the_bore",
+   "test_pause_height_follows_a_rotated_cavity_to_within_a_pitch",
+   "test_refusals_and_the_request_shape",
+   "test_revolute_pair_exports_two_objects_separated_by_the_gap",
+   "test_rigid_pair_is_one_object_and_blend_adds_seam_material",
+   "test_rigid_three_member_root_exports_one_object_from_cad_too",
+   "test_seam_local_gap_keeps_the_rigid_seam_intact",
+   "test_simp_on_a_manufacture_root_solves_the_fused_group",
+   "test_stale_fuse_is_flagged_after_a_member_moves",
+   "test_unrealized_manufacture_group_reports_its_plan_and_refuses_export"
+  ]
+ },
+ "tests/test_se_print_mesh.py": {
+  "kernel": [
+   "test_a_failing_cantilever_step_keeps_the_island_findings",
+   "test_a_lift_that_fails_the_backstop_ships_the_welded_mesh_unlifted",
+   "test_box_on_the_bed_has_no_mesh_findings",
+   "test_cleanup_info_line_counts_what_was_done",
+   "test_flat_bed_ignores_a_non_field_block",
+   "test_flat_bed_is_skipped_with_a_reason_when_down_is_oblique",
+   "test_flat_bed_makes_a_one_voxel_fin_stand_square_on_the_bed",
+   "test_flat_bed_removes_the_cantilever_a_voxel_fin_foot_causes",
+   "test_flat_bed_works_on_the_high_side_too",
+   "test_floating_pendant_is_an_error_finding",
+   "test_listed_islands_are_capped_and_the_total_stated",
+   "test_manufacture_write_mesh_runs_the_cleanup_and_island_check",
+   "test_slicer_cantilever_findings_error_on_the_foot_warn_on_a_shelf",
+   "test_stl_of_a_multi_part_block_judges_the_welded_union",
+   "test_tail_tolerance_follows_the_source_field_pitch",
+   "test_write_checked_3mf_cleans_and_reports_floating_islands",
+   "test_write_group_mesh_runs_the_cleanup_and_island_check",
+   "test_write_mesh_ships_the_mesh_the_report_judged"
+  ]
+ },
+ "tests/test_se_print_scale.py": {
+  "kernel": [
+   "TestScaledMesh::test_cleanup_tolerance_stays_physical",
+   "TestScaledMesh::test_cube_at_scale_100_is_a_100_mm_cube",
+   "TestScaledMesh::test_invalid_scale_is_refused",
+   "TestScaledMesh::test_nanometre_block_prints_100_mm_at_2e7",
+   "TestScaledMesh::test_scale_one_has_no_scale_metadata",
+   "TestScaledMesh::test_source_pitch_follows_the_geometry",
+   "TestScaledMesh::test_stl_is_scaled_too",
+   "TestScaledMesh::test_write_mesh_rebuild_path_scales_once",
+   "test_format_scale_factor",
+   "test_min_feature_is_judged_at_printed_size",
+   "test_scale_mismatch_is_judged_at_printed_size",
+   "test_scaled_filename"
+  ]
+ },
+ "tests/test_se_print_solid.py": {
+  "host": [
+   "TestAbstractJoints::test_naming_the_real_fastener_clears_it",
+   "TestAbstractJoints::test_unbound_fastener_is_abstract",
+   "TestPrintedSolid::test_a_hole_that_cannot_be_cut_is_an_error_finding",
+   "TestPrintedSolid::test_mode_scale_mismatch_on_a_nanoscale_fdm_block",
+   "TestPrintedSolid::test_net_empty_when_a_cut_consumes_the_whole_body",
+   "TestPrintedSolid::test_purchase_bound_block_has_no_printed_solid",
+   "TestPrintedSolid::test_unrealized_block_has_no_printed_solid",
+   "TestPrintedSolid::test_volume_and_features_match_the_stamped_holes",
+   "TestRealize::test_realize_binds_a_cad_design_and_sets_mode",
+   "TestRealize::test_realize_twice_is_refused"
+  ],
+  "kernel": [
+   "TestAbstractJoints::test_naming_the_real_fastener_clears_it",
+   "TestAbstractJoints::test_screw_with_no_fastener_named_is_abstract",
+   "TestAbstractJoints::test_unbound_fastener_is_abstract",
+   "TestMultiComponentCuts::test_a_hole_in_air_is_a_feature_not_cut",
+   "TestMultiComponentCuts::test_a_hole_in_the_second_component_is_cut_from_it",
+   "TestMultiComponentCuts::test_a_hole_spanning_two_parts_cuts_both_with_unique_node_names",
+   "TestMultiComponentCuts::test_a_hole_the_cad_already_carries_is_an_info_note",
+   "TestMultiComponentCuts::test_a_precut_hole_needs_wall_in_both_depth_halves",
+   "TestMultiComponentCuts::test_a_tool_in_air_next_to_a_wall_is_not_already_cut",
+   "TestMultiComponentCuts::test_an_oversized_existing_hole_is_a_diameter_mismatch",
+   "TestMultiComponentCuts::test_blocked_axis_skips_wall_probe_construction_and_volume",
+   "TestMultiComponentCuts::test_hex_pocket_mismatch_reports_the_compared_inradius",
+   "TestMultiComponentCuts::test_two_missed_quadrants_stop_volume_work",
+   "TestMultiComponentCuts::test_wall_probe_geometry_is_shared_across_components",
+   "TestPrintedSolid::test_a_hole_that_cannot_be_cut_is_an_error_finding",
+   "TestPrintedSolid::test_mode_scale_mismatch_on_a_nanoscale_fdm_block",
+   "TestPrintedSolid::test_net_empty_when_a_cut_consumes_the_whole_body",
+   "TestPrintedSolid::test_purchase_bound_block_has_no_printed_solid",
+   "TestPrintedSolid::test_unrealized_block_has_no_printed_solid",
+   "TestPrintedSolid::test_volume_and_features_match_the_stamped_holes",
+   "TestRealize::test_realize_binds_a_cad_design_and_sets_mode",
+   "TestRealize::test_realize_on_an_array_member_realizes_the_template",
+   "TestRealize::test_realize_twice_is_refused"
+  ]
+ },
+ "tests/test_se_print_views.py": {
+  "host": [
+   "TestBuildFramePin::test_pin_survives_set_envelope_and_reports_worse_score",
+   "TestBuildFrameProposal::test_mesh_checks_are_lazy_and_the_block_report_says_they_ran",
+   "TestBuildFrameProposal::test_t_shape_proposes_stem_up",
+   "TestFab::test_seatclamp_fab_table",
+   "TestPointers::test_drc_shows_fdm_print_check_line",
+   "TestPointers::test_validate_header_shows_fdm_ratio",
+   "TestPrintExport::test_seatclamp_and_hub_export_stl_and_3mf",
+   "TestUnrealizedAndAbstractJoint::test_abstract_joint_appears_then_clears",
+   "TestUnrealizedAndAbstractJoint::test_unrealized_member_reports_unrealized"
+  ],
+  "kernel": [
+   "TestBuildFramePersistence::test_pinned_frame_round_trips_through_persist",
+   "TestBuildFramePin::test_pin_survives_set_envelope_and_reports_worse_score",
+   "TestBuildFrameProposal::test_mesh_checks_are_lazy_and_the_block_report_says_they_ran",
+   "TestBuildFrameProposal::test_no_fdm_block_is_honest",
+   "TestBuildFrameProposal::test_t_shape_proposes_stem_up",
+   "TestFab::test_array_member_collapses_to_one_row",
+   "TestFab::test_seatclamp_fab_table",
+   "TestFab::test_unassigned_block_shows_dash_and_set_mode",
+   "TestPointers::test_drc_shows_fdm_print_check_line",
+   "TestPointers::test_validate_header_shows_fdm_ratio",
+   "TestPrintExport::test_seatclamp_and_hub_export_stl_and_3mf",
+   "TestUnrealizedAndAbstractJoint::test_abstract_joint_appears_then_clears",
+   "TestUnrealizedAndAbstractJoint::test_unrealized_member_reports_unrealized"
+  ]
+ },
+ "tests/test_se_prism120.py": {
+  "kernel": [
+   "test_hex6_block_reports",
+   "test_net_turn_and_open_polygon_refused_by_name",
+   "test_pore_positions_refused_by_name",
+   "test_public_closure_refusal_without_persistence",
+   "test_public_prism_test_db_roundtrip",
+   "test_relax_block_reports_junction_strain_per_seam",
+   "test_rib_clearance_refused_by_name",
+   "test_sites_round_trip_and_seam_sign",
+   "test_tri12_block_reports",
+   "test_u2212_seams_parse_and_echo"
+  ]
+ },
+ "tests/test_se_provenance.py": {
+  "kernel": [
+   "test_branch_copy_carries_provenance",
+   "test_explicit_provenance_is_validated_by_the_core_vocabulary",
+   "test_formfind_stamps_solver_provenance_that_survives_a_resave",
+   "test_manual_overwrite_restates_a_solver_claim",
+   "test_margin_audit_returns_every_number_with_a_margin_origin"
+  ]
+ },
+ "tests/test_se_railtube.py": {
+  "kernel": [
+   "test_public_inward_misfit_refuses_without_persistence",
+   "test_public_rail_tube_tethered_test_db_roundtrip",
+   "test_sites_live_in_the_authored_frame_with_or_without_a_pore"
+  ]
+ },
+ "tests/test_se_read_views.py": {
+  "host": [
+   "test_the_bare_design_eye_names_view_tree"
+  ],
+  "kernel": [
+   "test_connects_view_is_the_whole_design_table",
+   "test_tree_nests_children_parented_to_an_instance"
+  ]
+ },
+ "tests/test_se_rebuild_unicycle_c1.py": {
+  "kernel": [
+   "test_broken_variant_reproduces_prod_defects",
+   "test_fixed_axle_reaches_into_both_cranks",
+   "test_fixed_bearings_mirror_each_other_and_sit_in_the_forks",
+   "test_fixed_clearance_engages_axle_and_bearing_symmetrically",
+   "test_fixed_pedals_are_180_degrees_apart",
+   "test_fixed_validate_warns_exactly_prods_known_findings"
+  ]
+ },
+ "tests/test_se_regions.py": {
+  "host": [
+   "test_a_block_with_no_structure_at_write_gets_no_pin",
+   "test_a_renamed_taxon_slug_still_works_and_shows_the_new_name",
+   "test_a_retired_taxon_falls_back_to_the_snapshot",
+   "test_acceptance_1_measurand_round_trips_and_shows_in_its_pocket",
+   "test_an_explicit_pin_survives_the_ops_export_replay",
+   "test_drc_view_reports_measurand_unchecked",
+   "test_drc_view_reports_unresolved_datums",
+   "test_measurand_resolves_by_handle_and_path",
+   "test_pin_is_stamped_at_write_and_goes_stale_when_the_structure_is_saved",
+   "test_pockets_survive_edit_and_remove_through_the_store",
+   "test_seed_inserts_each_measurand_once_and_is_idempotent",
+   "test_unknown_and_non_measurand_references_are_refused"
+  ],
+  "kernel": [
+   "test_a_bare_tree_refuses_a_measurand_rather_than_guessing",
+   "test_a_block_with_no_structure_at_write_gets_no_pin",
+   "test_a_categorical_measurand_takes_no_numbers",
+   "test_a_contradicting_unit_is_refused_and_an_agreeing_one_accepted",
+   "test_a_failing_inline_measure_leaves_no_partial_write",
+   "test_a_patch_datum_measures_a_feature_distance",
+   "test_a_patch_inside_a_rectangular_face_has_no_notes",
+   "test_a_patch_larger_than_its_face_is_noted_and_flagged",
+   "test_a_renamed_legacy_length_node_is_still_geometric",
+   "test_a_renamed_taxon_slug_still_works_and_shows_the_new_name",
+   "test_a_retired_taxon_falls_back_to_the_snapshot",
+   "test_acceptance_1_measurand_round_trips_and_shows_in_its_pocket",
+   "test_acceptance_6_pockets_view_on_a_design_without_pockets",
+   "test_add_pocket_refusals",
+   "test_add_pocket_writes_inline_measures_through_add_measure",
+   "test_an_explicit_pin_survives_the_ops_export_replay",
+   "test_atoms_and_sites_are_refused_as_a_relation_feature",
+   "test_block_names_refuse_selector_delimiters",
+   "test_datum_pin_is_vetted",
+   "test_datum_unresolved_warns_once_per_measure_with_the_resolver_text",
+   "test_displayed_slug_is_the_live_one_the_snapshot_keys_the_registries",
+   "test_drc_view_reports_measurand_unchecked",
+   "test_drc_view_reports_unresolved_datums",
+   "test_export_emits_the_live_slug_not_a_renamed_away_snapshot",
+   "test_measurand_and_pockets_round_trip_through_the_ops_export",
+   "test_measurand_resolves_by_handle_and_path",
+   "test_measurand_snapshots_slug_ref_and_unit",
+   "test_measurand_unchecked_names_measure_and_measurand",
+   "test_no_bound_structure_means_no_pin",
+   "test_non_rectangular_faces_say_bounds_approximate",
+   "test_patch_exceeds_face_is_a_drc_warn",
+   "test_patch_moves_with_the_block_pose",
+   "test_patch_off_its_face_or_on_a_missing_face_is_a_lenient_miss",
+   "test_patch_resolves_to_its_centre_on_the_face_plane",
+   "test_pin_is_stamped_at_write_and_goes_stale_when_the_structure_is_saved",
+   "test_pin_round_trips_through_the_ops_export",
+   "test_pockets_live_on_the_template",
+   "test_pockets_survive_edit_and_remove_through_the_store",
+   "test_pockets_view_flags_a_stale_pinned_region",
+   "test_pockets_view_lists_regions_and_derived_members",
+   "test_pockets_view_shows_the_live_slug_and_groups_by_taxon_id",
+   "test_region_pin_stale_is_a_handler_side_warn",
+   "test_relations_compare_the_measurand_unit_snapshot",
+   "test_removing_and_readding_a_measure_in_one_call_is_a_fresh_write",
+   "test_ring_resolves_to_the_loop_centre_and_axis",
+   "test_set_and_remove_pocket",
+   "test_set_measure_measurand_and_unit_rules",
+   "test_set_measure_new_region_clears_the_pin_and_restamps",
+   "test_sites_and_atoms_parse_but_resolve_to_a_named_note",
+   "test_sites_pins_go_stale_the_same_way",
+   "test_stale_note_replaces_the_usual_one_on_a_measure_row",
+   "test_stale_pin_note_names_both_versions",
+   "test_stamp_keeps_an_explicit_pin_and_skips_untouched_measures",
+   "test_stamp_pins_a_written_atoms_or_sites_measure_to_the_bound_version",
+   "test_the_same_selector_is_still_accepted_as_a_datum",
+   "test_tree_json_does_not_carry_the_derived_live_slug",
+   "test_u_axis_falls_back_to_y_within_five_degrees_of_x",
+   "test_u_axis_is_plus_x_projected_on_an_ordinary_face",
+   "test_unchecked_relation_without_datum_reads_plainly",
+   "test_unknown_and_non_measurand_references_are_refused",
+   "test_unknown_measurand_is_refused_with_the_resolver_message"
+  ]
+ },
+ "tests/test_se_report.py": {
+  "host": [
+   "test_all_blocks_and_unavailable_are_not_passes",
+   "test_block_view_folds_geom_angle_dev_rows",
+   "test_empty_report_preserves_recorded_status",
+   "test_missing_report_or_findings_is_unavailable",
+   "test_named_stored_report_without_writes",
+   "test_real_join_report_through_one_get",
+   "test_report_rejects_missing_block_and_state_override"
+  ],
+  "kernel": [
+   "test_real_join_report_through_one_get"
+  ]
+ },
+ "tests/test_se_scene_replay.py": {
+  "kernel": [
+   "test_explicit_termination_survives_scene_replay"
+  ]
+ },
+ "tests/test_se_simp_bridge.py": {
+  "host": [
+   "test_bind_lands_on_a_fresh_tree_and_refuses_when_the_inputs_changed",
+   "test_boss_end_to_end_and_overhang_free",
+   "test_boss_refusal_is_a_named_badinput_with_next",
+   "test_cantilever_op_enqueues_and_the_job_realizes_a_field_leaf_design",
+   "test_default_strategy_is_the_analytic_seed",
+   "test_enqueue_failure_is_reported_not_raised",
+   "test_gr495400_shape_refused_at_put_names_a_working_round",
+   "test_idem_key_follows_a_moved_load_port",
+   "test_re_realize_mints_a_sibling_and_leaves_the_first_in_place",
+   "test_refuses_a_block_without_loads_or_supports",
+   "test_the_clamped_and_named_rounds_survive_their_own_morphology",
+   "test_the_job_reports_bounded_iteration_progress",
+   "test_tree_mutation_holds_the_per_ref_advisory_lock",
+   "test_unknown_strategy_and_component_bound_block_are_refused"
+  ],
+  "kernel": [
+   "test_a_morphology_that_cuts_the_load_from_the_support_is_refused",
+   "test_any_build_direction_is_self_supporting_in_its_own_frame",
+   "test_bind_lands_on_a_fresh_tree_and_refuses_when_the_inputs_changed",
+   "test_boss_end_to_end_and_overhang_free",
+   "test_boss_on_fixed_at_and_unit_string_form",
+   "test_boss_refusal_is_a_named_badinput_with_next",
+   "test_boss_refusals_at_op_time",
+   "test_bossed_port_pins_a_solid_slab_at_its_declared_face",
+   "test_boundary_round_clamps_and_explicit_radii_are_refused_at_enqueue",
+   "test_cantilever_op_enqueues_and_the_job_realizes_a_field_leaf_design",
+   "test_default_strategy_is_the_analytic_seed",
+   "test_density_3mf_binds_infill_bands_to_aligned_modifier_meshes",
+   "test_enqueue_failure_is_reported_not_raised",
+   "test_gr495400_shape_refused_at_put_names_a_working_round",
+   "test_idem_key_follows_a_moved_load_port",
+   "test_min_member_defaults_round_to_a_third_unless_the_caller_chose",
+   "test_min_member_guards_the_pitch_and_widens_the_filter",
+   "test_min_member_reads_the_house_figure_through_the_resolver",
+   "test_morphology_moves_the_volume_the_expected_way",
+   "test_moving_or_rebossing_the_port_changes_the_inputs_hash",
+   "test_port_placed_load_uses_the_nearest_active_element",
+   "test_re_realize_mints_a_sibling_and_leaves_the_first_in_place",
+   "test_refuses_a_block_without_loads_or_supports",
+   "test_refuses_without_pitch_when_the_house_figure_is_null",
+   "test_repin_bosses_restores_what_the_morphology_cut",
+   "test_request_round_trips_through_job_params",
+   "test_the_clamped_and_named_rounds_survive_their_own_morphology",
+   "test_the_job_reports_bounded_iteration_progress",
+   "test_the_solve_uses_the_min_member_filter_radius",
+   "test_token_and_option_refusals",
+   "test_tree_mutation_holds_the_per_ref_advisory_lock",
+   "test_unknown_strategy_and_component_bound_block_are_refused",
+   "test_volfrac_validation"
+  ]
+ },
+ "tests/test_se_smooth_drum_generator.py": {
+  "kernel": [
+   "test_bad_params_raise",
+   "test_default_drum_topology",
+   "test_envelope_parses_and_covers_atoms",
+   "test_meridian_frame_agrees_with_atoms",
+   "test_no_nonbonded_clash",
+   "test_rim_is_one_ring_port_over_the_whole_edge",
+   "test_unrelaxed_flag"
+  ]
+ },
+ "tests/test_se_sp3_seam.py": {
+  "kernel": [
+   "test_public_sp3_seam_route_tethered_test_db_roundtrip"
+  ]
+ },
+ "tests/test_se_springs.py": {
+  "kernel": [
+   "test_axial_spring_in_coupled_load_path",
+   "test_joint_spring_resolves_axis_load"
+  ]
+ },
+ "tests/test_se_stability.py": {
+  "kernel": [
+   "test_all_zero_preloads_report_nothing_to_verify",
+   "test_axial_between_rigid_group_members_is_internal",
+   "test_bolted_joint_preload_between_grounded_blocks_is_a_self_stress",
+   "test_cable_mechanism_demands_a_bom_line",
+   "test_clean_fully_analysed_design_reports_neither_scope_note",
+   "test_consistent_free_length_rate_preload_triple_is_quiet",
+   "test_degenerate_members_are_skipped_with_reasons",
+   "test_determinate_structure_admits_no_prestress",
+   "test_dof_probe_labels_rod_bilateral_not_unilateral",
+   "test_dof_probe_labels_tie_and_strut_unilateral",
+   "test_dof_probe_skips_axial_with_a_pointer",
+   "test_drc_carries_prestress_state_findings",
+   "test_drc_flags_axial_load_component_beyond_best_capacity",
+   "test_drc_flags_preload_beyond_capacities",
+   "test_drc_flags_undeclared_capacity_pair",
+   "test_explicit_rotation_axes_leave_the_rest_free",
+   "test_fixed_and_forced_block_warns_force_has_no_effect",
+   "test_fixed_on_a_connect_is_rejected_on_both_write_paths",
+   "test_free_floating_prism_reports_rigid_body_modes_honestly",
+   "test_grounded_triangle_is_rigid_determinate",
+   "test_implied_compression_in_a_tie_is_flagged",
+   "test_implied_forces_beyond_capacity_are_flagged",
+   "test_implied_sign_violation_under_an_incompatible_preload_set_is_flagged",
+   "test_inconsistent_free_length_rate_preload_triple_warns_with_both_numbers",
+   "test_loaded_block_outside_subgraph_appears_in_the_header",
+   "test_lone_body_with_full_translation_support_is_clamped",
+   "test_no_declared_preloads_is_not_a_finding",
+   "test_no_preload_member_stays_quiet_about_tensioning",
+   "test_no_rigid_connect_is_not_partial",
+   "test_one_foot_on_a_group_clamps_the_body",
+   "test_one_partial_foot_on_a_group_pins_its_own_point",
+   "test_open_four_bar_is_an_unstabilizable_mechanism",
+   "test_origin_port_designs_keep_three_dof_nodes",
+   "test_partial_translation_support_stays_a_pin",
+   "test_pinned_false_merges_back_to_the_clamp",
+   "test_pinned_is_refused_on_a_connect_and_must_be_a_bool",
+   "test_pinned_lone_body_keeps_its_rotations_free",
+   "test_port_offset_follows_the_block_rotation",
+   "test_preload_on_a_skipped_member_is_reported_unchecked",
+   "test_preload_with_a_free_unbalanced_node_is_refused",
+   "test_preload_without_free_length_warns",
+   "test_preload_without_rate_only_warns",
+   "test_prism_preloads_in_the_state_ratio_are_compatible",
+   "test_prism_preloads_off_the_state_ratio_are_refused",
+   "test_prism_single_preload_pins_the_state_and_implies_the_rest",
+   "test_prism_with_inverted_member_reports_infeasible_self_stress",
+   "test_radial_spokes_carry_no_axle_moment_and_leave_the_hub_mobile",
+   "test_rigid_connect_to_missing_block_stays_partial",
+   "test_rigid_connects_are_modelled_not_partial",
+   "test_rigid_group_stress_state_matches_single_body",
+   "test_rigid_group_with_axial_elsewhere_classifies",
+   "test_rigid_only_design_is_not_applicable_and_says_why",
+   "test_stability_view_has_no_partial_banner_for_modelled_rigid",
+   "test_stability_view_header_names_clamp_semantics",
+   "test_stability_view_renders_the_prestress_section",
+   "test_stability_view_round_trips_through_the_store",
+   "test_stability_view_zero_preload_reports_nothing_to_verify",
+   "test_stress_matrix_matches_finite_difference_hessian",
+   "test_stress_matrix_of_a_rigid_group_matches_finite_difference",
+   "test_tangential_spokes_stiffen_the_hub_about_the_axle",
+   "test_tensegrity_prism_is_prestress_stabilized",
+   "test_tensioner_mechanism_demands_rod_and_nipple",
+   "test_three_collinear_feet_ground_five",
+   "test_three_non_collinear_feet_ground_six",
+   "test_twisted_off_equilibrium_prism_is_rigid",
+   "test_two_block_rigid_group_behaves_like_one_body",
+   "test_two_feet_on_a_group_ground_five_and_leave_their_hinge"
+  ]
+ },
+ "tests/test_se_suggest_checks.py": {
+  "host": [
+   "test_applied_bolt_ray_is_not_reproposed",
+   "test_applied_cutter_probe_is_not_reproposed",
+   "test_applied_measurand_swap_is_not_reproposed",
+   "test_applied_pocket_probe_is_not_reproposed",
+   "test_cut_feature_proposes_a_void_probe",
+   "test_measurand_swap_through_the_store"
+  ],
+  "kernel": [
+   "test_applied_bolt_ray_is_not_reproposed",
+   "test_applied_cutter_probe_is_not_reproposed",
+   "test_applied_pocket_probe_is_not_reproposed",
+   "test_covered_port_is_not_reproposed",
+   "test_cut_feature_proposes_a_void_probe",
+   "test_dotted_cutter_label_is_sanitized",
+   "test_long_pocket_shape_is_capped",
+   "test_shaped_pocket_proposes_a_region_ray",
+   "test_threaded_port_proposes_a_bolt_axis_ray",
+   "test_unshaped_pocket_is_skipped_and_named",
+   "test_unsized_thread_is_skipped_and_named"
+  ]
+ },
+ "tests/test_se_surface_deviation.py": {
+  "host": [
+   "test_ambiguous_sheet_feature_preserves_generation_but_read_is_unknown",
+   "test_persisted_row_receipt_rejects_same_version_replacement",
+   "test_public_get_exact_ball12_call_scores_aC343_against_sphere",
+   "test_public_get_interleaved_cell_atoms_or_identity_is_unknown",
+   "test_public_get_invalid_stored_receipt_is_unavailable",
+   "test_public_get_missing_design_rejects_deviation_only",
+   "test_public_get_nonfinite_stored_evaluation_is_unknown",
+   "test_public_get_one_snapshot_across_versioned_and_same_version_rewrites",
+   "test_public_get_receipt_and_atoms_stay_on_same_snapshot",
+   "test_public_get_spec_derived_refuses_a_non_scene_frame",
+   "test_public_get_spec_derived_refuses_reordered_or_replaced_rows",
+   "test_public_get_spec_derived_target_for_receiptless_scene",
+   "test_public_get_stable_version_and_design_uid_provenance",
+   "test_public_get_stored_mode_null_offset_and_explicit_override",
+   "test_public_get_stored_target_actual_radius_and_reflected_map",
+   "test_public_get_stored_target_scores_carbon_only_and_reports_h_caps"
+  ],
+  "kernel": [
+   "test_absent_or_bad_coordinates_unknown",
+   "test_ambiguous_sheet_feature_preserves_generation_but_read_is_unknown",
+   "test_binding_encoding_is_order_independent_exact_and_normalizes_zero",
+   "test_block_captures_inverse_from_same_canonicalization",
+   "test_block_inverse_survives_the_h_cap_lift",
+   "test_block_refuses_a_receipt_the_read_side_would_reject",
+   "test_dangling_unbound_and_instance_unknown",
+   "test_generated_target_stamping_rolls_back_structure_and_receipt",
+   "test_get_dispatch_and_args_gate_are_read_only",
+   "test_invalid_target_is_an_input_error",
+   "test_legacy_loader_can_mix_same_version_but_snapshot_does_not",
+   "test_metrics_in_angstrom_and_only_supplied_rigid_z_removed",
+   "test_name_alias_still_selects_block_with_deprecation_hint",
+   "test_overlap_is_not_silently_assigned_and_explicit_sheet_is_valid",
+   "test_persisted_row_receipt_rejects_same_version_replacement",
+   "test_public_get_exact_ball12_call_scores_aC343_against_sphere",
+   "test_public_get_invalid_stored_receipt_is_unavailable",
+   "test_public_get_nonfinite_stored_evaluation_is_unknown",
+   "test_public_get_one_snapshot_across_versioned_and_same_version_rewrites",
+   "test_public_get_receipt_and_atoms_stay_on_same_snapshot",
+   "test_public_get_spec_derived_refuses_a_non_scene_frame",
+   "test_public_get_spec_derived_refuses_reordered_or_replaced_rows",
+   "test_public_get_spec_derived_target_for_receiptless_scene",
+   "test_public_get_stable_version_and_design_uid_provenance",
+   "test_public_get_stored_mode_null_offset_and_explicit_override",
+   "test_public_get_stored_target_actual_radius_and_reflected_map",
+   "test_public_get_stored_target_scores_carbon_only_and_reports_h_caps",
+   "test_scene_generator_captures_selected_target_not_requested_radius"
+  ]
+ },
+ "tests/test_se_tensioner.py": {
+  "kernel": [
+   "test_bom_view_gives_tensioning_instruction",
+   "test_no_instruction_without_rate"
+  ]
+ },
+ "tests/test_se_terminate.py": {
+  "kernel": [
+   "test_a_spec_terminate_line_is_not_doubled_and_still_tags",
+   "test_borderline_clash_decides_the_same_either_side_of_the_bar",
+   "test_cap_clash_beyond_reach_trims_the_dangling_rim_atom",
+   "test_cap_clash_on_a_pinned_atom_refuses_the_build",
+   "test_cap_clash_within_bonding_reach_ring_closes",
+   "test_converging_edges_ring_close_the_clashing_cap_hosts",
+   "test_drop_bar_borderline_distance_drops_on_both_sides",
+   "test_fin_scene_is_capped_by_default",
+   "test_generate_tags_the_structure_terminated_h",
+   "test_open_tube_rims_get_one_h_per_dangling_atom_at_sigma_ch",
+   "test_port_rim_clash_never_closes_a_small_ring",
+   "test_ports_open_leaves_join_port_rims_bare",
+   "test_protected_converging_stub_kept_as_ch2_warns",
+   "test_seam_convergence_resolves_to_a_clean_block",
+   "test_seam_out_validate_reports_zero_errors",
+   "test_terminate_mode_defaults_to_h_and_refuses_other_values"
+  ]
+ },
+ "tests/test_se_termination_preparation.py": {
+  "kernel": [
+   "test_actual_incidence_refusals_even_with_fresh_row_tokens",
+   "test_authored_H_kept_even_with_generated_zero_count",
+   "test_complete_graph_refusals",
+   "test_complete_mode_table",
+   "test_complete_valence_and_identity_without_phantom_rows",
+   "test_conflicts_unknown_cannot_be_overridden",
+   "test_contact_species_and_two_hop_visibility",
+   "test_diagnostic_custom_policy_roundtrip_and_independent_binding",
+   "test_encode_roundtrip_nested_replay_and_no_qualification",
+   "test_legacy_known_effective_preserves_unknown_request",
+   "test_metadata_refusals",
+   "test_missing_incomplete_and_stale_exposure",
+   "test_none_preserves_exact_atoms_and_does_not_cap",
+   "test_real_generated_caps_verified_not_tag_trusted",
+   "test_replay_input_coordinate_or_exposure_change",
+   "test_replay_rederives_every_field",
+   "test_request_shape_is_not_inferred",
+   "test_reserved_ports_and_consumed_identity",
+   "test_same_version_content_edit_and_forged_token_rejected",
+   "test_unrelated_unmapped_swapped_and_changed_composition_refused"
+  ]
+ },
+ "tests/test_se_toolaccess.py": {
+  "kernel": [
+   "TestContainerIsNotAnObstacle::test_a_real_obstacle_inside_the_same_root_still_blocks",
+   "TestContainerIsNotAnObstacle::test_the_enclosing_root_envelope_does_not_block_the_driver",
+   "TestGeometry::test_a_screw_in_open_air_is_driven_with_the_preferred_tool",
+   "TestGeometry::test_walls_closer_than_the_sweep_rule_out_the_key"
+  ]
+ },
+ "tests/test_se_tunnel_reservoirs.py": {
+  "kernel": [
+   "test_armchair_tunnel_builds_and_reports_defect_ring",
+   "test_junction_spacing_long_tunnel_is_clean",
+   "test_junction_spacing_reports_short_tunnel",
+   "test_rail_seam_ends_terminated",
+   "test_rail_tunnel_builds",
+   "test_rail_tunnel_emits_seam_strain_per_seam",
+   "test_sheet_too_small_for_mouth_refuses",
+   "test_sites_label_mouth_and_junction_atoms",
+   "test_sites_rail_tunnel_labels_lumen",
+   "test_tunnel_reservoirs_invalid_input_refuses",
+   "test_validation_findings_on_small_instance"
+  ]
+ },
+ "tests/test_se_tunnel_steps.py": {
+  "kernel": [
+   "test_stepped_cone_18_to_12_builds",
+   "test_stepped_rail_tunnel_builds",
+   "test_stepped_sites_labelled_per_segment",
+   "test_stepped_washer_16_to_8_refused_at_the_throat",
+   "test_stepped_washer_reading_after_relax"
+  ]
+ },
+ "tests/test_se_validate_bounded.py": {
+  "host": [
+   "test_drc_view_shares_one_deadline",
+   "test_printed_solid_rd_holes_under_expired_budget",
+   "test_report_for_budget_skip_reports_not_run",
+   "test_validate_returns_on_rd_field_backend_with_coarsen_note",
+   "test_validate_view_budget_marks_unfinished_checks",
+   "test_validate_view_notes_partial_orient"
+  ],
+  "kernel": [
+   "test_apply_cuts_budget_marks_unprobed_holes",
+   "test_drc_view_shares_one_deadline",
+   "test_field_probe_uses_probe_cells",
+   "test_printed_solid_rd_holes_under_expired_budget",
+   "test_report_for_budget_skip_reports_not_run",
+   "test_validate_returns_on_rd_field_backend_with_coarsen_note",
+   "test_validate_view_budget_marks_unfinished_checks",
+   "test_validate_view_notes_partial_orient"
+  ]
+ },
+ "tests/test_se_view_args.py": {
+  "host": [
+   "test_agreeing_alias_and_selector_still_hint",
+   "test_block_selector_is_canonical",
+   "test_disagreeing_alias_and_selector_refused",
+   "test_missing_selector_names_block",
+   "test_name_alias_renders_with_hint",
+   "test_surface_deviation_takes_block_and_hints_on_name"
+  ]
+ },
+ "tests/test_se_walker.py": {
+  "host": [
+   "test_a_material_band_replaces_the_assumed_one",
+   "test_make_steps_writes_an_ordered_make_tree_linked_to_the_design"
+  ],
+  "kernel": [
+   "test_a_free_leg_is_exempt_from_dangling_and_pairing",
+   "test_a_guard_is_vetted_like_an_occupancy",
+   "test_a_material_band_replaces_the_assumed_one",
+   "test_a_short_tether_fails_only_the_far_station_as_chain_loop_short",
+   "test_a_station_settle_needs_a_saved_design_and_a_declared_state",
+   "test_a_violated_ratchet_guard_is_a_drc_error",
+   "test_declare_states_vets_occupancy_and_refuses_an_authored_pose",
+   "test_declare_stations_writes_hand_over_hand_states_and_light_edges",
+   "test_make_steps_writes_an_ordered_make_tree_linked_to_the_design",
+   "test_station_settle_stores_a_per_state_pose_the_reads_apply_without_relaxing",
+   "test_sweep_reports_unrelaxed_stations_then_checks_each_settled_one",
+   "test_the_channel_budget_is_design_wide_and_crosstalk_names_the_pair",
+   "test_view_chain_with_a_state_reports_that_station",
+   "test_view_stations_reports_the_cursor_per_settled_station"
+  ]
+ },
+ "tests/test_se_y_junction.py": {
+  "kernel": [
+   "test_analytic_open_y_graph_is_deterministic",
+   "test_public_y_scene_tethered_test_db_roundtrip"
+  ]
+ },
+ "tests/test_skill_ingest.py": {
+  "host": [
+   "test_builtin_corpus_scans_clean_without_plugin_roots",
+   "test_shipped_skill_corpus_has_zero_gate_findings"
+  ]
+ },
+ "tests/test_skill_recipe_pins.py": {
+  "host": [
+   "test_print_help_1b_simp_realize_enqueues_and_reads_unrealized",
+   "test_print_help_2d_model_group_renders_two_members_and_exports_two_objects",
+   "test_print_help_2e_manufacture_group_exports_two_objects"
+  ],
+  "kernel": [
+   "test_print_help_1b_simp_realize_enqueues_and_reads_unrealized",
+   "test_print_help_2d_model_group_renders_two_members_and_exports_two_objects",
+   "test_print_help_2e_manufacture_group_exports_two_objects"
+  ]
+ },
+ "tests/test_slice_args.py": {
+  "host": [
+   "test_se_ops_aliases_return_the_same_window"
+  ]
+ },
+ "tests/test_structure_completion.py": {
+  "host": [
+   "test_se_database_snapshot_and_handler_include_dangling_block"
+  ],
+  "kernel": [
+   "test_se_binding_and_geometry_race_uses_one_captured_statement",
+   "test_se_database_snapshot_and_handler_include_dangling_block",
+   "test_se_reader_requires_positive_non_atomistic_kind",
+   "test_unbound_block_prevents_finished_mixed_se_inventory"
+  ]
+ },
+ "tests/test_structure_georelax.py": {
+  "kernel": [
+   "test_embed_from_graph_is_deterministic",
+   "test_embed_from_graph_median_bond_length_matches_target",
+   "test_embed_from_graph_partial_embed_keeps_pinned_coords_exact",
+   "test_embed_from_graph_reconstructs_c60_from_bonds_alone"
+  ]
+ },
+ "tests/test_structure_relax_xtb.py": {
+  "host": [
+   "test_se_summary_reports_live_xtb_rung"
+  ],
+  "kernel": [
+   "test_se_summary_reports_live_xtb_rung"
+  ]
+ },
+ "tests/test_units_display.py": {
+  "kernel": [
+   "test_echo_covers_port_and_set_pose",
+   "test_sweep_gap_column_shows_mantissa_under_header_unit"
+  ]
+ },
+ "tests/test_viz3d_sheetsmooth.py": {
+  "kernel": [
+   "test_a_perturbed_atom_shows_the_largest_deviation",
+   "test_c60_every_atom_is_in_exactly_3_rings",
+   "test_c60_ring_faces_deterministic",
+   "test_c60_ring_faces_is_12_pentagons_20_hexagons",
+   "test_c60_smoothed_deviation_is_small_and_uniform",
+   "test_c60_taubin_smoothing_keeps_the_mean_radius_within_2_percent",
+   "test_cnt_interior_rings_are_all_hexagons",
+   "test_heptagons_bordered_only_by_smaller_rings_are_found",
+   "test_sheet_mesh_fan_triangulates_every_ring",
+   "test_smooth_sheet_deterministic"
+  ]
+ },
+ "tests/test_viz3d_sheetsmooth_parity.py": {
+  "kernel": [
+   "test_vectorised_smooth_matches_reference"
+  ]
+ },
+ "tests/test_web_design.py": {
+  "host": [
+   "test_design_list_lineage_counts_render_for_the_bound_structure",
+   "test_design_list_node_hrefs_all_resolve",
+   "test_design_list_renders_every_live_structure_exactly_once",
+   "test_design_route_queries_issue_at_most_three_selects"
+  ],
+  "kernel": [
+   "test_design_list_lineage_counts_render_for_the_bound_structure",
+   "test_design_list_node_hrefs_all_resolve",
+   "test_design_list_renders_every_live_structure_exactly_once",
+   "test_design_route_queries_issue_at_most_three_selects"
+  ]
+ },
+ "tests/test_web_se_atomic3d.py": {
+  "host": [
+   "test_atomic3d_body_cache_serves_encoded_bytes",
+   "test_atomic3d_far_from_origin_keeps_sub_angstrom_resolution",
+   "test_atomic3d_json_atoms_land_inside_the_blocks_own_envelope",
+   "test_atomic3d_json_non_atomic_design_has_no_blocks",
+   "test_atomic3d_json_one_block_60_atoms_90_bonds_32_faces",
+   "test_atomic3d_json_strain_layers_on_c60",
+   "test_atomic3d_json_target_surface_absent_without_meridian",
+   "test_atomic3d_json_target_surface_is_the_revolved_meridian_placed_like_smooth",
+   "test_atomic3d_json_unknown_design_404s",
+   "test_atomic3d_partial_failure_is_not_cacheable",
+   "test_atomic3d_payload_cache_etag_and_invalidation",
+   "test_detail3d_page_has_atoms_toggle_only_for_the_atomic_design",
+   "test_detail3d_page_has_smooth_slider_only_for_the_atomic_design",
+   "test_detail3d_page_has_strain_layer_rows_for_the_atomic_design",
+   "test_detail3d_page_has_target_surface_toggle_for_the_atomic_design",
+   "test_target3d_json_etag_304_gzip_and_distinct_body_cache"
+  ],
+  "kernel": [
+   "test_atomic3d_body_cache_serves_encoded_bytes",
+   "test_atomic3d_far_from_origin_keeps_sub_angstrom_resolution",
+   "test_atomic3d_json_atoms_land_inside_the_blocks_own_envelope",
+   "test_atomic3d_json_non_atomic_design_has_no_blocks",
+   "test_atomic3d_json_one_block_60_atoms_90_bonds_32_faces",
+   "test_atomic3d_json_strain_layers_on_c60",
+   "test_atomic3d_json_target_surface_absent_without_meridian",
+   "test_atomic3d_json_target_surface_is_the_revolved_meridian_placed_like_smooth",
+   "test_atomic3d_partial_failure_is_not_cacheable",
+   "test_atomic3d_payload_cache_etag_and_invalidation",
+   "test_detail3d_page_has_atoms_toggle_only_for_the_atomic_design",
+   "test_detail3d_page_has_smooth_slider_only_for_the_atomic_design",
+   "test_detail3d_page_has_strain_layer_rows_for_the_atomic_design",
+   "test_detail3d_page_has_target_surface_toggle_for_the_atomic_design",
+   "test_strain_arrays_ideal_bond_is_zero_and_non_carbon_is_omitted",
+   "test_target3d_json_etag_304_gzip_and_distinct_body_cache"
+  ]
+ },
+ "tests/test_web_se_print.py": {
+  "host": [
+   "test_download_is_the_checked_3mf",
+   "test_download_is_what_the_mcp_view_writes",
+   "test_page_lists_printable_block_only",
+   "test_page_render_never_calls_print_files",
+   "test_print_panel_cache_invalidates_after_a_design_edit",
+   "test_print_panel_concurrent_requests_compute_once",
+   "test_print_panel_does_not_build_the_mesh",
+   "test_print_panel_error_is_not_cached",
+   "test_print_panel_is_404_for_an_unknown_design",
+   "test_print_panel_second_call_hits_the_cache",
+   "test_stl_download",
+   "test_unknown_design_and_block_are_404",
+   "test_unprintable_blocks_are_409_with_text"
+  ],
+  "kernel": [
+   "test_download_is_the_checked_3mf",
+   "test_download_is_what_the_mcp_view_writes",
+   "test_page_lists_printable_block_only",
+   "test_page_render_never_calls_print_files",
+   "test_print_panel_cache_invalidates_after_a_design_edit",
+   "test_print_panel_concurrent_requests_compute_once",
+   "test_print_panel_does_not_build_the_mesh",
+   "test_print_panel_error_is_not_cached",
+   "test_print_panel_second_call_hits_the_cache",
+   "test_stl_download",
+   "test_unknown_design_and_block_are_404",
+   "test_unprintable_blocks_are_409_with_text"
+  ]
+ },
+ "tests/test_web_se_print_scale.py": {
+  "host": [
+   "test_below_floor_is_422_with_min_scale",
+   "test_descriptor_for_a_5_nm_block",
+   "test_descriptor_of_an_unprintable_block_is_409",
+   "test_known_unavailable_atoms_are_409_not_a_floor_error",
+   "test_malformed_scale_is_422_invalid_scale",
+   "test_model_on_a_solid_and_unknown_model_are_422",
+   "test_nanometre_block_at_2e7_is_100_mm",
+   "test_refusal_order",
+   "test_scale_one_keeps_the_historical_name_and_size",
+   "test_scaled_download_is_named_sized_and_recorded",
+   "test_scaled_stl",
+   "test_solid_has_no_floor_and_tiny_scale_reaches_the_check",
+   "test_web_and_agent_view_share_the_scaled_mesh"
+  ],
+  "kernel": [
+   "test_below_floor_is_422_with_min_scale",
+   "test_descriptor_for_a_5_nm_block",
+   "test_descriptor_of_an_unprintable_block_is_409",
+   "test_handler_refuses_a_bad_scale",
+   "test_known_unavailable_atoms_are_409_not_a_floor_error",
+   "test_malformed_scale_is_422_invalid_scale",
+   "test_model_on_a_solid_and_unknown_model_are_422",
+   "test_nanometre_block_at_2e7_is_100_mm",
+   "test_refusal_order",
+   "test_scale_one_keeps_the_historical_name_and_size",
+   "test_scaled_download_is_named_sized_and_recorded",
+   "test_scaled_stl",
+   "test_solid_has_no_floor_and_tiny_scale_reaches_the_check",
+   "test_web_and_agent_view_share_the_scaled_mesh"
+  ]
+ },
+ "tests/workspaces/test_assembly.py": {
+  "host": [
+   "test_op_frame_line_is_the_ledger_seq"
+  ],
+  "kernel": [
+   "test_array_block_axis_bytes_match_main",
+   "test_array_block_spec_is_pga_canonical",
+   "test_construction_ops_mint_op_frames",
+   "test_geom_findings_ride_the_manifest_block_row",
+   "test_mirror_flips_chiral_index",
+   "test_net_census_rides_the_manifest_block_row",
+   "test_op_frame_line_is_the_ledger_seq",
+   "test_op_save_shadows_containerless_import_trace",
+   "test_op_trace_flushes_to_design_and_bound_refs",
+   "test_packed_tile_mints_the_same_array_node",
+   "test_packed_tile_tree_matches_array_block",
+   "test_rotated_symbolic_instance_round_trips",
+   "test_set_pose_on_instance_keeps_template_provenance",
+   "test_two_saves_append",
+   "test_two_sessions_same_seq_unique_keys"
+  ]
+ },
+ "tests/workspaces/test_assembly_trace_lineage.py": {
+  "kernel": [
+   "test_fuse_and_transform_retain_packed_copy_frames",
+   "test_fused_tile_keeps_representative_source_makers",
+   "test_transform_preserves_creator_selection"
+  ]
+ },
+ "tests/workspaces/test_flow_player.py": {
+  "host": [
+   "test_editing_the_bound_cad_design_misses_the_memo",
+   "test_imported_run_plays_in_the_flow_tab"
+  ],
+  "kernel": [
+   "test_editing_the_bound_cad_design_misses_the_memo",
+   "test_imported_run_plays_in_the_flow_tab"
+  ]
+ },
+ "tests/workspaces/test_import.py": {
+  "kernel": [
+   "test_block_cap_refuses_before_any_write",
+   "test_block_facets_and_scenario_import",
+   "test_block_facets_dropped_on_reimport",
+   "test_block_material_dropped_on_reimport",
+   "test_block_material_import",
+   "test_block_material_template_resolution",
+   "test_bonds_keys_on_macro_block_refused",
+   "test_bonds_sha_mismatch_refuses",
+   "test_bonds_sha_without_sidecar_refuses",
+   "test_connect_bad_port_names_script_line_and_ports",
+   "test_connect_instance_errors_no_trace_no_location",
+   "test_crlf_block_file_verifies_against_declared_sha",
+   "test_declared_bonds_missing_refuses",
+   "test_empty_bonds_list_refuses",
+   "test_failed_run_manifest_refuses_naming_the_failure",
+   "test_golden",
+   "test_import_makes_blocks_with_generated",
+   "test_instance_named_like_block_is_vet_refused_with_sites",
+   "test_instance_named_like_existing_design_block",
+   "test_macro_bad_unit_names_block_dsl_line_and_script",
+   "test_macro_bad_unit_no_trace_same_error_no_location",
+   "test_macro_block_envelope_derived_from_cad_aabb",
+   "test_macro_block_envelope_refused_when_unboundable",
+   "test_manifest_sha_mismatch_refuses_naming_both_shas",
+   "test_manifest_sha_verified_and_echoed",
+   "test_manifest_top_level_unknown_key_refuses",
+   "test_manifest_vet_uses_shared_failed_run_diagnostic",
+   "test_notes_replay_is_additive_and_idempotent",
+   "test_reimport_keeps_agent_moved_port_pose",
+   "test_reimport_moves_untouched_port_pose",
+   "test_reimport_reports_changed_unchanged_and_moved",
+   "test_reimport_syncs_roles_and_annotations",
+   "test_replace_retire_restore",
+   "test_template_flag_marks_library_parts",
+   "test_template_flag_reimport_drop_and_vet",
+   "test_trace_truncated",
+   "test_unknown_key_refuses_naming_it",
+   "test_unknown_template_lists_templates_not_instances",
+   "test_uppercase_sha_verifies_and_stores_lowercase"
+  ]
+ },
+ "tests/workspaces/test_import_entry.py": {
+  "host": [
+   "test_case_folded_slug_collision_is_not_a_restore",
+   "test_dry_run_reports_sha_verification",
+   "test_dry_run_writes_nothing",
+   "test_edit_op_imports_run_and_files",
+   "test_example_hexfold_script_imports_via_the_op",
+   "test_files_py_must_compile",
+   "test_files_py_null_byte_refuses",
+   "test_files_ref_lint_flags_unresolved_handles",
+   "test_files_sync_update_and_retire",
+   "test_folder_belonging_to_another_design_refused",
+   "test_foreign_blocks_refused_and_fork_is_the_escape",
+   "test_manifest_and_path_vet",
+   "test_reimport_after_import_is_allowed",
+   "test_retire_then_readd_file_restores",
+   "test_run_map_caps_and_path_edges",
+   "test_second_workspace_into_same_design_refused",
+   "test_sole_op_rule_and_put_refusal",
+   "test_staged_and_run_are_exclusive",
+   "test_staged_bad_sha_refused",
+   "test_staged_dir_member_flood_refused",
+   "test_staged_dry_run_writes_nothing",
+   "test_staged_file_dir_nesting_refused_in_both_orders",
+   "test_staged_link_member_refused",
+   "test_staged_no_manifest_refused",
+   "test_staged_non_utf8_manifest_and_trace_refused",
+   "test_staged_not_a_tar_refused",
+   "test_staged_tar_imports",
+   "test_staged_traversal_member_refused",
+   "test_staged_tree_bound_to_its_design",
+   "test_staged_unconfigured_refused",
+   "test_staged_unknown_sha_refused",
+   "test_unknown_design_next_points_at_put",
+   "test_unknown_op_key_refused",
+   "test_upload_link_mints_the_url",
+   "test_upload_link_op_vet",
+   "test_upload_link_unconfigured_refused",
+   "test_workspace_slug_traversal_refused"
+  ],
+  "kernel": [
+   "test_case_folded_slug_collision_is_not_a_restore",
+   "test_dry_run_reports_sha_verification",
+   "test_dry_run_writes_nothing",
+   "test_edit_op_imports_run_and_files",
+   "test_example_hexfold_script_imports_via_the_op",
+   "test_files_ref_lint_flags_unresolved_handles",
+   "test_files_sync_update_and_retire",
+   "test_folder_belonging_to_another_design_refused",
+   "test_foreign_blocks_refused_and_fork_is_the_escape",
+   "test_reimport_after_import_is_allowed",
+   "test_retire_then_readd_file_restores",
+   "test_second_workspace_into_same_design_refused",
+   "test_staged_dry_run_writes_nothing",
+   "test_staged_tar_imports"
+  ]
+ },
+ "tests/workspaces/test_inspect_atomic.py": {
+  "host": [
+   "test_se_view_inspect_on_a_bound_block",
+   "test_se_view_inspect_refusal_next_is_a_call_that_resolves",
+   "test_view_inspect_ray_stall_renders_not_a_clean_miss"
+  ],
+  "kernel": [
+   "test_beam_radius_sweeps_a_cylinder_through_the_channel",
+   "test_c60_in_a_too_narrow_tube_overlaps_and_names_both_frames",
+   "test_c60_in_a_wide_tube_does_not_touch_the_wall",
+   "test_longitudinal_section_lists_the_bonds_that_cross_the_plane",
+   "test_se_view_inspect_on_a_bound_block",
+   "test_se_view_inspect_refusal_next_is_a_call_that_resolves",
+   "test_tube_axis_profile_minimum_is_radius_minus_vdw_and_names_the_wall",
+   "test_tube_cross_section_is_outer_and_inner_loop",
+   "test_unmade_atoms_are_labelled_by_the_atom",
+   "test_view_inspect_ray_stall_renders_not_a_clean_miss"
+  ]
+ },
+ "tests/workspaces/test_mol_check.py": {
+  "kernel": [
+   "test_capped_prism_has_no_open_valence",
+   "test_decorated_then_capped_prism_checks_clean",
+   "test_import_yields_the_same_finding_text",
+   "test_uncapped_prism_is_open_only_on_its_edge_atoms"
+  ]
+ },
+ "tests/workspaces/test_mol_decorate.py": {
+  "kernel": [
+   "test_cap_after_decorate_keeps_sp2_chemistry",
+   "test_cap_after_decorate_takes_the_net_path_on_what_is_left",
+   "test_cap_on_the_prism_is_the_terminate_ops_function",
+   "test_decorate_cooh_every_third_open_out_site",
+   "test_decorate_refuses_bad_groups_and_arity",
+   "test_decorated_capped_prism_checks_clean",
+   "test_net_cap_atoms_carry_the_cap_frame",
+   "test_skipped_pocket_reports_its_bond_range_contact"
+  ]
+ },
+ "tests/workspaces/test_mol_examples.py": {
+  "kernel": [
+   "test_cnt_guest_fits_and_a_narrow_tube_fails_the_run",
+   "test_decorated_prism_is_the_worked_example",
+   "test_decorated_prism_latency_cold_and_one_late_step_changed",
+   "test_example_out_dir_imports",
+   "test_example_reproduces_its_golden_cold_and_on_a_hit"
+  ]
+ },
+ "tests/workspaces/test_mol_relax.py": {
+  "host": [
+   "test_import_shows_relaxed_by_in_view_validate"
+  ],
+  "kernel": [
+   "test_bad_calls_name_the_way_out",
+   "test_cache_off_means_no_checkpoint_and_still_runs",
+   "test_capped_prism_checks_ok_under_uff_in_under_ten_seconds",
+   "test_checkpoint_resumes_a_killed_check",
+   "test_displacement_bound_is_a_verdict_of_its_own",
+   "test_emt_collapse_on_the_prism_exits_early_and_names_the_bonds",
+   "test_explicit_emt_on_organic_bonds_carries_the_limited_note",
+   "test_finite_hexfold_auto_stays_uff_with_or_without_tblite",
+   "test_geo_refuses_fmax_and_judges_only_displacement_and_rings",
+   "test_identical_second_call_is_a_cache_hit",
+   "test_import_shows_relaxed_by_in_view_validate",
+   "test_importer_vets_the_relaxed_by_row",
+   "test_ring_census_does_not_depend_on_bond_order"
+  ]
+ },
+ "tests/workspaces/test_parameterize.py": {
+  "host": [
+   "test_dispatch_accepts_the_arg_key",
+   "test_view_needs_frame_and_arg",
+   "test_view_no_workspace_folder",
+   "test_view_proposes_the_diff",
+   "test_view_unknown_frame_and_arg"
+  ],
+  "kernel": [
+   "test_view_needs_frame_and_arg",
+   "test_view_no_workspace_folder",
+   "test_view_proposes_the_diff",
+   "test_view_unknown_frame_and_arg"
+  ]
+ },
+ "tests/workspaces/test_python_join.py": {
+  "host": [
+   "test_block_view_made_by_resolves",
+   "test_eye_shows_placed_on_ws_root",
+   "test_frame_qual_selector_is_the_union",
+   "test_placed_on_a_static_root_refuses",
+   "test_placed_refuses_on_module",
+   "test_placed_refuses_on_unknown_symbol",
+   "test_placed_run_pin",
+   "test_placed_view_lists_design_occurrences_counts",
+   "test_se_handler_pocket_over_frame_qual",
+   "test_trace_lines_carry_python_id",
+   "test_workspace_slug_traversal_refused"
+  ],
+  "kernel": [
+   "test_block_view_made_by_resolves",
+   "test_eye_shows_placed_on_ws_root",
+   "test_frame_qual_selector_is_the_union",
+   "test_placed_on_a_static_root_refuses",
+   "test_placed_refuses_on_module",
+   "test_placed_refuses_on_unknown_symbol",
+   "test_placed_run_pin",
+   "test_placed_view_lists_design_occurrences_counts",
+   "test_se_handler_pocket_over_frame_qual",
+   "test_trace_lines_carry_python_id"
+  ]
+ },
+ "tests/workspaces/test_rays.py": {
+  "host": [
+   "test_against_missing_revision_or_digest_refuses",
+   "test_against_v1_replays_the_revision_checkpoint",
+   "test_axis_ray_pass_matches_line",
+   "test_benzene_pi_enter_leave_once",
+   "test_block_frame_ray_survives_set_pose",
+   "test_load_save_without_rays_table",
+   "test_mixed_design_macro_and_atomic_in_s_order",
+   "test_observe_then_relax_against_last",
+   "test_ops_export_carries_ray",
+   "test_out_ray_imports_with_made_by",
+   "test_ray_eye_rungs",
+   "test_reobserve_after_relax_writeback",
+   "test_seam_ray_one_junction_frame_hit"
+  ],
+  "kernel": [
+   "test_against_missing_revision_or_digest_refuses",
+   "test_against_v1_replays_the_revision_checkpoint",
+   "test_axis_ray_pass_matches_line",
+   "test_benzene_pi_enter_leave_once",
+   "test_block_frame_ray_survives_set_pose",
+   "test_load_save_without_rays_table",
+   "test_mixed_design_macro_and_atomic_in_s_order",
+   "test_observe_then_relax_against_last",
+   "test_ops_export_carries_ray",
+   "test_out_ray_imports_with_made_by",
+   "test_ray_eye_rungs",
+   "test_reobserve_after_relax_writeback",
+   "test_seam_ray_one_junction_frame_hit"
+  ]
+ },
+ "tests/workspaces/test_rays_geom.py": {
+  "kernel": [
+   "test_run_writes_manifest_rays"
+  ]
+ },
+ "tests/workspaces/test_rays_macro.py": {
+  "host": [
+   "test_bolt_axis_fit_and_short_hole",
+   "test_bolt_axis_no_standard_length_fits",
+   "test_cad_bound_vs_envelope",
+   "test_imports_keep_the_digest_ring",
+   "test_manufacturability_undercut_and_load_path",
+   "test_moving_base_h2_is_ray_changed_on_bolt_a2",
+   "test_port_cylinder_closed_form",
+   "test_port_hits_handle_optional_frame_ids",
+   "test_port_hits_name_the_declaring_frame",
+   "test_port_hits_without_trace_keep_geometry",
+   "test_radial_clearance_is_the_tightest_hole",
+   "test_thin_wall_is_flagged_and_holes_are_not_walls",
+   "test_threaded_hole_is_the_threaded_blocks_own",
+   "test_tool_access_holes_are_not_material",
+   "test_unset_bundle_is_absent_from_snapshots"
+  ],
+  "kernel": [
+   "test_bolt_axis_fit_and_short_hole",
+   "test_bolt_axis_no_standard_length_fits",
+   "test_bundle_round_trips_the_manifest",
+   "test_cad_bound_vs_envelope",
+   "test_imports_keep_the_digest_ring",
+   "test_manufacturability_undercut_and_load_path",
+   "test_moving_base_h2_is_ray_changed_on_bolt_a2",
+   "test_port_annotations_are_validated",
+   "test_port_cylinder_closed_form",
+   "test_port_hits_handle_optional_frame_ids",
+   "test_port_hits_name_the_declaring_frame",
+   "test_port_hits_without_trace_keep_geometry",
+   "test_radial_clearance_is_the_tightest_hole",
+   "test_thin_wall_is_flagged_and_holes_are_not_walls",
+   "test_threaded_hole_is_the_threaded_blocks_own",
+   "test_tool_access_holes_are_not_material",
+   "test_unset_bundle_is_absent_from_snapshots"
+  ]
+ },
+ "tests/workspaces/test_scratch_import.py": {
+  "host": [
+   "test_import_scratch_run_creates_design_and_views_work",
+   "test_main_accepts_test_clone_dbname",
+   "test_main_happy_path",
+   "test_reimport_into_existing_design_is_the_dogfood_loop"
+  ],
+  "kernel": [
+   "test_import_scratch_run_creates_design_and_views_work",
+   "test_main_accepts_test_clone_dbname",
+   "test_main_happy_path",
+   "test_reimport_into_existing_design_is_the_dogfood_loop"
+  ]
+ },
+ "tests/workspaces/test_steps.py": {
+  "kernel": [
+   "test_atoms_keep_the_parents_makers_through_a_child_hit",
+   "test_cad_spec_step_round_trips_byte_identical",
+   "test_hit_atom_chain_equals_fresh_plus_step_tag",
+   "test_import_echo_prints_the_steps_digest_line",
+   "test_lib_cached_from_one_call_site_grafts_valid_keys_at_another",
+   "test_load_under_a_tracer_grafts_a_load_frame",
+   "test_net_atom_makers_are_remapped_into_the_live_run",
+   "test_net_built_geom_keeps_its_net_across_a_hit"
+  ]
+ },
+ "tests/workspaces/test_structure_eye.py": {
+  "host": [
+   "test_atom_eye_rungs_contain",
+   "test_atom_fisheye",
+   "test_digit_focus_is_the_chunk_selector",
+   "test_frame_focus_no_atom_list",
+   "test_linkify_covers_neighbour_handles",
+   "test_pi_selector_resolves",
+   "test_recall_refuses_with_next",
+   "test_route_focus_handle_reaches_dispatch",
+   "test_seam_atom_relax_mix_warn",
+   "test_structure_eye",
+   "test_token_budgets"
+  ],
+  "kernel": [
+   "test_atom_eye_rungs_contain",
+   "test_atom_fisheye",
+   "test_digit_focus_is_the_chunk_selector",
+   "test_frame_focus_no_atom_list",
+   "test_linkify_covers_neighbour_handles",
+   "test_pi_selector_resolves",
+   "test_recall_refuses_with_next",
+   "test_route_focus_handle_reaches_dispatch",
+   "test_seam_atom_relax_mix_warn",
+   "test_structure_eye",
+   "test_token_budgets"
+  ]
+ },
+ "tests/workspaces/test_trace_schema3.py": {
+  "kernel": [
+   "test_fold_preserves_endpoints_and_middle_changes",
+   "test_semantic_diff_ignores_timing_but_compares_returns"
+  ]
+ },
+ "tests/workspaces/test_trace_view.py": {
+  "host": [
+   "test_finding_row_carries_script_line",
+   "test_finding_row_without_trace_has_no_frame_column",
+   "test_frame_card",
+   "test_frame_selector_holds_made_count",
+   "test_frame_selector_modifiers",
+   "test_lca_one_strip_at_full_coverage",
+   "test_lca_two_strips_is_layout",
+   "test_macro_atom_ask_stays_structure_bound",
+   "test_macro_only_frame_card",
+   "test_macro_only_run_diff",
+   "test_macro_only_trace_summary_and_made_by",
+   "test_no_trace_is_a_clean_answer",
+   "test_pocket_over_frame_holds_made_count",
+   "test_run_diff",
+   "test_seam_atom_modifiers",
+   "test_seam_atom_names_junction_and_script_line",
+   "test_six_frame_trace_under_token_budget"
+  ],
+  "kernel": [
+   "test_finding_row_carries_script_line",
+   "test_finding_row_without_trace_has_no_frame_column",
+   "test_frame_card",
+   "test_frame_selector_holds_made_count",
+   "test_frame_selector_modifiers",
+   "test_lca_one_strip_at_full_coverage",
+   "test_lca_two_strips_is_layout",
+   "test_macro_atom_ask_stays_structure_bound",
+   "test_macro_only_frame_card",
+   "test_macro_only_run_diff",
+   "test_macro_only_trace_summary_and_made_by",
+   "test_pocket_over_frame_holds_made_count",
+   "test_run_diff",
+   "test_seam_atom_modifiers",
+   "test_seam_atom_names_junction_and_script_line",
+   "test_six_frame_trace_under_token_budget"
+  ]
+ },
+ "tests/workspaces/test_workspace_help.py": {
+  "host": [
+   "test_handler_error_strings_cite_real_skills",
+   "test_recipe_states_only_real_op_keys",
+   "test_skill_has_exactly_one_recipe_block",
+   "test_skill_search_ranks_first",
+   "test_skill_serves"
+  ],
+  "kernel": [
+   "test_cyl_box_sphere_conventions_match_primitives",
+   "test_polar_is_about_the_node_frame_z",
+   "test_rot_order_matches_vec"
+  ]
+ }
+}

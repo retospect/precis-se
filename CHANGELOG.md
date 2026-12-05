@@ -18,6 +18,13 @@
   and what asks a host. Every statement moved unchanged. Code that imported
   one of the moved names from `precis_se.handler` imports it from
   `precis_se.tree_views`.
+- **The tests are marked by what they need.** Besides `db`, a test carries
+  `kernel` when it runs the computing libraries of precis-mcp and `host`
+  when it runs its service (hub, other kinds, jobs, web app, MCP runtime,
+  model router). The two marks are a table, `tests/needs.json`, written
+  from a measurement of which modules of precis-mcp each test runs
+  (`--needs-report`, `scripts/test-needs`). `--needs-check` fails a run in
+  which a test ran more than its marks say; `scripts/ci test` passes it.
 - **The row of the kind for the overview.**
   `precis_se/skills/overview-rows.txt` holds the row of `se` for the kinds
   table of the guide `precis-overview`. precis-mcp does not read it yet,
