@@ -9,6 +9,7 @@ that is silently missing. These tests fail instead.
 from __future__ import annotations
 
 from importlib.metadata import EntryPoint, distribution
+from pathlib import Path
 
 import pytest
 
@@ -27,6 +28,7 @@ EXPECTED = {
     },
     "precis.migrations": {"precis_se"},
     "precis.skills": {"precis_se"},
+    "precis.skill_evals": {"precis_se"},
     "precis.handle_codes": {"se"},
     "precis.web": {"se"},
 }
@@ -83,6 +85,22 @@ def test_migrations_and_skills_are_packages_with_their_files() -> None:
     assert "0001_se_kind.sql" in sql
     guides = [p.name for p in files("precis_se.skills").iterdir()]
     assert "precis-se-help.md" in guides
+
+
+def test_precis_reads_the_eval_cases_of_the_guides() -> None:
+    """precis-mcp finds the directory through the entry point, and its
+    loader accepts every case in it: each names guides that are served."""
+    from importlib.resources import files
+
+    from precis.plugin_data import SKILL_EVALS_GROUP, plugin_data_dirs
+    from precis.skill_eval.cases import load_cases
+
+    here = Path(str(files("precis_se.skill_evals")))
+    assert here in plugin_data_dirs(SKILL_EVALS_GROUP)
+    ours = {path.stem for path in here.glob("*.yaml")}
+    assert "precis-se-dtree-help" in ours
+    loaded = {case.skill for case in load_cases(skills=ours)}
+    assert loaded == ours
 
 
 def test_precis_sees_the_kind(runtime_with_store, hub_stateless) -> None:

@@ -30,6 +30,7 @@ through entry points:
 | `precis.job_types` | `se_propose_atomic`, `se_simp`, `se_manufacture`, `hexfold_relax`, `se_pocket_realize` | the `SPEC` of each job module | background jobs |
 | `precis.migrations` | `precis_se` | `precis_se.migrations` | the `se_*` tables |
 | `precis.skills` | `precis_se` | `precis_se.skills` | the guides: `precis-se-*-help`, `precis-hexfold-*-help`, `precis-workspace-*-help`, `se-design` |
+| `precis.skill_evals` | `precis_se` | `precis_se.skill_evals` | the eval cases for those guides |
 | `precis.handle_codes` | `se` | `precis_se.handles` | the handle codes of se refs |
 | `precis.web` | `se` | `precis_se.web:register` | the pages under `/se` |
 
@@ -52,7 +53,7 @@ src/precis_se/            the package
   atomic/, chain/, enclosure/, flatpack/, properties/
   migrations/             its SQL migrations (namespace `precis_se`)
   skills/                 its guides, read by precis-mcp's skill loader
-  skill_evals/            eval cases for the guides (package data)
+  skill_evals/            eval cases for the guides
   mcpd.py                 the call-form wrapper
   web/                    routes, templates, static files, the design chat
 tests/                    the tests (they need precis-mcp, see below)

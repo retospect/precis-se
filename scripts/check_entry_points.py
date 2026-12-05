@@ -80,6 +80,21 @@ def main() -> int:
         else:
             print(f"ok   precis-mcp lists the call-form wrapper {point.name}")
 
+    for point in of("precis.skill_evals"):
+        from precis.plugin_data import SKILL_EVALS_GROUP, plugin_data_dirs
+
+        dirs = plugin_data_dirs(SKILL_EVALS_GROUP)
+        cases = sorted(
+            path.name
+            for each in dirs
+            if where.parent in each.resolve().parents
+            for path in each.glob("*.yaml")
+        )
+        if not cases:
+            problems.append(f"precis-mcp finds no eval cases through {point.value}")
+        else:
+            print(f"ok   precis-mcp finds the eval cases: {', '.join(cases)}")
+
     for problem in problems:
         print(f"FAIL {problem}")
     return 1 if problems else 0

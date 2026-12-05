@@ -27,8 +27,8 @@ Steps:
                 `chain` extras and the dev group. This is the step that
                 resolves precis-mcp and its dependencies.
   entry-points  scripts/check_entry_points.py: loads every entry point of the
-                installed wheel and asks precis-mcp's registries for the job
-                types and the wrapper.
+                installed wheel and asks precis-mcp's registries for the
+                handler, the job types, the wrapper and the eval cases.
   test          the tests that need no database and are not slow
                 (pytest -m "not db and not slow").
 

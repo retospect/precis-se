@@ -51,6 +51,8 @@ call. Nothing in precis-mcp imports `precis_se`.
 
 - `precis.handlers`, `precis.job_types`, `precis.migrations`,
   `precis.skills`, `precis.handle_codes`: as `precis_pathway` uses them.
+- `precis.skill_evals`: the directory `precis_se/skill_evals`. precis-mcp's
+  `load_cases()` reads it after its own cases.
 - `precis.mcpd_kinds`: `precis_se.mcpd.Se`, the class that was
   `precis.mcpd.kinds.se.Se`.
 - `precis.web`: `precis_se.web.register(app)` adds the template directory
@@ -94,9 +96,9 @@ package has no commands) and `precis_geom._board`.
    is the detail page of a ref and has no public way to add one.
    `precis_se.web._register_eye_endpoints` writes its private table
    `_DETAIL_ENDPOINT_KINDS` when that table exists. This is a stopgap.
-5. **Skill evals.** precis-mcp has no entry point for eval files. The one se
-   eval file is kept as package data in `precis_se/skill_evals/` and nothing
-   reads it there yet.
+5. **Skill evals.** The one se eval file left precis-mcp's
+   `data/skill-evals` for `precis_se/skill_evals/`. precis-mcp finds the
+   directory through the entry point `precis.skill_evals`.
 
 ## Tests
 
@@ -252,8 +254,8 @@ The three expected failures are named under "Open" (items 8 and 11).
 `pyproject.toml`, nothing installed), `install` (the wheel with its `web` and
 `chain` extras and the dev group into a fresh environment), `entry-points`
 (`scripts/check_entry_points.py`: every entry point loads, and precis-mcp's
-registries hold the five job types and the wrapper) and `test`
-(`pytest -m "not db and not slow"`).
+registries hold the five job types, the wrapper and the eval cases) and
+`test` (`pytest -m "not db and not slow"`).
 
 Run whole on 5 Dec 2026 in a container of the image `python:3.13-slim`
 (arm64, four CPUs, node 20 from Debian, uv from PyPI) against a precis-mcp
@@ -318,19 +320,18 @@ Needed from precis-mcp:
    check that a `v*` tag runs before it publishes.
 2. A public way to register the detail page of a ref with
    `precis_web.eye_nav` (item 4 under "What was changed").
-3. An entry point for skill eval files (item 5 there).
-4. A seam in the design chat that takes the part that depends on the kind,
+3. A seam in the design chat that takes the part that depends on the kind,
    so that the rest is not kept twice (item 2 there).
-5. One source for the test helpers that are copies today (listed under
+4. One source for the test helpers that are copies today (listed under
    "Tests").
-6. tblite in the dev image. Three tests that run GFN2 for real are skipped
+5. tblite in the dev image. Three tests that run GFN2 for real are skipped
    without it.
-7. A decision on what its web app still knows of se by name:
+6. A decision on what its web app still knows of se by name:
    `precis_web/item_view.py` (a presenter for se items), `ref_urls.py`,
    `eye_nav.py`, `routes/code_view.py` (the page `/se/{slug}/code`),
    `routes/design.py`, `routes/items.py`, `routes/eye.py`, `routes/files.py`.
    The two scripts named above only run with this package installed.
-8. A way for a plugin to add the row of its kind to the kinds table of the
+7. A way for a plugin to add the row of its kind to the kinds table of the
    guide `precis-overview`. The table is static text in precis-mcp; the row
    for se left it with the kind, so a server with this package installed
    serves an overview without se.
@@ -339,27 +340,27 @@ Needed from precis-mcp:
 
 In this repository:
 
-9. **The workflows.** `.github/workflows/check.yml` calls the steps of
+8. **The workflows.** `.github/workflows/check.yml` calls the steps of
    `scripts/ci`, and `workflow.yml` (unchanged) runs it on a tagged commit
    before it publishes. The tests that need a database do not run on
    GitHub: that takes a PostgreSQL with pgvector as a service and the
    migrations of precis-mcp, and is not set up. They run under
    `scripts/test`.
-10. **The package is not independent of precis-mcp.** It imports the cad
-    kernel, `precis.structure`, `hexfold` and the other libraries listed
-    above from it. How that dependency ends (the stages a to d of the split
-    plan: no import of `precis`, a design as files, an export of the stored
-    designs, the needs of the host declared) is planned, not started.
-11. Two tests came over marked as expected failures:
+9. **The package is not independent of precis-mcp.** It imports the cad
+   kernel, `precis.structure`, `hexfold` and the other libraries listed
+   above from it. How that dependency ends (the stages a to d of the split
+   plan: no import of `precis`, a design as files, an export of the stored
+   designs, the needs of the host declared) is planned, not started.
+10. Two tests came over marked as expected failures:
     `test_se_flow.py::test_flow_workspace_run_to_player` waits for the run
     loop of a flow workspace, which does not exist yet;
     `test_se_tunnel_steps.py::test_stepped_cone_gate_after_relax` records a
     known failure and is not run (it takes 221 s).
-12. `mcp<2` in the dev group. precis-mcp's server module imports
+11. `mcp<2` in the dev group. precis-mcp's server module imports
     `mcp.server.fastmcp`, which mcp 2 no longer has, and the precis-mcp
     releases before the split allow mcp 2. precis-mcp names `mcp<2` itself
     from its commit `125a1f159` on; the line here goes when the tests run
     against the release that carries it.
-13. The tests that read files of the precis-mcp source tree (the table under
+12. The tests that read files of the precis-mcp source tree (the table under
     "The checks without a container"). Either precis-mcp ships those files
     as package data, or the tests belong to precis-mcp.

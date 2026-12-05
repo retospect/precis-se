@@ -13,7 +13,8 @@ The first release with code: the `se` kind of precis, split out of precis-mcp
 - **Registered through entry points only**: `precis.handlers`,
   `precis.mcpd_kinds`, `precis.job_types`, `precis.migrations` (namespace
   `precis_se`, unchanged, so the applied ledger rows still match),
-  `precis.skills`, `precis.handle_codes` and `precis.web`.
+  `precis.skills`, `precis.skill_evals`, `precis.handle_codes` and
+  `precis.web`.
 - **Dependencies.** `precis-mcp` (TODO(release): from which version on; it
   is the first release without the se kind), `mcp-dispatch`, numpy, scipy,
   shapely, psycopg. Extras: `web`, `chain` (ViennaRNA) and `pcb`.
