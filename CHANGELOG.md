@@ -1,10 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (5 Dec 2026)
 
-The `se` kind of precis, split out of precis-mcp (its commit `018eb3def`,
-5 Dec 2026) and made to run as a plugin package. Nothing is released: the
-version is 0.1.0.dev0.
+The first release with code: the `se` kind of precis, split out of precis-mcp
+(its commit `018eb3def`, 5 Dec 2026) and made to run as a plugin package.
 
 - **One package, `precis_se`.** The handler, the call-form wrapper
   (`precis_se.mcpd`), the job types, the migrations, the guides
@@ -15,10 +14,9 @@ version is 0.1.0.dev0.
   `precis.mcpd_kinds`, `precis.job_types`, `precis.migrations` (namespace
   `precis_se`, unchanged, so the applied ledger rows still match),
   `precis.skills`, `precis.handle_codes` and `precis.web`.
-- **Dependencies.** `precis-mcp` (no lower bound yet: no precis-mcp release
-  without the se kind exists; the bound must be set before 0.1.0),
-  `mcp-dispatch`, numpy, scipy, shapely, psycopg. Extras: `web`, `chain`
-  (ViennaRNA) and `pcb`.
+- **Dependencies.** `precis-mcp` (TODO(release): from which version on; it
+  is the first release without the se kind), `mcp-dispatch`, numpy, scipy,
+  shapely, psycopg. Extras: `web`, `chain` (ViennaRNA) and `pcb`.
 - **precis-pcb is optional.** A block bound to a pcb design needs
   `precis-se[pcb]`. Without it the block carries a `why_not` that names the
   missing package, and nothing else changes.
@@ -40,6 +38,16 @@ version is 0.1.0.dev0.
   fixtures come from precis-mcp's pytest plugin `precis.testing`. The test
   files that mixed se tests with tests of precis-mcp keep only the se tests;
   `SPLIT-NOTES.md` lists them.
+- **Checks.** `scripts/ci` holds the checks that need no container and no
+  database, one step each: lint, the build, the built wheel against
+  `pyproject.toml` (`scripts/check_wheel.py`, which installs nothing and
+  refuses a requirement on precis-mcp without a lower bound), an install of
+  the wheel into a fresh environment, a load of every entry point with a
+  look into precis-mcp's registries (`scripts/check_entry_points.py`), and
+  the tests that need no database and are not slow.
+  `.github/workflows/check.yml` calls these steps, so a `v*` tag runs them
+  before it publishes. The tests that need a database run only under
+  `scripts/test`.
 
 ## 0.0.1 (3 Dec 2026)
 

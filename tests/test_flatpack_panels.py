@@ -88,8 +88,9 @@ def test_t6_retiles_with_fewer_wider_fingers() -> None:
     assert owners.max() == 1
     assert np.array_equal(owners == 1, _expected_shell(pts, 50, 50, 50, 6, []))
     side = _by_id(panels)["side-l"].polygon
-    assert _spans(side, box(0, 44, 50, 50)) == pytest.approx(
-        [(0, 50 / 3), (100 / 3, 50)]
+    # as arrays: pytest.approx refuses a list of tuples from pytest 9.2 on
+    assert np.array(_spans(side, box(0, 44, 50, 50))) == pytest.approx(
+        np.array([(0, 50 / 3), (100 / 3, 50)])
     )
 
 
@@ -178,9 +179,9 @@ def test_fit_widens_every_gap_and_slot_by_fit() -> None:
     plain = _by_id(box_panels(50, 50, 50, t=T, shelves=[22]))
     fitted = _by_id(box_panels(50, 50, 50, t=T, shelves=[22], fit=0.4))
     # a side's top-edge gaps widen from 10 to 10.4; its fingers lose 0.2 a side
-    assert _spans(fitted["side-l"].polygon, box(0, 47, 50, 50)) == pytest.approx(
-        [(0, 9.8), (20.2, 29.8), (40.2, 50)]
-    )
+    assert np.array(
+        _spans(fitted["side-l"].polygon, box(0, 47, 50, 50))
+    ) == pytest.approx(np.array([(0, 9.8), (20.2, 29.8), (40.2, 50)]))
     for pid in ("side-l", "side-r"):
         for plain_hole, fitted_hole in zip(
             plain[pid].polygon.interiors, fitted[pid].polygon.interiors, strict=True

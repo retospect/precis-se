@@ -324,14 +324,20 @@ def _relaxed_geometry(block: GeneratedBlock) -> tuple[float, float, float]:
 _RELAXED_TOL_A = 0.01
 
 
-_PILLAR_HX = host_path("hexfold", "examples", "pillar.hx")
+def _pillar_spec() -> str:
+    """precis-mcp's example file, read when the test runs: read at import,
+    its absence (precis-mcp installed from a wheel) would skip this whole
+    module instead of the one case that needs it."""
+    return host_path("hexfold", "examples", "pillar.hx").read_text(encoding="utf-8")
 
+
+#: name -> the spec text, or a function that reads it
 _GOLDEN_SPECS = {
     "tube": TUBE_SPEC,
     "nanobud": NANOBUD_SPEC,
     "sheet": SHEET_A_SPEC,
     # A sheet hole fused to a tube: canonical frame + (terminated) ports.
-    "pillar": _PILLAR_HX.read_text(encoding="utf-8"),
+    "pillar": _pillar_spec,
     # Fused multi-part with surviving ports (its rim fuse has a degenerate
     # twist, gr464502).
     "sheet_tube_cap": (
@@ -429,7 +435,8 @@ def test_hexfold_output_is_pinned_golden(name: str) -> None:
     # pinned on the bare carbon output: the default H-termination is a
     # separate, deliberate step (tests/test_se_terminate.py), not part of
     # what a hexfold refactor must hold
-    block = _build(_GOLDEN_SPECS[name], terminate="none")
+    spec = _GOLDEN_SPECS[name]
+    block = _build(spec() if callable(spec) else spec, terminate="none")
     assert _golden_fingerprint(block) == _GOLDEN[name]
     got = _relaxed_geometry(block)
     want = _GOLDEN_RELAXED[name]

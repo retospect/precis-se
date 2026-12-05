@@ -8,12 +8,11 @@ joints and fasteners, design checks, printing, mould, flat-pack and enclosure
 output, flow, and an atomic mode for molecular machines, with its web pages,
 guides and job types.
 
-**Status: 0.1.0.dev0, not released.** The code was split out of precis-mcp
-on 5 Dec 2026. `0.0.1` on PyPI holds no code; 0.1.0 will be the first release
-with code. The package needs a precis-mcp from which the se kind is removed,
-and no such release exists yet, so today it runs only beside a precis-mcp
-checkout (see [Tests](#tests)). `SPLIT-NOTES.md` says what moved, what stayed
-in precis-mcp and what is still open.
+**Status: 0.1.0, the first release with code** (`0.0.1` on PyPI holds
+none). The code was split out of precis-mcp on 5 Dec 2026 and needs a
+precis-mcp from which the se kind is removed (TODO(release): name the first
+such release; it is the lower bound in `pyproject.toml`). `SPLIT-NOTES.md`
+says what moved, what stayed in precis-mcp and what is still open.
 
 ## What the package is
 
@@ -57,7 +56,10 @@ src/precis_se/            the package
   mcpd.py                 the call-form wrapper
   web/                    routes, templates, static files, the design chat
 tests/                    the tests (they need precis-mcp, see below)
-scripts/test              the test runner
+scripts/test              the test runner (container and database)
+scripts/ci                the checks of the workflow (no container, no database)
+scripts/check_wheel.py    the built wheel against pyproject.toml
+scripts/check_entry_points.py   the installed wheel as precis-mcp sees it
 scripts/*.mjs             two Node smoke tests of the viewer scripts
 docs/backlog/             design notes that came with the code
 ```
@@ -88,12 +90,28 @@ The database fixtures (`store`, `hub`, ...) come from precis-mcp's pytest
 plugin `precis.testing`, which builds the test database from the migrations
 of precis-mcp and of every installed plugin package.
 
-Lint and format: `uvx ruff@0.17.3 check src tests` and
-`uvx ruff@0.17.3 format --check src tests`. The rule set is precis-mcp's.
+### Without a container
+
+`scripts/ci` is what `.github/workflows/check.yml` runs, one step each, with
+uv alone (and node for the tests of the page scripts): lint, the build, the
+built wheel against `pyproject.toml`, an install of the wheel with its `web`
+and `chain` extras into `.venv-ci`, a load of every entry point, and the
+tests that need no database and are not slow. `scripts/ci --help` names the
+steps; `scripts/ci lint` is lint and format alone (the rule set is
+precis-mcp's). The install step takes precis-mcp from PyPI. To check against
+a precis-mcp that is not released, build its wheel and name it:
+
+```sh
+PRECIS_SE_CI_WITH="precis-mcp[web]@file://<path to the wheel>" scripts/ci
+```
+
+A tag `v<version>` runs the same steps on GitHub before it publishes. The
+tests that need a database run only under `scripts/test`.
 
 ## Versions
 
-Plain semantic versions. 0.1.0 will be the first release with code.
+Plain semantic versions. 0.1.0 is the first release with code. A tag
+`v<version>` publishes to PyPI after `check.yml` passes on the tagged commit.
 
 ## Licence
 

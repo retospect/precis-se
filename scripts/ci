@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# scripts/ci: the checks of .github/workflows/check.yml, one step each.
+#
+# The workflow calls these steps and nothing else, so what runs on GitHub can
+# be run here first. It needs uv and, for the tests of the page scripts, node.
+# It needs no container and no database: `scripts/test` is the full suite.
+
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+scripts/ci: the checks of .github/workflows/check.yml.
+
+Usage:
+  scripts/ci                 every step, in this order
+  scripts/ci <step> ...      the named steps
+
+Steps:
+  lint          ruff check and ruff format --check, with the ruff version of
+                the dev group in pyproject.toml. Resolves nothing else.
+  build         the wheel and the sdist, into dist/.
+  wheel         scripts/check_wheel.py on the built wheel: name, version,
+                requirements, entry points and contents against
+                pyproject.toml, and that the requirement on precis-mcp has a
+                lower bound. Resolves nothing.
+  install       a fresh environment with the built wheel, its `web` and
+                `chain` extras and the dev group. This is the step that
+                resolves precis-mcp and its dependencies.
+  entry-points  scripts/check_entry_points.py: loads every entry point of the
+                installed wheel and asks precis-mcp's registries for the job
+                types and the wrapper.
+  test          the tests that need no database and are not slow
+                (pytest -m "not db and not slow").
+
+Environment:
+  PRECIS_SE_CI_WITH=<requirements>  added to the install step; separated by
+                spaces, so each is written without one. To check against a
+                precis-mcp that is not on PyPI, name a wheel built from its
+                checkout:
+                PRECIS_SE_CI_WITH="precis-mcp[web]@file:///path/to.whl"
+  PRECIS_SE_CI_VENV=<dir>       the environment (default: .venv-ci here).
+  PRECIS_SE_CI_PYTHON=<version> its Python (default: 3.13).
+  PRECIS_SE_CI_NPROC=<n>        xdist workers of the test step (default: auto).
+EOF
+}
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "$REPO"
+
+VENV="${PRECIS_SE_CI_VENV:-${REPO}/.venv-ci}"
+PYTHON_VERSION="${PRECIS_SE_CI_PYTHON:-3.13}"
+PY="${VENV}/bin/python"
+
+# A value of pyproject.toml, read without installing or resolving anything.
+pyproject() {
+    uv run --no-project --quiet --python "$PYTHON_VERSION" python -c '
+import sys, tomllib
+project = tomllib.load(open("pyproject.toml", "rb"))
+what = sys.argv[1]
+if what == "version":
+    print(project["project"]["version"])
+elif what == "ruff":
+    print(next(r for r in project["dependency-groups"]["dev"] if r.startswith("ruff")))
+' "$1"
+}
+
+built_wheel() {
+    local version wheel
+    version="$(pyproject version)"
+    wheel="dist/precis_se-${version}-py3-none-any.whl"
+    if [[ ! -f "$wheel" ]]; then
+        echo "scripts/ci: ${wheel} is not built; run \`scripts/ci build\` first" >&2
+        exit 2
+    fi
+    echo "$wheel"
+}
+
+need_env() {
+    if [[ ! -x "$PY" ]]; then
+        echo "scripts/ci: no environment at ${VENV}; run \`scripts/ci install\` first" >&2
+        exit 2
+    fi
+}
+
+step_lint() {
+    local ruff
+    ruff="$(pyproject ruff)"
+    uvx --quiet --from "$ruff" ruff check .
+    uvx --quiet --from "$ruff" ruff format --check .
+}
+
+step_build() {
+    rm -rf dist
+    uv build --quiet
+    ls dist
+}
+
+step_wheel() {
+    uv run --no-project --quiet --python "$PYTHON_VERSION" python scripts/check_wheel.py "$(built_wheel)"
+}
+
+step_install() {
+    local wheel
+    wheel="$(built_wheel)"
+    local with=()
+    if [[ -n "${PRECIS_SE_CI_WITH:-}" ]]; then
+        read -r -a with <<<"$PRECIS_SE_CI_WITH"
+    fi
+    rm -rf "$VENV"
+    uv venv --quiet --python "$PYTHON_VERSION" "$VENV"
+    uv pip install --quiet --python "$PY" \
+        "precis-se[web,chain] @ file://${REPO}/${wheel}" \
+        --group dev \
+        "${with[@]+"${with[@]}"}"
+    uv pip list --python "$PY" | grep -i -E '^(precis|mcp-dispatch|numpy|scipy|shapely|psycopg|pytest) ' || true
+}
+
+step_entry_points() {
+    need_env
+    "$PY" -P scripts/check_entry_points.py
+}
+
+step_test() {
+    need_env
+    # One native thread per worker, as in scripts/test.
+    OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+        NUMEXPR_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+        "$PY" -P -m pytest --no-header --tb=short -p no:warnings \
+        -p no:cacheprovider -q -rfEs \
+        -m "not db and not slow" -n "${PRECIS_SE_CI_NPROC:-auto}"
+}
+
+run_step() {
+    case "$1" in
+        lint) step_lint ;;
+        build) step_build ;;
+        wheel) step_wheel ;;
+        install) step_install ;;
+        entry-points) step_entry_points ;;
+        test) step_test ;;
+        *)
+            echo "scripts/ci: no step named ${1} (scripts/ci --help)" >&2
+            exit 2
+            ;;
+    esac
+}
+
+case "${1:-}" in
+    -h | --help)
+        usage
+        exit 0
+        ;;
+esac
+
+if [[ $# -eq 0 ]]; then
+    set -- lint build wheel install entry-points test
+fi
+for step in "$@"; do
+    echo "== scripts/ci ${step}" >&2
+    run_step "$step"
+done

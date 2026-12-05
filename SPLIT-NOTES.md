@@ -1,4 +1,4 @@
-# SPLIT-NOTES: precis-se after phase 4
+# SPLIT-NOTES: precis-se at 0.1.0
 
 The `se` kind left precis-mcp on 5 Dec 2026. This file says where the code
 came from, how it is arranged now, how it meets precis-mcp, what was changed
@@ -16,8 +16,9 @@ above. `main` is the placeholder commit and holds no code.
 
 precis-mcp's side of the split is its branch `split/pcb-se-out`. This package
 was made to run against that branch while it was still being written (the
-last full run began at its commit `8d91358f9` and ended at `2848631df`, each
-with uncommitted work on top); nothing of it is released.
+last full run began at its commit `125a1f159` and ended at `a60081ae9`).
+TODO(release): name the precis-mcp release that carries that branch; it is
+the lower bound in `pyproject.toml`.
 
 ## How the files are arranged now
 
@@ -99,7 +100,9 @@ package has no commands) and `precis_geom._board`.
 
 ## Tests
 
-`scripts/test` is the runner; the readme shows its use. `tests/conftest.py`
+There are two runners. `scripts/test` runs everything in precis-mcp's dev
+container with a database; `scripts/ci` runs what needs neither (below). The
+readme shows the use of both. `tests/conftest.py`
 loads precis-mcp's pytest plugin `precis.testing` for the database fixtures
 and repeats the rest of what the tests relied on in precis-mcp's own
 `tests/conftest.py` (two environment pins, the markers, the resets around
@@ -226,7 +229,7 @@ copies where its tests still read them.
 ### The last full run
 
 `scripts/test -q -rfEsxX` on 5 Dec 2026: 4230 passed, none failed, 5
-skipped, 3 expected failures, in 17 minutes. The count includes the slow
+skipped, 3 expected failures, in 11 minutes. The count includes the slow
 tests and the ones precis-mcp runs nightly.
 
 Skipped:
@@ -240,6 +243,40 @@ Skipped:
   tblite, which the dev image does not carry.
 
 The three expected failures are named under "Open" (items 9 and 12).
+
+### The checks without a container
+
+`scripts/ci` is what `.github/workflows/check.yml` runs, one step each:
+`lint`, `build`, `wheel` (`scripts/check_wheel.py`: the built wheel against
+`pyproject.toml`, nothing installed), `install` (the wheel with its `web` and
+`chain` extras and the dev group into a fresh environment), `entry-points`
+(`scripts/check_entry_points.py`: every entry point loads, and precis-mcp's
+registries hold the five job types and the wrapper) and `test`
+(`pytest -m "not db and not slow"`).
+
+Run whole on 5 Dec 2026 in a container of the image `python:3.13-slim`
+(arm64, four CPUs, node 20 from Debian, uv from PyPI) against a precis-mcp
+wheel built from its commit `125a1f159`, on a copy of this tree in which
+the lower bound was set (the `wheel` step fails without it): every step
+passed, the install in 5 s and the tests in 96 s with 2601 passed and 7
+skipped. Two of the skips
+need precis-pcb. The other five stand for the 11 tests that run in the dev
+container without a database and do not run from a wheel install, because
+they read files that precis-mcp keeps in its source tree and not in its
+wheel:
+
+| Test | File of precis-mcp it reads |
+|---|---|
+| `test_se_hexfold_h2.py` (the module, 4 of the 11) | `hexfold/examples/tunnel_two_steps.hx` |
+| `workspaces/test_mol_examples.py` (the module, 5) | `examples/hexfold/` |
+| `test_se_hexfold_generator.py::test_hexfold_output_is_pinned_golden[pillar]` | `hexfold/examples/pillar.hx` |
+| `test_se_hexfold_open_pole.py::test_the_nanobud_open_example_checks_clean_with_the_ring_census` | `hexfold/examples/nanobud_open.hx` |
+| `test_se_rebuild_unicycle_c1.py` (the module; all of its tests need a database or are slow) | `scripts/_gr514251_rebuild_unicycle_c1.py` |
+
+Two more read such a file and need a database as well: the fixture `posed`
+of `test_se_pocket_from_molecule.py` (`hexfold/examples/capped_tube.hx`) and
+`_run_example` of `workspaces/test_import_entry.py`
+(`examples/hexfold/<name>/main.py`).
 
 ## What stayed in precis-mcp and this package needs
 
@@ -273,10 +310,11 @@ The three expected failures are named under "Open" (items 9 and 12).
 
 Needed from precis-mcp:
 
-1. **A release without the se kind.** `pyproject.toml` names `precis-mcp`
-   with no lower bound, because no such release exists. The releases that
-   exist ship their own `precis_se`, and this package must not be installed
-   beside one of them. The bound is set before 0.1.0.
+1. **A release without the se kind.** TODO(release): `pyproject.toml` names
+   `precis-mcp` with no lower bound. The releases before the split ship their
+   own `precis_se`, and this package must not be installed beside one of
+   them. `scripts/ci wheel` fails until the bound is set, and so does the
+   check that a `v*` tag runs before it publishes.
 2. A public way to register the detail page of a ref with
    `precis_web.eye_nav` (item 4 under "What was changed").
 3. An entry point for skill eval files (item 5 there).
@@ -303,13 +341,12 @@ Needed from precis-mcp:
 
 In this repository:
 
-10. **The workflows.** `.github/workflows/check.yml` builds the wheel and
-    checks its version. It runs no lint and no tests, and its install step
-    now resolves `precis-mcp` with all its dependencies from PyPI. To test,
-    it needs a precis-mcp without the se kind, a PostgreSQL with pgvector and
-    the heavy dependencies of precis-mcp's dev image. `workflow.yml`
-    publishes on a `v*` tag after the same checks; nothing may be tagged
-    before item 1 is done.
+10. **The workflows.** `.github/workflows/check.yml` calls the steps of
+    `scripts/ci`, and `workflow.yml` (unchanged) runs it on a tagged commit
+    before it publishes. The tests that need a database do not run on
+    GitHub: that takes a PostgreSQL with pgvector as a service and the
+    migrations of precis-mcp, and is not set up. They run under
+    `scripts/test`.
 11. **The package is not independent of precis-mcp.** It imports the cad
     kernel, `precis.structure`, `hexfold` and the other libraries listed
     above from it. How that dependency ends (the stages a to d of the split
@@ -320,3 +357,11 @@ In this repository:
     loop of a flow workspace, which does not exist yet;
     `test_se_tunnel_steps.py::test_stepped_cone_gate_after_relax` records a
     known failure and is not run (it takes 221 s).
+13. `mcp<2` in the dev group. precis-mcp's server module imports
+    `mcp.server.fastmcp`, which mcp 2 no longer has, and the precis-mcp
+    releases before the split allow mcp 2. precis-mcp names `mcp<2` itself
+    from its commit `125a1f159` on; the line here goes when the tests run
+    against the release that carries it.
+14. The tests that read files of the precis-mcp source tree (the table under
+    "The checks without a container"). Either precis-mcp ships those files
+    as package data, or the tests belong to precis-mcp.

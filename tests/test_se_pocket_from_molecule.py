@@ -251,8 +251,6 @@ def test_no_backend_measure_is_uncomputable_not_unchecked(
 
 # ── slice 2b: the posed-NO fixture, the op, class hash ───────────────────
 
-_EXAMPLES = host_path("hexfold", "examples")
-
 
 def _generated_structure(store: Store, slug: str, block: Any) -> None:
     """Persist a ``GeneratedBlock`` as a structure design. The authored
@@ -298,7 +296,9 @@ def posed(store: Store, taxonomy: Store, monkeypatch: pytest.MonkeyPatch) -> SeH
     _stub_tblite(monkeypatch)
     from precis_se.atomic.generators.hexfold_spec import build_hexfold
 
-    spec = (_EXAMPLES / "capped_tube.hx").read_text(encoding="utf-8")
+    spec = host_path("hexfold", "examples", "capped_tube.hx").read_text(
+        encoding="utf-8"
+    )
     wall_block = build_hexfold({"spec": spec})
     _generated_structure(store, "wall-struct", wall_block)
     _save_structure(store, "mol-struct", ["N", "O"], _NO)

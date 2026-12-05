@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "precis-se"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Structural envelope: mechanical and molecular designs for an assistant, as trees of blocks with ports and connections, with checks and fabrication output. The `se` kind of precis, as a plugin package."
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
@@ -25,11 +25,11 @@ dependencies = [
     # `precis_chain`, `precis_flow`, `precis_surface` and `hexfold`, all of
     # which this package imports.
     #
-    # NO LOWER BOUND YET, and that is a defect to close before 0.1.0 is
-    # released: every precis-mcp release so far still ships its own
-    # `precis_se` directory, so installing this wheel beside one of them puts
-    # two owners on the same files. The bound becomes the first precis-mcp
-    # release without the pcb and se kinds.
+    # TODO(release): the lower bound is missing. It is the first precis-mcp
+    # release without the pcb and se kinds. Every release before it ships its
+    # own `precis_se` directory, so this wheel beside one of them puts two
+    # owners on the same files. `scripts/ci wheel` fails until the bound is
+    # set, and with it the checks that a `v*` tag runs before it publishes.
     "precis-mcp",
     # The call-form wrapper (`precis_se.mcpd.Se`) is an mcp-dispatch plugin
     # class. Same range as precis-mcp.
@@ -99,6 +99,12 @@ dev = [
     "pytest>=8",
     "pytest-xdist>=3.6",
     "pytest-timeout>=2.3",
+    # precis-mcp's server module imports `mcp.server.fastmcp`, which mcp 2
+    # no longer has, and the precis-mcp releases before the split allow
+    # mcp 2. Until the tests run against a release that names `mcp<2`
+    # itself, a fresh environment needs this line; the package itself does
+    # not import mcp.
+    "mcp<2",
     # the version precis-mcp formats with: the code came formatted by it
     "ruff==0.17.3",
 ]

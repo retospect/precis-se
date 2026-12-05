@@ -34,7 +34,6 @@ from tests._host import host_path
 
 DATA = Path(__file__).resolve().parent / "data"
 FIXTURE = DATA / "two_blocks" / "out"
-EXAMPLES = host_path("examples", "hexfold")
 
 MAIN_PY = "import precis_geom.out as out\n\nout.block('p')\n"
 
@@ -397,7 +396,7 @@ def _run_example(
     import precis_geom.out as geom_out
 
     monkeypatch.setattr(geom_out, "_SCRATCH_DIR", tmp_path / "scratch")
-    script = EXAMPLES / name / "main.py"
+    script = host_path("examples", "hexfold", name, "main.py")
     runpy.run_path(str(script), run_name="__main__")
     out_root = tmp_path / "scratch" / "out" / name
     run: dict[str, str] = {}
