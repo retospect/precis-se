@@ -270,6 +270,11 @@ class Structures(Need, Protocol):
 
     def delete(self, ref_id: int) -> int: ...
 
+    def pi_data(self, ref_id: int, pi_key: str) -> dict[str, Any] | None:
+        """The stored π perception of a structure for the scene with this
+        key (rings, conjugated systems, membership), or ``None``."""
+        ...
+
 
 class Cad(Need, Protocol):
     """Cad designs: the parts a block binds and the parts the package
@@ -379,6 +384,10 @@ class Text(Need, Protocol):
     def create_draft(self, **draft: Any) -> tuple[Any, Any]: ...
 
     def add_draft_chunks(self, **chunk: Any) -> Any: ...
+
+    def texts_of(self, ref_id: int, chunk_kind: str) -> list[str]:
+        """The texts of a record's chunks of one kind, the last first."""
+        ...
 
     def next_ord(self, ref_id: int, *, tx: Tx | None = None) -> int:
         """The position after the last chunk of a record (0 when it has

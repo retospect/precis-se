@@ -104,10 +104,9 @@ import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, fields
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
-import psycopg
 from psycopg import Connection
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -719,6 +718,103 @@ def tree_to_json(tree: SeTree) -> dict[str, Any]:
     }
 
 
+def _floats(values: Any) -> list[float] | None:
+    """Numbers as a ``double precision[]`` column gives them back."""
+    return [float(v) for v in values] if values is not None else None
+
+
+def _float(value: Any) -> float | None:
+    return float(value) if value is not None else None
+
+
+def _note_time(text: str) -> datetime:
+    at = datetime.fromisoformat(text)
+    return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
+
+
+def saved_json(tree: SeTree, *, now: datetime) -> dict[str, Any]:
+    """:func:`tree_to_json` of ``tree`` as a save keeps it: what
+    :func:`load_tree` gives back after :func:`save_tree`, which is not the
+    tree as it was handed in. A store of designs that keeps the JSON keeps
+    this form, so that it holds the same tree as the rows do
+    (``tests/test_se_design_stores.py``, which also holds this function to
+    the rows). What a save changes:
+
+    * **Order.** The blocks parent first (:func:`_topo_order`); the notes
+      by their time, as they are read back; the domains by their position
+      and then by strand.
+    * **Ends.** The two ends of a connect, and of a BOM line on a connect,
+      in sorted order, so that the unordered pair has one stored form.
+    * **Time.** A note without ``created_at`` gets ``now``.
+    * **Nothing.** What the rows do not tell apart from nothing is nothing:
+      empty objectives, origins and provenance of a block, empty
+      annotations of a port and empty objectives of a connect are ``{}``;
+      an empty provenance of a measure, empty overrides and an empty loop
+      curve of a domain are ``None``; a key of the optics without a value
+      is absent, and so is a key the optics table has no column for.
+    * **Numbers.** What a ``double precision`` column keeps is a float:
+      the placement of a block and of a port, the direction of a port, the
+      value and the interval of a measure, the quantity of a BOM line, the
+      loop curve of a domain, the medium index and the excitation of the
+      optics.
+    """
+    payload = tree_to_json(tree)
+    by_name = {b["name"]: b for b in payload["blocks"]}
+    payload["blocks"] = [by_name[name] for name in _topo_order(tree)]
+    for block in payload["blocks"]:
+        for key in ("objectives", "origins", "provenance"):
+            block[key] = block[key] or {}
+        block["local_pose"] = _floats(block["local_pose"] or [0.0, 0.0, 0.0])
+        block["local_rot"] = _floats(block["local_rot"] or [0.0, 0.0, 0.0])
+        for port in block["ports"].values():
+            port["roles"] = list(port["roles"] or [])
+            port["annotations"] = port["annotations"] or {}
+            for key in ("direction", "pose", "rot"):
+                port[key] = _floats(port[key])
+        for pocket in block["pockets"].values():
+            pocket["regions"] = list(pocket["regions"] or [])
+    for end in payload["connects"]:
+        a, b = sorted(
+            ((end["a_block"], end["a_port"]), (end["b_block"], end["b_port"]))
+        )
+        end["a_block"], end["a_port"] = a
+        end["b_block"], end["b_port"] = b
+        end["objectives"] = end["objectives"] or {}
+    for measure in payload["measures"]:
+        measure["provenance"] = measure["provenance"] or None
+        for key in ("value", "min_value", "max_value"):
+            measure[key] = _float(measure[key])
+    for line, stored in zip(tree.bom, payload["bom"], strict=True):
+        stored["qty"] = float(stored["qty"])
+        a_end, b_end = (
+            sorted(((line.a_block, line.a_port), (line.b_block, line.b_port)))
+            if line.is_connect
+            else ((None, None), (None, None))
+        )
+        stored["a_block"], stored["a_port"] = a_end
+        stored["b_block"], stored["b_port"] = b_end
+    for note in payload["notes"]:
+        note["about"] = list(note["about"] or [])
+        if note["created_at"] is None:
+            note["created_at"] = now.isoformat()
+    # Stable: the notes of one moment stay in the order they were handed in.
+    payload["notes"].sort(key=lambda note: _note_time(note["created_at"]))
+    for domain in payload["domains"]:
+        domain["overrides"] = domain["overrides"] or None
+        domain["loop_curve"] = [
+            _floats(point) for point in domain["loop_curve"] or []
+        ] or None
+    payload["domains"].sort(key=lambda d: (d["ord"], d["strand"]))
+    if (optics := payload["optics"]) is not None:
+        kept: dict[str, Any] = {"medium_index": float(optics["medium_index"])}
+        if optics.get("excitation_nm") is not None:
+            kept["excitation_nm"] = float(optics["excitation_nm"])
+        if optics.get("channels_available") is not None:
+            kept["channels_available"] = int(optics["channels_available"])
+        payload["optics"] = kept
+    return payload
+
+
 def tree_from_json(payload: dict[str, Any], *, store: Any = None) -> SeTree:
     """Rebuild a tree from :func:`tree_to_json`'s output.
 
@@ -933,20 +1029,7 @@ def structure_pi_resolver(store: Any) -> Callable[[str], dict[str, Any] | None]:
             if bs is not None and bs.ref_id is not None:
                 from precis.structure.cache import pi_key
 
-                key = pi_key(bs.scene)
-                try:
-                    with store.pool.connection() as conn:
-                        row = conn.execute(
-                            "SELECT data FROM structure_pi "
-                            "WHERE ref_id = %s AND pi_key = %s",
-                            (bs.ref_id, key),
-                        ).fetchone()
-                except psycopg.errors.UndefinedTable:
-                    # Pre-0238 DB — the row cannot exist.
-                    out = None
-                else:
-                    if row is not None:
-                        out = dict(row[0])
+                out = host_of(store).structures.pi_data(bs.ref_id, pi_key(bs.scene))
             data_cache[slug] = out
         return data_cache[slug]
 
@@ -960,13 +1043,7 @@ def _read_ws_trace(store: Any, home: int, root: Any) -> dict[str, Any] | None:
     the other resolvers."""
     from precis_geom import trace_schema
 
-    with store.pool.connection() as conn:
-        rows = conn.execute(
-            "SELECT text FROM chunks WHERE ref_id = %s AND "
-            "chunk_kind = 'ws_trace' ORDER BY ord DESC",
-            (home,),
-        ).fetchall()
-    for (text,) in rows:
+    for text in host_of(store).text.texts_of(home, "ws_trace"):
         try:
             doc = trace_schema.loads(text)
         except Exception:
@@ -1481,9 +1558,8 @@ def _assign_uids(
     """
     # The edit path never reads the live rows at all — the query is the
     # full-put branch's evidence, and only that branch pays for it.
-    adopt_by_label = not tree.from_persistence
     live: dict[str, int] = {}
-    if adopt_by_label:
+    if not tree.from_persistence:
         live = {
             str(row[0]): int(row[1])
             for row in c.execute(
@@ -1492,15 +1568,26 @@ def _assign_uids(
                 (ref_id,),
             ).fetchall()
         }
+    return assign_uids(tree, live, lambda n: mint_uids(store, n, conn=c))
+
+
+def assign_uids(
+    tree: SeTree, live: dict[str, int], mint: Callable[[int], list[int]]
+) -> dict[str, int]:
+    """The rule of :func:`_assign_uids` on its own, for every store of
+    designs: ``live`` is ``name → uid`` of the design as it is stored (asked
+    only for a caller-built tree), ``mint(n)`` gives ``n`` fresh uids and is
+    called once."""
+    adopt_by_label = not tree.from_persistence
     fresh: list[SeBlock] = []
     for name, node in tree.blocks.items():
         if node.uid is None:
-            inherited = live.get(name)
+            inherited = live.get(name) if adopt_by_label else None
             if inherited is None:
                 fresh.append(node)
             else:
                 node.uid = inherited
-    for node, uid in zip(fresh, mint_uids(store, len(fresh), conn=c), strict=True):
+    for node, uid in zip(fresh, mint(len(fresh)), strict=True):
         node.uid = uid
     return {name: int(node.uid) for name, node in tree.blocks.items() if node.uid}
 

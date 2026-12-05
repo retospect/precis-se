@@ -23,6 +23,8 @@ from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import psycopg
+
 from precis_se import persist
 from precis_se.host import Host, Tx
 
@@ -259,6 +261,7 @@ class _Structures(_Need):
         "record_run": "structure_record_run",
         "positions_snapshot": "structure_positions_snapshot",
         "delete": "structure_delete",
+        "pi_data": "pool",
     }
 
     def load(self, ref_id: int, *, version: int | None = _UNSET) -> tuple[Any, Any]:
@@ -278,6 +281,18 @@ class _Structures(_Need):
 
     def delete(self, ref_id: int) -> int:
         return self._store.structure_delete(ref_id)
+
+    def pi_data(self, ref_id: int, pi_key: str) -> dict[str, Any] | None:
+        try:
+            with self._store.pool.connection() as conn:
+                row = conn.execute(
+                    "SELECT data FROM structure_pi WHERE ref_id = %s AND pi_key = %s",
+                    (ref_id, pi_key),
+                ).fetchone()
+        except psycopg.errors.UndefinedTable:
+            # Pre-0238 DB — the row cannot exist.
+            return None
+        return dict(row[0]) if row is not None else None
 
 
 class _Cad(_Need):
@@ -449,6 +464,7 @@ class _Text(_Need):
         "insert_chunks": "chunks.insert_chunks",
         "create_draft": "drafts.create_draft",
         "add_draft_chunks": "drafts.add_chunks",
+        "texts_of": "pool",
         "next_ord": "pool",
         "workspace_folders": "pool",
         "workspace_files": "pool",
@@ -475,6 +491,15 @@ class _Text(_Need):
 
     def add_draft_chunks(self, **chunk: Any) -> Any:
         return self._store.drafts.add_chunks(**chunk)
+
+    def texts_of(self, ref_id: int, chunk_kind: str) -> list[str]:
+        with self._store.pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT text FROM chunks WHERE ref_id = %s AND "
+                "chunk_kind = %s ORDER BY ord DESC",
+                (ref_id, chunk_kind),
+            ).fetchall()
+        return [r[0] for r in rows]
 
     def next_ord(self, ref_id: int, *, tx: Tx = _UNSET) -> int:
         with self._on(tx) as conn:

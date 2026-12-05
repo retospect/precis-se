@@ -16,6 +16,7 @@ import inspect
 from contextlib import contextmanager
 from typing import Any
 
+import psycopg
 import pytest
 
 from precis_se import host, host_precis, persist
@@ -490,6 +491,8 @@ BY_STATEMENT = {
     ("records", "kind_of"),
     ("catalogue", "design_tree_finding"),
     ("links", "targets"),
+    ("structures", "pi_data"),
+    ("text", "texts_of"),
     ("text", "next_ord"),
     ("text", "workspace_folders"),
     ("text", "workspace_files"),
@@ -676,6 +679,34 @@ def test_the_statements_of_the_precis_host() -> None:
         "SELECT dst_ref_id FROM links WHERE src_ref_id=%s AND relation=%s "
         "ORDER BY dst_ref_id"
     )
+
+
+def test_the_statements_a_loaded_tree_asks_by() -> None:
+    """The stored pi perception of a structure and the texts of a record's
+    chunks: what the resolvers of a loaded tree read."""
+    conn = Statements([({"rings": [[0, 1, 2]]},)], [], [("newest",), ("older",)])
+    store = Pooled(conn)
+    host = host_of(store)
+    assert host.structures.pi_data(3, "k1") == {"rings": [[0, 1, 2]]}
+    assert host.structures.pi_data(3, "k2") is None
+    assert host.text.texts_of(3, "ws_trace") == ["newest", "older"]
+    assert [params for _, params in conn.ran] == [
+        (3, "k1"),
+        (3, "k2"),
+        (3, "ws_trace"),
+    ]
+    assert conn.ran[2][0] == (
+        "SELECT text FROM chunks WHERE ref_id = %s AND chunk_kind = %s "
+        "ORDER BY ord DESC"
+    )
+
+
+def test_a_database_without_the_pi_table_has_no_pi_data() -> None:
+    class NoTable(Statements):
+        def execute(self, sql: str, params: tuple[Any, ...] = ()) -> Statements:
+            raise psycopg.errors.UndefinedTable("structure_pi")
+
+    assert host_of(Pooled(NoTable())).structures.pi_data(3, "k") is None
 
 
 def test_a_statement_runs_in_the_unit_of_work_it_is_given() -> None:

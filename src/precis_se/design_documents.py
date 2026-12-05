@@ -1,0 +1,609 @@
+"""The designs kept as named documents: the second store of designs.
+
+:mod:`precis_se.persist` keeps a design as rows of the ``se_*`` tables.
+This module keeps it as one JSON document. It is written against
+:class:`precis_se.host.Documents` and nothing else, so whatever implements
+named documents keeps designs: a directory on disk, or records of a file
+type in a database. The package holds no implementation of ``Documents``
+yet; the tests use one in memory.
+
+Layout under ``prefix`` (``designs`` unless said otherwise):
+
+``<prefix>/index.json``
+    ``{"format", "next_id", "next_uid", "folders": {"<id>": "<slug>"}}``:
+    the next id of a design, the next uid of a block, and the folder of
+    every id handed out, which is the slug the design was made with.
+``<prefix>/<slug>/design.json``
+    The design of that slug: the live one, or the one retired last when
+    none is live. ``{"format", "id", "slug", "title", "meta",
+    "created_at", "updated_at", "retired_at", "card", "tree",
+    "retired_tree"}``. ``tree`` is the live block tree in the form
+    :func:`precis_se.persist.saved_json` gives it, ``card`` the search
+    text of the design, ``retired_tree`` the tree a retired design had.
+``<prefix>/<slug>/retired-<id>.json``
+    A retired design whose slug a later design took. Its ``slug`` is
+    ``null`` from then on, as the SQL store has it, and ``slug_was`` says
+    what it was.
+
+Both stores keep the same tree for the same saves, and answer the same at
+the edges (``tests/test_se_design_stores.py``). What they share to get
+there: the JSON form of a tree, the rule by which a block keeps or gets
+its uid (:func:`precis_se.persist.assign_uids`), the form a save keeps
+(:func:`precis_se.persist.saved_json`) and the wiring of a loaded tree
+(:func:`precis_se.persist.tree_from_json`).
+
+**Units of work.** Documents have no transactions; a write names the
+revision it expects. :meth:`DocumentDesigns.mutation` reads the design
+and yields a token. The operations that are given the token as ``tx=``
+work on the token's copy, and the copy is written once when the block
+ends, expecting the revision that was read. Another writer in between
+makes that write raise :class:`~precis_se.host.RevisionConflict`; an
+exception inside the block leaves the document as it was. Without a
+token each operation reads, changes and writes on its own.
+
+**Where this store differs from the SQL store:**
+
+* A slug names a folder, so it must be one segment of a document name
+  (:func:`precis_se.host.document_path`); the SQL store takes any text.
+* ``updated_at`` moves with every write of the design; in the SQL store
+  it moves with ``stamp_meta`` only.
+* A save to a design that is not there raises ``NotFound``; the SQL store
+  fails on the foreign key.
+
+**Not kept by this store**, and kept by the SQL store:
+
+* the op trace of a design (which op made a block);
+* the uid of a block of *another* design that a template names: when that
+  block is relabelled there, the reference here dangles;
+* a search index: ``card`` is in the document and nothing indexes it;
+* :meth:`~precis_se.host.Designs.completion_snapshot`, which answers
+  :class:`~precis_se.host.NotSetUp`;
+* structures: :meth:`DocumentDesigns.retire` retires the design and names
+  the structures it bound as kept;
+* a unit of work over more than one design, or over a design and anything
+  else: :class:`DocumentHost` has no ``transaction``.
+"""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, Final, NamedTuple, TypeVar
+
+from precis.errors import BadInput, Conflict, NotFound
+from precis_se import persist
+from precis_se.host import (
+    ANY_REVISION,
+    Documents,
+    Host,
+    NotSetUp,
+    RevisionConflict,
+    document_path,
+)
+from precis_se.ops import SeTree
+
+INDEX_FORMAT: Final = "se-designs/1"
+DESIGN_FORMAT: Final = "se-design/1"
+
+#: Why a structure that a retired design bound is still there.
+STRUCTURE_STAYS: Final = "designs kept as documents retire no structure"
+
+#: How often a write of the index is tried again when another writer got
+#: there first. The index changes only when a design or a block is new.
+_INDEX_TRIES: Final = 16
+
+#: The operations of :class:`precis_se.host.Designs` this store carries out.
+_FILLED: Final = frozenset(
+    {
+        "find",
+        "newest",
+        "create",
+        "stamp_meta",
+        "mutation",
+        "load",
+        "save",
+        "retire",
+        "provenance",
+        "header",
+        "set_header",
+        "merge_meta",
+        "slug_of",
+        "block_uids",
+        "overview",
+    }
+)
+
+_T = TypeVar("_T")
+
+
+def _when(text: Any) -> datetime | None:
+    return datetime.fromisoformat(text) if isinstance(text, str) else None
+
+
+@dataclass(frozen=True)
+class DesignRecord:
+    """The record of a design as this store keeps it."""
+
+    id: int
+    slug: str | None
+    title: str | None
+    meta: dict[str, Any] = field(default_factory=dict)
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    retired_at: datetime | None = None
+
+
+class _Kept(NamedTuple):
+    """A design as read: its document, the revision it had and where it is."""
+
+    body: dict[str, Any]
+    revision: str
+    path: str
+
+
+class _Mutation:
+    """The token of :meth:`DocumentDesigns.mutation`: the design as read
+    and whether anything changed it. ``kept`` is ``None`` when there is no
+    such design: the unit of work then holds nothing."""
+
+    __slots__ = ("changed", "kept", "ref_id")
+
+    def __init__(self, ref_id: int, kept: _Kept | None) -> None:
+        self.ref_id = ref_id
+        self.kept = kept
+        self.changed = False
+
+
+class DocumentDesigns:
+    """:class:`precis_se.host.Designs` over :class:`~precis_se.host.Documents`.
+
+    ``host`` is what a loaded tree is wired to: the other needs of the
+    host this store is part of. Without one a loaded tree is bare design
+    data. ``now`` is the clock; a test sets it.
+    """
+
+    def __init__(
+        self,
+        documents: Documents,
+        host: Host | None = None,
+        *,
+        prefix: str = "designs",
+        now: Callable[[], datetime] | None = None,
+    ) -> None:
+        self._documents = documents
+        self._host = host
+        self._prefix = document_path(prefix)
+        self._now = now if now is not None else lambda: datetime.now(UTC)
+
+    def fills(self, *operations: str) -> bool:
+        return all(operation in _FILLED for operation in operations)
+
+    # ── the documents ────────────────────────────────────────────────────
+
+    def _design_path(self, slug: str) -> str:
+        if "/" not in slug:
+            try:
+                return document_path(f"{self._prefix}/{slug}/design.json")
+            except ValueError:
+                pass
+        raise BadInput(
+            f"se design slug {slug!r} cannot name a folder of documents: use "
+            "letters, digits, '.', '_' and '-', starting with a letter or a digit"
+        )
+
+    def _retired_path(self, slug: str, ref_id: int) -> str:
+        return f"{self._prefix}/{slug}/retired-{ref_id}.json"
+
+    def _index(self) -> tuple[dict[str, Any], str | None]:
+        found = self._documents.read(f"{self._prefix}/index.json")
+        if found is None:
+            return (
+                {"format": INDEX_FORMAT, "next_id": 1, "next_uid": 1, "folders": {}},
+                None,
+            )
+        return found.json, found.revision
+
+    def _change_index(self, change: Callable[[dict[str, Any]], _T]) -> _T:
+        for _ in range(_INDEX_TRIES):
+            index, revision = self._index()
+            result = change(index)
+            try:
+                self._documents.write_json(
+                    f"{self._prefix}/index.json", index, expect=revision
+                )
+            except RevisionConflict:
+                continue
+            return result
+        raise RevisionConflict(f"{self._prefix}/index.json kept changing")
+
+    def _mint(self, count: int) -> list[int]:
+        if not count:
+            return []
+
+        def take(index: dict[str, Any]) -> list[int]:
+            first = int(index["next_uid"])
+            index["next_uid"] = first + count
+            return list(range(first, first + count))
+
+        return self._change_index(take)
+
+    def _at(self, path: str) -> _Kept | None:
+        found = self._documents.read(path)
+        return _Kept(found.json, found.revision, path) if found is not None else None
+
+    def _read(
+        self, design: int | str, *, include_retired: bool = False
+    ) -> _Kept | None:
+        """A design as it is stored. An ``int`` is an id, a ``str`` a slug,
+        as the SQL store reads them: a slug names the live design, or with
+        ``include_retired`` the one retired last when none is live."""
+        if isinstance(design, int):
+            folder = self._index()[0]["folders"].get(str(design))
+            if folder is None:
+                return None
+            kept = self._at(self._design_path(folder))
+            if kept is None or kept.body.get("id") != design:
+                kept = self._at(self._retired_path(folder, design))
+        else:
+            try:
+                kept = self._at(self._design_path(design))
+            except BadInput:
+                return None
+        if kept is None:
+            return None
+        if kept.body.get("retired_at") is not None and not include_retired:
+            return None
+        return kept
+
+    def _body(self, ref_id: int, tx: Any) -> dict[str, Any] | None:
+        """The design as the caller sees it, retired or not: the copy of
+        its unit of work, or the document."""
+        if isinstance(tx, _Mutation) and tx.ref_id == ref_id:
+            return tx.kept.body if tx.kept is not None else None
+        kept = self._read(ref_id, include_retired=True)
+        return kept.body if kept is not None else None
+
+    def _change(
+        self, ref_id: int, tx: Any, change: Callable[[dict[str, Any]], None]
+    ) -> bool:
+        """Change the design in its unit of work, or in its document.
+        Answers whether there was a design to change."""
+        if isinstance(tx, _Mutation) and tx.ref_id == ref_id:
+            if tx.kept is None:
+                return False
+            change(tx.kept.body)
+            tx.kept.body["updated_at"] = self._now().isoformat()
+            tx.changed = True
+            return True
+        kept = self._read(ref_id, include_retired=True)
+        if kept is None:
+            return False
+        change(kept.body)
+        kept.body["updated_at"] = self._now().isoformat()
+        self._documents.write_json(kept.path, kept.body, expect=kept.revision)
+        return True
+
+    @staticmethod
+    def _record(body: dict[str, Any]) -> DesignRecord:
+        return DesignRecord(
+            id=int(body["id"]),
+            slug=body.get("slug"),
+            title=body.get("title"),
+            meta=dict(body.get("meta") or {}),
+            created_at=_when(body.get("created_at")),
+            updated_at=_when(body.get("updated_at")),
+            retired_at=_when(body.get("retired_at")),
+        )
+
+    def _live(self, *, include_retired: bool = False) -> Iterator[dict[str, Any]]:
+        """The documents of the live designs, the newest first."""
+        ids = sorted((int(key) for key in self._index()[0]["folders"]), reverse=True)
+        for ref_id in ids:
+            kept = self._read(ref_id, include_retired=include_retired)
+            if kept is not None:
+                yield kept.body
+
+    # ── the record of a design ───────────────────────────────────────────
+
+    def find(
+        self, design: int | str, *, include_retired: bool = False, tx: Any = None
+    ) -> DesignRecord | None:
+        body: dict[str, Any] | None = None
+        held = tx.kept if isinstance(tx, _Mutation) else None
+        if held is not None and design in (held.body["id"], held.body["slug"]):
+            body = held.body
+            if body.get("retired_at") is not None and not include_retired:
+                body = None
+        else:
+            kept = self._read(design, include_retired=include_retired)
+            body = kept.body if kept is not None else None
+        return self._record(body) if body is not None else None
+
+    def newest(self, *, limit: int, offset: int = 0) -> list[DesignRecord]:
+        records: list[DesignRecord] = []
+        for position, body in enumerate(self._live()):
+            if position >= offset + limit:
+                break
+            if position >= offset:
+                records.append(self._record(body))
+        return records
+
+    def create(
+        self, *, slug: str, title: str, meta: dict[str, Any], tx: Any = None
+    ) -> DesignRecord:
+        """A new design. Its slug is free when no live design holds it: a
+        retired design of that slug moves aside and keeps its id."""
+        path = self._design_path(slug)
+        held = self._at(path)
+        if held is not None and held.body.get("retired_at") is None:
+            raise Conflict(
+                f"slug {slug!r} is held by a live se design: "
+                "the new design cannot take it"
+            )
+
+        def take(index: dict[str, Any]) -> int:
+            ref_id = int(index["next_id"])
+            index["next_id"] = ref_id + 1
+            index["folders"][str(ref_id)] = slug
+            return ref_id
+
+        ref_id = self._change_index(take)
+        at = self._now().isoformat()
+        body = {
+            "format": DESIGN_FORMAT,
+            "id": ref_id,
+            "slug": slug,
+            "title": title,
+            "meta": dict(meta),
+            "created_at": at,
+            "updated_at": at,
+            "retired_at": None,
+            "card": "",
+            "tree": None,
+        }
+        try:
+            if held is not None:
+                # The copy first: were the second write lost, the retired
+                # design would be in both places, and in neither otherwise.
+                self._documents.write_json(
+                    self._retired_path(slug, int(held.body["id"])),
+                    {**held.body, "slug": None, "slug_was": slug},
+                    expect=ANY_REVISION,
+                )
+            self._documents.write_json(
+                path, body, expect=held.revision if held is not None else None
+            )
+        except RevisionConflict:
+            raise Conflict(
+                f"slug {slug!r} was taken while this design was made"
+            ) from None
+        return self._record(body)
+
+    def stamp_meta(
+        self, ref_id: int, updates: dict[str, Any], *, tx: Any = None
+    ) -> None:
+        def stamp(body: dict[str, Any]) -> None:
+            body["meta"] = {**(body.get("meta") or {}), **updates}
+
+        self._change(ref_id, tx, stamp)
+
+    def merge_meta(self, ref_id: int, patch: dict[str, Any], *, tx: Any = None) -> None:
+        self.stamp_meta(ref_id, patch, tx=tx)
+
+    def header(
+        self, ref_id: int, *, tx: Any = None
+    ) -> tuple[str | None, dict[str, Any]] | None:
+        body = self._body(ref_id, tx)
+        if body is None:
+            return None
+        return body.get("title"), dict(body.get("meta") or {})
+
+    def set_header(
+        self, ref_id: int, *, title: str, meta: dict[str, Any], tx: Any = None
+    ) -> None:
+        def replace(body: dict[str, Any]) -> None:
+            body["title"] = title
+            body["meta"] = dict(meta)
+
+        self._change(ref_id, tx, replace)
+
+    def slug_of(self, ref_id: int) -> str | None:
+        body = self._body(ref_id, None)
+        slug = body.get("slug") if body is not None else None
+        return str(slug) if slug is not None else None
+
+    def block_uids(self, ref_id: int) -> dict[str, int]:
+        body = self._body(ref_id, None)
+        return _uids(body) if body is not None else {}
+
+    def overview(self, *, limit: int) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for body in self._live():
+            if len(rows) >= limit:
+                break
+            rows.append(
+                {
+                    "ref_id": int(body["id"]),
+                    "slug": body["slug"],
+                    "title": body.get("title"),
+                    "n_blocks": len(_blocks(body)),
+                    "updated_at": _when(body.get("updated_at")),
+                }
+            )
+        return rows
+
+    def completion_snapshot(self, ref_id: int, *, tx: Any = None) -> Any:
+        raise NotSetUp(
+            "a document store of designs has no completion snapshot: "
+            "designs.completion_snapshot is not set up"
+        )
+
+    # ── the tree ─────────────────────────────────────────────────────────
+
+    @contextmanager
+    def mutation(self, ref_id: int) -> Iterator[_Mutation]:
+        """A unit of work on one design (module docstring). A design that
+        is not there gives a unit that holds nothing, as a lock on no row
+        does."""
+        kept = self._read(ref_id, include_retired=True)
+        if kept is not None:
+            kept = kept._replace(body=copy.deepcopy(kept.body))
+        token = _Mutation(ref_id, kept)
+        yield token
+        if token.changed and token.kept is not None:
+            self._documents.write_json(
+                token.kept.path, token.kept.body, expect=token.kept.revision
+            )
+
+    def load(self, ref_id: int, *, tx: Any = None) -> SeTree:
+        """The live tree of a design. A design that is retired, or that is
+        not there, has no live blocks, as with the SQL store."""
+        body = self._body(ref_id, tx) or {}
+        tree = persist.tree_from_json(
+            body.get("tree") or {"format": persist.TREE_JSON_FORMAT},
+            store=self._host,
+        )
+        # ``template: true`` of every workspace record of the design, as
+        # persist.load_tree reads it from the meta.
+        workspaces = (body.get("meta") or {}).get("workspaces") or {}
+        for record in workspaces.values():
+            if not isinstance(record, dict):
+                continue
+            for name in record.get("templates") or []:
+                node = tree.blocks.get(str(name))
+                if node is not None:
+                    node.template_only = True
+        if self._host is not None:
+            tree.traces = persist.trace_doc_resolver(self._host, ref_id)
+            cad = self._host.cad
+            tree.field_loader = (
+                cad.field_loader() if cad.fills("field_loader") else None
+            )
+            self._name_measurands(tree, self._host)
+        return tree
+
+    @staticmethod
+    def _name_measurands(tree: SeTree, host: Host) -> None:
+        """A measure names its measurand by the record's id; the slug is a
+        name that can change. Where the host keeps records, the name shown
+        follows the record, as :func:`precis_se.persist.load_tree` does."""
+        records = host.records
+        if not records.fills("get"):
+            return
+        live: dict[int, str | None] = {}
+        for spec in tree.measures:
+            taxon = spec.measurand_ref
+            if taxon is None:
+                continue
+            if taxon not in live:
+                record = records.get("taxon", int(taxon))
+                slug = (record.meta or {}).get("slug") if record is not None else None
+                live[taxon] = str(slug) if slug else None
+            if live[taxon] is not None:
+                spec.measurand_live = live[taxon]
+
+    def save(
+        self, *, ref_id: int, tree: SeTree, card_text: str, tx: Any = None
+    ) -> None:
+        def keep(body: dict[str, Any]) -> None:
+            persist.assign_uids(tree, _uids(body), self._mint)
+            body["tree"] = persist.saved_json(tree, now=self._now())
+            body["card"] = card_text
+
+        if not self._change(ref_id, tx, keep):
+            raise NotFound(f"se design {ref_id} not found")
+
+    def retire(self, ref_id: int) -> tuple[int, list[str], dict[str, str]]:
+        """Retire the design. The structures it bound stay: each one the
+        host keeps is named in the third part of the answer with the
+        reason. The SQL store retires those no other design binds."""
+        kept = self._read(ref_id)
+        if kept is None:
+            raise NotFound(f"se design {ref_id} not found (or already retired)")
+        body = kept.body
+        blocks = _blocks(body)
+        bound = {
+            str(block["bound"])
+            for block in blocks
+            if block.get("bound_kind") == "structure" and block.get("bound")
+        } | {
+            str(port["bound_design"])
+            for block in blocks
+            for port in (block.get("ports") or {}).values()
+            if port.get("bound_design")
+        }
+        body["retired_at"] = body["updated_at"] = self._now().isoformat()
+        # No block of a retired design is live. What it had stays readable.
+        body["retired_tree"], body["tree"] = body.get("tree"), None
+        self._documents.write_json(kept.path, body, expect=kept.revision)
+        still: dict[str, str] = {}
+        records = self._host.records if self._host is not None else None
+        if records is not None and records.fills("get"):
+            still = {
+                slug: STRUCTURE_STAYS
+                for slug in sorted(bound)
+                if records.get("structure", slug) is not None
+            }
+        return len(blocks), [], still
+
+    def provenance(
+        self, *, ref_id: int | None = None, margin_only: bool = False
+    ) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        # The live blocks of every design, as the SQL store reads the block
+        # rows: a retired design has none.
+        for body in self._live(include_retired=True):
+            if ref_id is not None and int(body["id"]) != ref_id:
+                continue
+            claims = [
+                (str(block["name"]), str(param), entry)
+                for block in _blocks(body)
+                for param, entry in (block.get("provenance") or {}).items()
+            ] + [
+                (str(measure["block"]), f"measure:{measure['name']}", entry)
+                for measure in (body.get("tree") or {}).get("measures") or []
+                if (entry := measure.get("provenance"))
+            ]
+            rows += [
+                {
+                    "ref_id": int(body["id"]),
+                    "block": block,
+                    "param": param,
+                    "entry": dict(entry or {}),
+                }
+                for block, param, entry in claims
+                if not margin_only or "margin_origin" in (entry or {})
+            ]
+        rows.sort(key=lambda row: (row["ref_id"], row["block"], row["param"]))
+        return rows
+
+
+def _blocks(body: dict[str, Any]) -> list[dict[str, Any]]:
+    return list((body.get("tree") or {}).get("blocks") or [])
+
+
+def _uids(body: dict[str, Any]) -> dict[str, int]:
+    """``name → uid`` of the live blocks of a design as stored."""
+    return {
+        str(block["name"]): int(block["uid"])
+        for block in _blocks(body)
+        if block.get("uid") is not None
+    }
+
+
+class DocumentHost(Host):
+    """A host that keeps designs as documents and fills no other need: a
+    design that binds a structure, a cad design or a component says, where
+    it is asked for one, that the host keeps none."""
+
+    def __init__(
+        self,
+        documents: Documents,
+        *,
+        prefix: str = "designs",
+        now: Callable[[], datetime] | None = None,
+    ) -> None:
+        self.designs = DocumentDesigns(documents, self, prefix=prefix, now=now)

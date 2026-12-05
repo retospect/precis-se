@@ -1,0 +1,856 @@
+"""The two stores of designs keep the same tree.
+
+``precis_se.persist`` keeps a design as rows of the ``se_*`` tables,
+``precis_se.design_documents`` as one JSON document. Both are the
+``designs`` need of a host (``precis_se.host.Designs``), and every test
+with the ``designs`` fixture runs on both: the document store without a
+database, the SQL store with one. The tests that take ``store`` put the
+same saves into both and compare what each gives back.
+
+The named documents under the document store are in memory
+(``tests/_documents.py``); their interface is held at the end of the file.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from dataclasses import replace
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
+
+import psycopg
+import pytest
+
+from precis.errors import BadInput, Conflict, NotFound
+from precis_se import persist
+from precis_se.design_documents import (
+    STRUCTURE_STAYS,
+    DocumentDesigns,
+    DocumentHost,
+)
+from precis_se.host import (
+    ANY_REVISION,
+    Host,
+    NotSetUp,
+    RevisionConflict,
+    host_of,
+)
+from precis_se.ops import SeTree, apply_ops
+from tests._documents import MemoryDocuments
+from tests.test_design_revisions import _CASTER_OPS
+from tests.test_se_block_uid import _ALL_REFS
+from tests.test_se_ops_export import _CART
+
+#: A strand on a helix with two domains, and the optical context: the
+#: parts of a tree the other samples do not have.
+_HAIRPIN: list[dict[str, Any]] = [
+    {"op": "add_block", "name": "stem"},
+    {
+        "op": "declare_helix",
+        "block": "stem",
+        "n_units": 4,
+        "lattice": "honeycomb",
+        "row": 0,
+        "col": 0,
+        "min_bend_radius": "12 nm",
+        "min_gap": "0.6 nm",
+    },
+    {"op": "add_block", "name": "hp"},
+    {"op": "declare_strand", "block": "hp", "sequence": "GGGGAAAACCCC"},
+    {
+        "op": "add_domain",
+        "strand": "hp",
+        "helix": "stem",
+        "start": 0,
+        "end": 4,
+        "forward": True,
+        "geometry": "WC",
+    },
+    {
+        "op": "add_domain",
+        "strand": "hp",
+        "helix": "stem",
+        "start": 0,
+        "end": 4,
+        "forward": False,
+        "loop_before_nt": 4,
+        "overrides": {"2": "W-W-cis"},
+    },
+    {"op": "set_optics", "medium_index": 1.33},
+]
+
+#: A tree no save keeps as it is: a connect and a BOM line whose ends are
+#: named in the other order, a note without a time, two strands whose
+#: domains are told strand by strand. :func:`_sample` adds what no list of
+#: ops leaves in a tree.
+_UNSORTED: list[dict[str, Any]] = [
+    {"op": "add_block", "name": "zeta", "pose": "[1 2 3] m"},
+    {"op": "add_block", "name": "mid", "parent": "zeta"},
+    {"op": "add_block", "name": "alpha"},
+    {
+        "op": "add_port",
+        "block": "zeta",
+        "name": "p",
+        "roles": ["shaft"],
+        "pose": "[0 0 1] m",
+    },
+    {"op": "add_port", "block": "alpha", "name": "q", "roles": ["bore"]},
+    {"op": "connect", "a": "zeta.p", "b": "alpha.q"},
+    {
+        "op": "add_bom",
+        "a": "zeta.p",
+        "b": "alpha.q",
+        "item_kind": "component",
+        "item": "pin-3",
+        "qty": 2,
+    },
+    {
+        "op": "add_measure",
+        "block": "zeta",
+        "name": "len",
+        "value": 3,
+        "min": 2,
+        "max": 4,
+    },
+    {"op": "add_note", "name": "n", "kind": "question", "text": "why"},
+    {"op": "add_note", "name": "old", "kind": "question", "text": "since when"},
+    {"op": "add_block", "name": "helix"},
+    {
+        "op": "declare_helix",
+        "block": "helix",
+        "n_units": 8,
+        "lattice": "honeycomb",
+        "row": 0,
+        "col": 0,
+    },
+    {"op": "add_block", "name": "s2"},
+    {"op": "declare_strand", "block": "s2", "sequence": "GGGGGGGG"},
+    {"op": "add_block", "name": "s1"},
+    {"op": "declare_strand", "block": "s1", "sequence": "CCCCCCCC"},
+    *(
+        {
+            "op": "add_domain",
+            "strand": strand,
+            "helix": "helix",
+            "start": start,
+            "end": start + 4,
+            "forward": strand == "s2",
+        }
+        for strand, start in (("s2", 0), ("s2", 4), ("s1", 4), ("s1", 0))
+    ),
+    {"op": "set_optics", "medium_index": 1},
+]
+
+#: The time of the one note of the samples that has a time when it is saved.
+_LONG_AGO = datetime(2020, 1, 1, tzinfo=UTC)
+
+SAMPLES: dict[str, list[dict[str, Any]]] = {
+    "caster": _CASTER_OPS,
+    "all-refs": json.loads(_ALL_REFS)["ops"],
+    "cart": _CART,
+    "hairpin": _HAIRPIN,
+    "unsorted": _UNSORTED,
+}
+
+#: An edit of each sample: what a second save has to carry.
+EDITS: dict[str, list[dict[str, Any]]] = {
+    "caster": [
+        {"op": "add_block", "name": "cap", "parent": "hub", "pose": "[0 0 0.02] m"}
+    ],
+    "all-refs": [{"op": "add_block", "name": "tyre", "parent": "wheel"}],
+    "cart": [{"op": "add_block", "name": "handle", "parent": "cart"}],
+    "hairpin": [{"op": "add_block", "name": "tail"}],
+    "unsorted": [{"op": "add_block", "name": "omega", "parent": "mid"}],
+}
+
+
+def _documents_store() -> DocumentDesigns:
+    return DocumentHost(MemoryDocuments()).designs
+
+
+@pytest.fixture(params=["documents", pytest.param("sql", marks=pytest.mark.db)])
+def designs(request: pytest.FixtureRequest) -> Any:
+    """The design store under test: of documents, or of precis-mcp."""
+    if request.param == "documents":
+        return _documents_store()
+    return host_of(request.getfixturevalue("store")).designs
+
+
+def _built(ops: list[dict[str, Any]]) -> SeTree:
+    return apply_ops(SeTree(), copy.deepcopy(ops))
+
+
+def _sample(sample: str) -> SeTree:
+    tree = _built(SAMPLES[sample])
+    if sample == "unsorted":
+        # What no list of ops leaves in a tree and a caller that builds the
+        # tree itself may hand in: the children before their parents, whole
+        # numbers, empty containers, a key without a value, a note older
+        # than the note before it.
+        tree.blocks = dict(reversed(tree.blocks.items()))
+        tree.blocks["zeta"].local_pose = [1, 2, 3]
+        tree.blocks["zeta"].ports["p"].pose = [0, 0, 1]
+        tree.measures[0] = replace(tree.measures[0], value=3, provenance={})
+        tree.bom[0] = replace(tree.bom[0], qty=2)
+        tree.domains[0] = replace(tree.domains[0], overrides={}, loop_curve=[])
+        tree.optics = {"medium_index": 1, "excitation_nm": None}
+        tree.notes[1] = replace(tree.notes[1], created_at=_LONG_AGO)
+    return tree
+
+
+def _new(designs: Any, slug: str) -> int:
+    record = designs.create(slug=slug, title=slug.title(), meta={"description": slug})
+    return int(record.id)
+
+
+def _saved(designs: Any, slug: str, ops: list[dict[str, Any]] | None = None) -> int:
+    """A new design ``slug`` with a first save: of the tree of ``ops``, or
+    of the sample of that name."""
+    ref_id = _new(designs, slug)
+    tree = _built(ops) if ops is not None else _sample(slug)
+    designs.save(ref_id=ref_id, tree=tree, card_text=f"card of {slug}")
+    return ref_id
+
+
+def _json(tree: SeTree) -> dict[str, Any]:
+    return persist.tree_to_json(tree)
+
+
+def _uids(tree: SeTree) -> dict[str, int | None]:
+    return {name: node.uid for name, node in tree.blocks.items()}
+
+
+def _comparable(payload: dict[str, Any]) -> dict[str, Any]:
+    """A tree as JSON without what two stores cannot agree on: the uid
+    numbers (each store mints its own; the order they were given in stays)
+    and the moment a store stamped a note (that it did stays)."""
+    out = copy.deepcopy(payload)
+    order = {
+        uid: position
+        for position, uid in enumerate(
+            sorted({b["uid"] for b in out["blocks"] if b.get("uid") is not None})
+        )
+    }
+    for block in out["blocks"]:
+        block["uid"] = order.get(block.get("uid"))
+    for note in out["notes"]:
+        at = note["created_at"]
+        if at is not None:
+            long_ago = datetime.fromisoformat(at) == _LONG_AGO
+            note["created_at"] = "long ago" if long_ago else "stamped"
+    return out
+
+
+def _assert_same(one: dict[str, Any], other: dict[str, Any]) -> None:
+    """The same tree, and the same text: ``2`` and ``2.0`` are equal and are
+    not the same JSON."""
+    one, other = _comparable(one), _comparable(other)
+    assert one == other
+    assert json.dumps(one, sort_keys=True) == json.dumps(other, sort_keys=True)
+
+
+# ── a save and a load ────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("sample", sorted(SAMPLES))
+def test_a_load_gives_the_form_a_save_keeps(designs: Any, sample: str) -> None:
+    """``persist.saved_json`` says what a save keeps of a tree. Both stores
+    give back exactly that: read through the JSON form once, as a load
+    does."""
+    tree = _sample(sample)
+    ref_id = _new(designs, sample)
+    designs.save(ref_id=ref_id, tree=tree, card_text="card")
+    assert all(uid is not None for uid in _uids(tree).values())
+
+    kept = persist.saved_json(tree, now=datetime(2026, 12, 5, tzinfo=UTC))
+    want = _json(persist.tree_from_json(kept))
+    _assert_same(_json(designs.load(ref_id)), want)
+    assert _uids(designs.load(ref_id)) == _uids(tree)
+
+
+@pytest.mark.parametrize("sample", sorted(SAMPLES))
+def test_saving_what_was_loaded_changes_nothing(designs: Any, sample: str) -> None:
+    ref_id = _saved(designs, sample)
+    first = designs.load(ref_id)
+    before = _json(first)
+    designs.save(ref_id=ref_id, tree=first, card_text="card")
+    assert _json(designs.load(ref_id)) == before
+
+
+@pytest.mark.parametrize("sample", sorted(SAMPLES))
+def test_an_edit_keeps_the_uids_and_mints_for_what_is_new(
+    designs: Any, sample: str
+) -> None:
+    ref_id = _saved(designs, sample)
+    tree = designs.load(ref_id)
+    before = _uids(tree)
+    added = EDITS[sample][0]["name"]
+    apply_ops(tree, copy.deepcopy(EDITS[sample]))
+    designs.save(ref_id=ref_id, tree=tree, card_text="card")
+
+    after = _uids(designs.load(ref_id))
+    assert {name: after[name] for name in before} == before
+    assert after[added] is not None and after[added] not in before.values()
+    assert len(set(after.values())) == len(after)
+
+
+def test_a_block_removed_and_added_again_in_one_edit_is_a_new_block(
+    designs: Any,
+) -> None:
+    """The stored block of that name is gone with the edit; the new one
+    must not take its identity."""
+    ref_id = _saved(designs, "caster", SAMPLES["caster"])
+    tree = designs.load(ref_id)
+    before = _uids(tree)
+    apply_ops(
+        tree,
+        [
+            {"op": "remove_block", "block": "hub"},
+            {"op": "add_block", "name": "hub", "parent": "fork"},
+        ],
+    )
+    designs.save(ref_id=ref_id, tree=tree, card_text="card")
+    after = _uids(designs.load(ref_id))
+    assert after["fork"] == before["fork"]
+    assert after["hub"] not in before.values()
+
+
+@pytest.mark.parametrize("sample", sorted(SAMPLES))
+def test_a_tree_built_again_takes_the_uids_by_label(designs: Any, sample: str) -> None:
+    """A ``put`` over a design builds the tree from nothing. A label is
+    then all there is to know a block by, so the block keeps the uid of
+    the stored block with its label."""
+    ref_id = _saved(designs, sample)
+    before = _uids(designs.load(ref_id))
+    again = _sample(sample)
+    assert set(_uids(again).values()) == {None}
+    designs.save(ref_id=ref_id, tree=again, card_text="card")
+    assert _uids(designs.load(ref_id)) == before
+
+
+def test_a_save_keeps_one_form_of_a_tree(designs: Any) -> None:
+    """What a save changes in a tree, said in full
+    (``persist.saved_json``): the order, the ends, the time of a note,
+    what counts as nothing, and which numbers are floats."""
+    handed_in = _json(_sample("unsorted"))
+    assert [b["name"] for b in handed_in["blocks"]][-2:] == ["mid", "zeta"]
+    assert handed_in["connects"][0]["a_block"] == "zeta"
+    assert handed_in["bom"][0]["a_block"] == "zeta"
+    assert [(d["strand"], d["ord"]) for d in handed_in["domains"]] == [
+        ("s2", 0),
+        ("s2", 1),
+        ("s1", 0),
+        ("s1", 1),
+    ]
+    assert [n["name"] for n in handed_in["notes"]] == ["n", "old"]
+    assert handed_in["notes"][0]["created_at"] is None
+
+    kept = _json(designs.load(_saved(designs, "unsorted")))
+    blocks = {b["name"]: b for b in kept["blocks"]}
+    assert list(blocks) == ["s1", "s2", "helix", "alpha", "zeta", "mid"]
+    (connect,), (line,), (measure,) = kept["connects"], kept["bom"], kept["measures"]
+    assert (connect["a_block"], connect["a_port"]) == ("alpha", "q")
+    assert (connect["b_block"], connect["b_port"]) == ("zeta", "p")
+    assert (line["a_block"], line["a_port"]) == ("alpha", "q")
+    assert (line["b_block"], line["b_port"]) == ("zeta", "p")
+    assert [(d["strand"], d["ord"]) for d in kept["domains"]] == [
+        ("s1", 0),
+        ("s2", 0),
+        ("s1", 1),
+        ("s2", 1),
+    ]
+    old, new = kept["notes"]
+    assert (old["name"], new["name"]) == ("old", "n")
+    assert datetime.fromisoformat(old["created_at"]) == _LONG_AGO
+    assert datetime.fromisoformat(new["created_at"]) > _LONG_AGO
+
+    assert measure["provenance"] is None
+    of_s2 = [d for d in kept["domains"] if d["strand"] == "s2"]
+    assert [(d["overrides"], d["loop_curve"]) for d in of_s2] == [(None, None)] * 2
+    assert kept["optics"] == {"medium_index": 1.0}
+    numbers = [
+        *blocks["zeta"]["local_pose"],
+        *blocks["zeta"]["ports"]["p"]["pose"],
+        measure["value"],
+        line["qty"],
+        kept["optics"]["medium_index"],
+    ]
+    assert numbers == [1.0, 2.0, 3.0, 0.0, 0.0, 1.0, 3.0, 2.0, 1.0]
+    assert {type(number) for number in numbers} == {float}
+
+
+def test_a_design_without_a_save_has_an_empty_tree(designs: Any) -> None:
+    ref_id = _new(designs, "bare")
+    tree = designs.load(ref_id)
+    assert tree.blocks == {} and tree.connects == []
+    assert tree.from_persistence
+    assert designs.block_uids(ref_id) == {}
+
+
+# ── the same saves into both stores ──────────────────────────────────────
+
+
+@pytest.mark.parametrize("sample", sorted(SAMPLES))
+def test_the_two_stores_keep_the_same_tree(store: Any, sample: str) -> None:
+    """A save, a load, an edit and a save again, into the rows and into a
+    document. What each store gives back is the same tree."""
+    stores = {"sql": host_of(store).designs, "documents": _documents_store()}
+    kept: dict[str, list[dict[str, Any]]] = {}
+    for name, designs in stores.items():
+        ref_id = _saved(designs, sample)
+        first = _json(designs.load(ref_id))
+        tree = designs.load(ref_id)
+        apply_ops(tree, copy.deepcopy(EDITS[sample]))
+        designs.save(ref_id=ref_id, tree=tree, card_text="card")
+        kept[name] = [first, _json(designs.load(ref_id))]
+    for of_rows, of_documents in zip(kept["sql"], kept["documents"], strict=True):
+        _assert_same(of_documents, of_rows)
+
+
+def test_the_two_stores_name_the_same_provenance(store: Any) -> None:
+    rows = {}
+    for name, designs in (
+        ("sql", host_of(store).designs),
+        ("documents", _documents_store()),
+    ):
+        ref_id = _saved(designs, "cart", SAMPLES["cart"])
+        rows[name] = [
+            [
+                {**row, "ref_id": row["ref_id"] == ref_id}
+                for row in designs.provenance(ref_id=ref_id, margin_only=margin_only)
+            ]
+            for margin_only in (False, True)
+        ]
+    assert rows["documents"] == rows["sql"]
+    everything, margins = rows["documents"]
+    assert [(row["block"], row["param"]) for row in margins] == [
+        ("wheel", "measure:dia")
+    ]
+    assert ("cart", "envelope") in [(row["block"], row["param"]) for row in everything]
+
+
+# ── the record of a design ───────────────────────────────────────────────
+
+
+def test_a_design_is_found_by_slug_and_by_id(designs: Any) -> None:
+    ref_id = _new(designs, "box-3")
+    for key in ("box-3", ref_id):
+        found = designs.find(key)
+        assert (found.id, found.slug, found.title) == (ref_id, "box-3", "Box-3")
+        assert found.meta == {"description": "box-3"}
+        assert found.retired_at is None
+    assert designs.find("no-such-design") is None
+    assert designs.find(ref_id + 1000) is None
+    assert designs.slug_of(ref_id) == "box-3"
+    assert designs.slug_of(ref_id + 1000) is None
+
+
+def test_the_newest_designs_come_first(designs: Any) -> None:
+    ids = [_new(designs, slug) for slug in ("one", "two", "three")]
+    mine = [r.slug for r in designs.newest(limit=50) if r.id in ids]
+    assert mine == ["three", "two", "one"]
+    newest = designs.newest(limit=1)
+    assert [r.slug for r in newest] == ["three"]
+    assert [r.slug for r in designs.newest(limit=1, offset=1)] == ["two"]
+
+
+def test_the_title_and_the_meta_of_a_design(designs: Any) -> None:
+    ref_id = _new(designs, "box")
+    assert designs.header(ref_id) == ("Box", {"description": "box"})
+    designs.stamp_meta(ref_id, {"version": 2})
+    designs.merge_meta(ref_id, {"prefunits": {"length": "mm"}})
+    assert designs.header(ref_id) == (
+        "Box",
+        {"description": "box", "version": 2, "prefunits": {"length": "mm"}},
+    )
+    designs.set_header(ref_id, title="A box", meta={"description": "new"})
+    assert designs.header(ref_id) == ("A box", {"description": "new"})
+    found = designs.find(ref_id)
+    assert (found.title, found.meta) == ("A box", {"description": "new"})
+    assert designs.header(ref_id + 1000) is None
+
+
+def test_the_list_of_designs_counts_the_blocks(designs: Any) -> None:
+    caster = _saved(designs, "caster", SAMPLES["caster"])
+    bare = _new(designs, "bare")
+    rows = {
+        row["ref_id"]: row
+        for row in designs.overview(limit=50)
+        if row["ref_id"] in (caster, bare)
+    }
+    assert list(rows) == [bare, caster]
+    assert (rows[caster]["slug"], rows[caster]["n_blocks"]) == ("caster", 2)
+    assert (rows[bare]["title"], rows[bare]["n_blocks"]) == ("Bare", 0)
+    assert rows[caster]["updated_at"] is not None
+    assert designs.block_uids(caster) == _uids(designs.load(caster))
+
+
+def test_a_retired_design_is_absent_and_has_no_blocks(designs: Any) -> None:
+    ref_id = _saved(designs, "caster", SAMPLES["caster"])
+    assert designs.retire(ref_id) == (2, [], {})
+
+    assert designs.find("caster") is None and designs.find(ref_id) is None
+    retired = designs.find(ref_id, include_retired=True)
+    assert retired.slug == "caster" and retired.retired_at is not None
+    assert designs.find("caster", include_retired=True).id == ref_id
+    assert ref_id not in [r.id for r in designs.newest(limit=50)]
+    assert ref_id not in [row["ref_id"] for row in designs.overview(limit=50)]
+    assert designs.load(ref_id).blocks == {}
+    assert designs.block_uids(ref_id) == {}
+    assert designs.slug_of(ref_id) == "caster"
+    assert designs.provenance(ref_id=ref_id) == []
+    assert designs.header(ref_id) == ("Caster", {"description": "caster"})
+    with pytest.raises(NotFound, match="not found"):
+        designs.retire(ref_id)
+
+
+def test_a_slug_is_free_again_when_its_design_is_retired(designs: Any) -> None:
+    first = _saved(designs, "caster", SAMPLES["caster"])
+    with pytest.raises(Conflict, match="held by a live se"):
+        _new(designs, "caster")
+    designs.retire(first)
+
+    second = _new(designs, "caster")
+    assert second != first
+    assert designs.find("caster").id == second
+    assert designs.find("caster", include_retired=True).id == second
+    assert designs.find(first) is None
+    # The retired design is still found by its id, and has no slug now.
+    old = designs.find(first, include_retired=True)
+    assert (old.id, old.slug) == (first, None) and old.retired_at is not None
+    assert (designs.slug_of(first), designs.slug_of(second)) == (None, "caster")
+    assert designs.load(second).blocks == {}
+
+    # And once more: two retired designs of one slug, each found by its id.
+    designs.retire(second)
+    third = _saved(designs, "caster", SAMPLES["caster"])
+    assert set(designs.load(third).blocks) == {"fork", "hub"}
+    for retired in (first, second):
+        assert designs.find(retired, include_retired=True).id == retired
+    mine = [r.id for r in designs.newest(limit=50) if r.slug == "caster"]
+    assert mine == [third]
+
+
+def test_a_design_that_is_not_there(designs: Any) -> None:
+    """What each operation answers for an id no design has. The writes of
+    the title and the meta do nothing, as an UPDATE of no row does; a save
+    and a retire refuse."""
+    nothing = _new(designs, "last") + 1000
+    assert designs.find(nothing) is None
+    assert designs.header(nothing) is None
+    assert designs.slug_of(nothing) is None
+    assert designs.block_uids(nothing) == {}
+    assert designs.load(nothing).blocks == {}
+    assert designs.provenance(ref_id=nothing) == []
+    designs.stamp_meta(nothing, {"k": 1})
+    designs.merge_meta(nothing, {"k": 1})
+    designs.set_header(nothing, title="T", meta={})
+    with designs.mutation(nothing) as tx:
+        assert designs.load(nothing, tx=tx).blocks == {}
+        assert designs.header(nothing, tx=tx) is None
+        designs.merge_meta(nothing, {"k": 1}, tx=tx)
+    assert designs.find(nothing) is None and designs.header(nothing) is None
+    with pytest.raises(NotFound):
+        designs.retire(nothing)
+    with pytest.raises((NotFound, psycopg.errors.ForeignKeyViolation)):
+        designs.save(ref_id=nothing, tree=_sample("caster"), card_text="card")
+
+
+# ── a unit of work on one design ─────────────────────────────────────────
+
+
+def test_a_mutation_keeps_the_tree_and_the_meta_together(designs: Any) -> None:
+    ref_id = _saved(designs, "caster", SAMPLES["caster"])
+    with designs.mutation(ref_id) as tx:
+        tree = designs.load(ref_id)
+        apply_ops(tree, copy.deepcopy(EDITS["caster"]))
+        designs.merge_meta(ref_id, {"flatpack": {"t": 3}}, tx=tx)
+        assert designs.header(ref_id, tx=tx)[1]["flatpack"] == {"t": 3}
+        designs.save(ref_id=ref_id, tree=tree, card_text="card", tx=tx)
+        # What the unit wrote is read back inside it, uids and all.
+        inside = designs.load(ref_id, tx=tx)
+        assert set(inside.blocks) == {"fork", "hub", "cap"}
+        assert inside.blocks["cap"].uid == tree.blocks["cap"].uid
+    assert set(designs.load(ref_id).blocks) == {"fork", "hub", "cap"}
+    assert designs.header(ref_id)[1]["flatpack"] == {"t": 3}
+
+
+def test_a_mutation_that_fails_leaves_the_design_as_it_was(designs: Any) -> None:
+    ref_id = _saved(designs, "caster", SAMPLES["caster"])
+    before = (_json(designs.load(ref_id)), designs.header(ref_id))
+
+    class Stop(Exception):
+        pass
+
+    with pytest.raises(Stop), designs.mutation(ref_id) as tx:
+        tree = designs.load(ref_id)
+        apply_ops(tree, copy.deepcopy(EDITS["caster"]))
+        designs.merge_meta(ref_id, {"flatpack": {"t": 3}}, tx=tx)
+        designs.save(ref_id=ref_id, tree=tree, card_text="card", tx=tx)
+        raise Stop
+    assert (_json(designs.load(ref_id)), designs.header(ref_id)) == before
+
+
+# ── the document store alone ─────────────────────────────────────────────
+
+
+def test_a_design_is_one_document_beside_the_index() -> None:
+    documents = MemoryDocuments()
+    designs = DocumentHost(documents).designs
+    ref_id = _saved(designs, "caster", SAMPLES["caster"])
+    assert documents.names() == ["designs/caster/design.json", "designs/index.json"]
+
+    index = documents.read("designs/index.json").json
+    assert index["folders"] == {str(ref_id): "caster"}
+    assert index["next_id"] == ref_id + 1
+    design = documents.read("designs/caster/design.json").json
+    assert (design["id"], design["slug"], design["card"]) == (
+        ref_id,
+        "caster",
+        "card of caster",
+    )
+    assert design["tree"]["format"] == persist.TREE_JSON_FORMAT
+    uids = [block["uid"] for block in design["tree"]["blocks"]]
+    assert index["next_uid"] == max(uids) + 1
+
+    other = DocumentHost(documents, prefix="library/parts").designs
+    _new(other, "caster")
+    assert "library/parts/caster/design.json" in documents.names("library/")
+
+
+def test_a_mutation_writes_the_design_once() -> None:
+    documents = MemoryDocuments()
+    designs = DocumentHost(documents).designs
+    ref_id = _saved(designs, "caster", SAMPLES["caster"])
+    del documents.log[:]
+    with designs.mutation(ref_id) as tx:
+        tree = designs.load(ref_id)
+        designs.merge_meta(ref_id, {"k": 1}, tx=tx)
+        designs.save(ref_id=ref_id, tree=tree, card_text="card", tx=tx)
+        assert documents.log == []
+    assert documents.log == [("write", "designs/caster/design.json")]
+
+    del documents.log[:]
+    with designs.mutation(ref_id):
+        designs.load(ref_id)
+    assert documents.log == []
+
+
+def test_a_write_under_a_mutation_makes_it_fail_and_wins() -> None:
+    """Documents have no lock. The unit of work that finds the design
+    changed since it read it is the one that fails."""
+    designs = _documents_store()
+    ref_id = _saved(designs, "caster", SAMPLES["caster"])
+    with pytest.raises(RevisionConflict), designs.mutation(ref_id) as tx:
+        tree = designs.load(ref_id)
+        designs.stamp_meta(ref_id, {"by": "another writer"})
+        apply_ops(tree, copy.deepcopy(EDITS["caster"]))
+        designs.save(ref_id=ref_id, tree=tree, card_text="card", tx=tx)
+    assert designs.header(ref_id)[1]["by"] == "another writer"
+    assert set(designs.load(ref_id).blocks) == {"fork", "hub"}
+
+
+def test_what_the_document_store_refuses() -> None:
+    designs = _documents_store()
+    ref_id = _new(designs, "box")
+    for slug in ("../box", "a/b", "", ".hidden", "with space"):
+        with pytest.raises(BadInput, match="cannot name a folder"):
+            _new(designs, slug)
+        assert designs.find(slug) is None
+    assert designs.fills("load", "save", "mutation", "overview")
+    assert not designs.fills("completion_snapshot")
+    with pytest.raises(NotSetUp, match="completion_snapshot is not set up"):
+        designs.completion_snapshot(ref_id)
+
+
+def test_a_retired_design_keeps_the_tree_it_had() -> None:
+    """Beside the live tree, which is empty from then on. A later design of
+    the slug moves the retired one aside."""
+    documents = MemoryDocuments()
+    designs = DocumentHost(documents).designs
+    first = _saved(designs, "caster", SAMPLES["caster"])
+    designs.retire(first)
+    retired = documents.read("designs/caster/design.json").json
+    assert retired["tree"] is None
+    assert [b["name"] for b in retired["retired_tree"]["blocks"]] == ["fork", "hub"]
+
+    second = _new(designs, "caster")
+    assert documents.names("designs/caster/") == [
+        "designs/caster/design.json",
+        f"designs/caster/retired-{first}.json",
+    ]
+    assert documents.read("designs/caster/design.json").json["id"] == second
+    aside = documents.read(f"designs/caster/retired-{first}.json").json
+    assert aside == {**retired, "slug": None, "slug_was": "caster"}
+
+
+class _Records:
+    """The records of a host as far as a store of designs asks for them:
+    ``(kind, id or slug) → meta`` of the records that are there."""
+
+    def __init__(self, kept: dict[tuple[str, int | str], dict[str, Any]]) -> None:
+        self.kept = kept
+        self.asked: list[tuple[str, int | str]] = []
+
+    def fills(self, *operations: str) -> bool:
+        return set(operations) <= {"get"}
+
+    def get(self, kind: str, id: int | str, **_: Any) -> Any:
+        self.asked.append((kind, id))
+        meta = self.kept.get((kind, id))
+        return SimpleNamespace(id=id, meta=meta) if meta is not None else None
+
+
+class _HostWithRecords(Host):
+    """Designs as documents in a host that keeps records of other kinds."""
+
+    def __init__(self, records: _Records) -> None:
+        self.records = records
+        self.designs = DocumentDesigns(MemoryDocuments(), self)
+
+
+_HOLDER: list[dict[str, Any]] = [
+    {"op": "add_block", "name": "tube"},
+    {"op": "set_binding", "block": "tube", "kind": "structure", "design": "cnt-10-10"},
+    {"op": "add_block", "name": "rod"},
+    {"op": "set_binding", "block": "rod", "kind": "structure", "design": "gone"},
+]
+
+
+def test_a_retired_design_leaves_the_structures_it_bound() -> None:
+    """The SQL store retires the structures only this design bound. This
+    store retires none and says which are still there."""
+    host = _HostWithRecords(_Records({("structure", "cnt-10-10"): {"version": 1}}))
+    ref_id = _saved(host.designs, "holder", _HOLDER)
+    assert host.designs.retire(ref_id) == (2, [], {"cnt-10-10": STRUCTURE_STAYS})
+
+    alone = _documents_store()
+    assert alone.retire(_saved(alone, "holder", _HOLDER)) == (2, [], {})
+
+
+def test_a_measurand_is_named_after_its_record() -> None:
+    """A measure keeps the id of its measurand and the slug it had. Where
+    the host keeps records the name shown is the record's, as it is after
+    ``persist.load_tree``; a record that is gone leaves the slug kept."""
+    records = _Records({("taxon", 7): {"slug": "wall-rate"}})
+    designs = _HostWithRecords(records).designs
+    tree = _built(
+        [
+            {"op": "add_block", "name": "cell"},
+            *(
+                {"op": "add_measure", "block": "cell", "name": name, "value": 1.0}
+                for name in ("k1", "k2", "k3", "k4")
+            ),
+        ]
+    )
+    for position, taxon in enumerate((7, 7, 8, None)):
+        tree.measures[position] = replace(
+            tree.measures[position],
+            measurand="rate" if taxon is not None else None,
+            measurand_ref=taxon,
+        )
+    ref_id = _new(designs, "cell")
+    designs.save(ref_id=ref_id, tree=tree, card_text="card")
+
+    del records.asked[:]
+    loaded = designs.load(ref_id)
+    assert [
+        (m.measurand, m.measurand_ref, m.measurand_live) for m in loaded.measures
+    ] == [
+        ("rate", 7, "wall-rate"),
+        ("rate", 7, "wall-rate"),
+        ("rate", 8, None),
+        (None, None, None),
+    ]
+    assert [asked for asked in records.asked if asked[0] == "taxon"] == [
+        ("taxon", 7),
+        ("taxon", 8),
+    ]
+
+
+def test_a_tree_of_a_document_host_is_wired_to_that_host() -> None:
+    """A template of another design resolves through the same store, and a
+    need the host does not fill says so where it is asked for."""
+    designs = _documents_store()
+    _saved(designs, "lib", [{"op": "add_block", "name": "w", "envelope": "box:w1d1h1"}])
+    ref_id = _saved(designs, "user", [{"op": "add_block", "name": "x"}])
+    tree = designs.load(ref_id)
+    assert tree.foreign is not None
+    assert set(tree.foreign("lib").blocks) == {"w"}
+    assert tree.foreign("no-such-design") is None
+    assert tree.field_loader is None
+    with pytest.raises(NotSetUp, match="keeps no records"):
+        tree.structure_versions("cnt-10-10")
+
+
+# ── named documents ──────────────────────────────────────────────────────
+
+
+@pytest.fixture(params=["memory"])
+def documents(request: pytest.FixtureRequest) -> Any:
+    """Every implementation of ``precis_se.host.Documents`` there is."""
+    return MemoryDocuments()
+
+
+def test_a_write_names_the_revision_it_expects(documents: Any) -> None:
+    first = documents.write_json("a/b.json", {"n": 1}, expect=None)
+    with pytest.raises(RevisionConflict):
+        documents.write_json("a/b.json", {"n": 2}, expect=None)
+    second = documents.write_json("a/b.json", {"n": 2}, expect=first)
+    assert second != first
+    with pytest.raises(RevisionConflict):
+        documents.write_json("a/b.json", {"n": 3}, expect=first)
+    with pytest.raises(RevisionConflict):
+        documents.write_json("a/new.json", {}, expect=first)
+    assert documents.read("a/b.json").json == {"n": 2}
+    assert documents.read("a/b.json").revision == second
+    third = documents.write_json("a/b.json", {"n": 4}, expect=ANY_REVISION)
+    assert third not in (first, second)
+    documents.write_json("a/new.json", [1], expect=ANY_REVISION)
+    assert documents.read("a/new.json").json == [1]
+
+
+def test_a_document_is_json_or_bytes(documents: Any) -> None:
+    documents.write_json("d.json", {"k": [1, 2.5, None, "s"]}, expect=None)
+    documents.write_bytes("d.bin", b"\x00\xff", expect=None)
+    as_json, as_bytes = documents.read("d.json"), documents.read("d.bin")
+    assert (as_json.json, as_json.data) == ({"k": [1, 2.5, None, "s"]}, None)
+    assert (as_bytes.json, as_bytes.data) == (None, b"\x00\xff")
+    assert documents.read("nothing.json") is None
+
+
+def test_what_is_read_is_not_what_the_writer_holds(documents: Any) -> None:
+    value = {"k": [1]}
+    documents.write_json("d.json", value, expect=None)
+    value["k"].append(2)
+    read = documents.read("d.json").json
+    read["k"].append(3)
+    assert documents.read("d.json").json == {"k": [1]}
+
+
+def test_documents_are_listed_by_prefix_and_deleted_by_revision(
+    documents: Any,
+) -> None:
+    for path in ("b/2.json", "a/1.json", "b/1.json"):
+        documents.write_json(path, {}, expect=None)
+    assert documents.names() == ["a/1.json", "b/1.json", "b/2.json"]
+    assert documents.names("b/") == ["b/1.json", "b/2.json"]
+    revision = documents.read("b/1.json").revision
+    with pytest.raises(RevisionConflict):
+        documents.delete("b/1.json", expect="not-the-revision")
+    documents.delete("b/1.json", expect=revision)
+    assert documents.names("b/") == ["b/2.json"]
+    with pytest.raises(RevisionConflict):
+        documents.delete("b/1.json", expect=revision)
+
+
+@pytest.mark.parametrize("path", ["", "/a", "../a", "a/../b", "a//b"])
+def test_a_path_that_is_not_a_document_name_is_refused(
+    documents: Any, path: str
+) -> None:
+    with pytest.raises(ValueError, match="not a document name"):
+        documents.read(path)
+    with pytest.raises(ValueError, match="not a document name"):
+        documents.write_json(path, {}, expect=None)
