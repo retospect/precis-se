@@ -8,8 +8,10 @@
   and units of work. `precis_se.host_precis` answers them with a precis-mcp
   store and is the one module that names store operations; every other
   module asks `host_of(store)`. SQL is run in four modules. A test that
-  reads the source holds both (`tests/test_se_host_routing.py`). Nothing
-  changes for a caller.
+  reads the source holds both (`tests/test_se_host_routing.py`). Jobs and
+  model calls are named there too (`Jobs`, `Models`) and still go to
+  precis-mcp directly; the same test counts where. Nothing changes for a
+  caller.
 - **A second store of designs.** `precis_se.design_documents` keeps a
   design as one JSON document, over `precis_se.host.Documents` (a relative
   path to JSON or bytes, with a revision). It is held to the same tests as

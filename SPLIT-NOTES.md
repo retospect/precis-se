@@ -85,6 +85,12 @@ needs, each a set of named operations, 65 in all.
 Besides the needs a host gives units of work: `transaction()`, `atomic()`
 and `reading()`.
 
+Two more needs are named in the module and are not asked of a host yet,
+because the package reaches them around its handle: `Jobs` (work that runs
+after the call; the handler queues through the hub of precis-mcp) and
+`Models` (a question to a language model, through the router of precis-mcp,
+and the vector of a search query, from the embedder of the hub).
+
 The code still holds the handle it is given, which under precis-mcp is a
 store, and asks `host_of(handle).<need>.<operation>(...)`: 327 calls in 47
 modules. `host_of` hands a `Host` back unchanged and wraps anything else in
@@ -141,6 +147,13 @@ design.
   a caller wrote (16), links, tags and placement (4), jobs (2), and 12
   others. The table `HANDED_ON` in `tests/test_se_host_routing.py` counts
   each one and fails when a count changes.
+- **What goes around the handle.** Three calls queue a job through the hub,
+  three ask the model router, and the handler takes the embedder from the
+  hub. `Jobs` and `Models` in `precis_se.host` name what a host would have
+  to give instead; nothing asks a host for them yet. The hub itself is
+  named in four modules (the handler is made with it; the design chat and
+  the pages run se calls through it). The table `AROUND` in the same test
+  counts all of it.
 - **Imports.** 700 import statements name modules of precis-mcp: the cad
   kernel (`precis.cad`, 200 in 51 files), `precis.structure` (68 in 26),
   `hexfold` (76), `precis.utils` (63), `precis.errors` (47), and the rest

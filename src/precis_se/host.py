@@ -44,12 +44,28 @@ its caller holds (precis-mcp's store today) and asks ``host_of(store)`` for
 the need. A :class:`Host` passes through :func:`host_of` unchanged, so the
 same code runs on a host that is not a precis-mcp store.
 
-Not behind this module, and imported from precis-mcp where they are used:
-the job types and their context (``precis.workers``), the model router
-(``precis.utils.llm``), the states, history and scenarios of a design
-(``precis.design``), the web app (``precis_web``), and the handlers of
-other kinds that a few modules call directly. Where the package hands its
-handle to a function of precis-mcp, that function needs a precis-mcp store.
+Two more needs are named here and are not attributes of :class:`Host`
+yet. The package reaches them around its handle, so only precis-mcp serves
+them today:
+
+==========  ===============  =============================================
+``jobs``    :class:`Jobs`    work that runs after the call. Queued through
+                             the hub of precis-mcp
+                             (``hub.sibling("job").put``); the job types
+                             and their context are ``precis.workers``
+``models``  :class:`Models`  a question to a language model
+                             (``precis.utils.llm.router.route``) and the
+                             vector of a search query (the embedder of the
+                             hub)
+==========  ===============  =============================================
+
+Not behind this module either, and imported from precis-mcp where they are
+used: the states, history and scenarios of a design (``precis.design``),
+the web app (``precis_web``), and the handlers of other kinds that a few
+modules call directly. Where the package hands its handle to a function of
+precis-mcp, that function needs a precis-mcp store.
+``tests/test_se_host_routing.py`` counts every such place, and every place
+that goes around the handle.
 """
 
 from __future__ import annotations
@@ -477,6 +493,71 @@ def host_of(handle: Any) -> Host:
 
         _wrap = PrecisHost
     return _wrap(handle)
+
+
+# ── named, and not asked of a host yet ───────────────────────────────────
+
+
+class Jobs(Need, Protocol):
+    """Work the host runs after the call that asks for it.
+
+    Declared, and not an attribute of :class:`Host`: the handler queues
+    through the hub of precis-mcp, which the handle does not reach (module
+    docstring)."""
+
+    def queue(
+        self,
+        *,
+        job_type: str,
+        executor: str,
+        parent_id: int,
+        params: dict[str, Any],
+        idem_key: str,
+    ) -> Any:
+        """Queue one job under the record ``parent_id``. A second request
+        with the same ``idem_key`` queues nothing. The answer has a
+        ``body`` to show to the caller."""
+        ...
+
+    def record(
+        self,
+        *,
+        job_type: str,
+        executor: str,
+        title: str,
+        status: str,
+        tx: Tx | None = None,
+    ) -> Any:
+        """Keep the record of work that was done elsewhere and is not to
+        be run."""
+        ...
+
+
+class Models(Need, Protocol):
+    """The models the host can ask.
+
+    Declared, and not an attribute of :class:`Host`: the three callers ask
+    the router of precis-mcp, which takes no handle, and the handler takes
+    the embedder from the hub (module docstring)."""
+
+    def ask(
+        self,
+        *,
+        tier: str,
+        source: str,
+        prompt: str,
+        ref_id: int | None = None,
+        **options: Any,
+    ) -> Any:
+        """One question to a language model. ``tier`` says how strong a
+        model it takes; ``source`` says what asks, and the spend is booked
+        on it and on the record ``ref_id``. The answer has ``text``,
+        ``data`` and ``error``."""
+        ...
+
+    def embed(self, text: str) -> Any:
+        """The vector of a search query, as :meth:`Text.search` takes it."""
+        ...
 
 
 # ── named documents ──────────────────────────────────────────────────────

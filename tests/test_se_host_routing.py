@@ -14,6 +14,10 @@ These tests read the source of the package and hold four lines:
    :data:`HANDED_ON`. That table is the rest of the way to a package that
    runs without precis-mcp: each row is a function that takes a store and
    has no operation in ``precis_se.host`` yet.
+5. What goes around the handle is counted in :data:`AROUND`: the hub of
+   precis-mcp, the model router and the embedder. ``precis_se.host`` names
+   the two needs behind them (``Jobs``, ``Models``); no host is asked for
+   them yet.
 
 Each table is exact. A new use fails the test; so does a pin that nothing
 needs any more, so the tables stay the truth.
@@ -113,6 +117,32 @@ HANDED_ON: dict[str, int] = {
     "precis.utils.eye_render._rings": 1,
     "precis_web.relax_provenance.bound_structures": 1,
     "precis_web.relax_provenance.structure_relax": 1,
+}
+
+
+#: What the package reaches around its handle, and in which module how
+#: often.
+AROUND: dict[str, dict[str, int]] = {
+    # hub.sibling("job").put(...): the handler queues its three job types
+    "a job is queued through the hub": {"handler.py": 3},
+    # precis.utils.llm.router.route(LlmRequest(...))
+    "a language model is asked": {
+        "atomic/propose.py": 1,
+        "web/design_turn.py": 1,
+        "web/routes/blocktree_view.py": 1,
+    },
+    # embed_query(self.embedder, q): the three searches of the handler,
+    # and the line that takes the embedder from the hub (read and kept)
+    "the embedder of the hub is read": {"handler.py": 5},
+    # any other use of the hub: the handler is made with it and hands it
+    # to the literature view, which searches the paper kind; the design
+    # chat and the pages run se calls through it
+    "the hub is named": {
+        "atomic/render.py": 1,
+        "handler.py": 9,
+        "web/design_turn.py": 13,
+        "web/routes/blocktree_view.py": 4,
+    },
 }
 
 
@@ -217,3 +247,32 @@ def test_the_handle_is_handed_to_the_functions_that_are_counted() -> None:
             if origin is not None and _outside(origin):
                 found[".".join([origin, *reversed(attributes)])] += 1
     assert dict(found) == HANDED_ON
+
+
+def test_what_goes_around_the_handle_is_counted() -> None:
+    found: dict[str, Counter[str]] = {reach: Counter() for reach in AROUND}
+    for rel, tree in _modules():
+        routers = {
+            alias.asname or alias.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+            and node.module == "precis.utils.llm.router"
+            for alias in node.names
+            if alias.name == "route"
+        }
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                callee = node.func
+                if isinstance(callee, ast.Attribute) and callee.attr == "sibling":
+                    kind = node.args[0].value if node.args else None  # type: ignore[attr-defined]
+                    assert kind == "job", f"{rel}: a kind reached through the hub"
+                    found["a job is queued through the hub"][rel] += 1
+                if isinstance(callee, ast.Name) and callee.id in routers:
+                    found["a language model is asked"][rel] += 1
+            if isinstance(node, ast.Attribute) and node.attr == "embedder":
+                found["the embedder of the hub is read"][rel] += 1
+            if _last_name(node) in ("hub", "_hub") and isinstance(
+                node, (ast.Name, ast.Attribute)
+            ):
+                found["the hub is named"][rel] += 1
+    assert {reach: dict(counts) for reach, counts in found.items()} == AROUND
