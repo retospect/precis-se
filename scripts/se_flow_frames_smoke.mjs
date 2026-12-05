@@ -10,7 +10,7 @@ import { dirname, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const F = await import(resolve(here, '../src/precis_web/static/se-flow-frames.js'));
+const F = await import(resolve(here, '../src/precis_se/web/static/se-flow-frames.js'));
 
 const b64 = (typed) => Buffer.from(typed.buffer, typed.byteOffset, typed.byteLength).toString('base64');
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg}: ${a} != ${b}`);

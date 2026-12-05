@@ -7,7 +7,7 @@
 <!-- our own overrides for the vendored chrome above (gr337753/gr337747/
      gr337752/gr340029/gr340030) -- NEVER edit the vendored stylesheet
      itself. -->
-<link rel="stylesheet" href="/static/blocktree-3d-overrides.css" />
+<link rel="stylesheet" href="/ext/se/blocktree-3d-overrides.css" />
 
 <div class="flex items-center gap-3 mb-4">
   {{ drive_back(kind, kind_label) }}
@@ -417,7 +417,7 @@
 </script>
 {% endif %}
 <script type="module">
-  import { blocktreeViewer3D } from "/static/blocktree-3d.js";
+  import { blocktreeViewer3D } from "/ext/se/blocktree-3d.js";
   blocktreeViewer3D({
     viewerEl: document.getElementById("bt3d-viewer"),
     topologyEl: document.getElementById("bt3d-topology"),

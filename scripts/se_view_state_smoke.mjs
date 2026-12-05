@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { createObjectVisibility, createLatest } = await import(
-  resolve(here, '../src/precis_web/static/se-view-state.js')
+  resolve(here, '../src/precis_se/web/static/se-view-state.js')
 );
 
 // One eye state, consulted by every renderer; absent paths default shown.

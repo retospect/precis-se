@@ -1,7 +1,7 @@
 // blocktree-3d.js — the se/nm 3D reader's client glue (round 2a,
 // gr335242 comment 5 / spec me628672, the §5.8 viewer requirements).
 // Server side builds the whole bundle
-// (precis_web.blocktree_3d.build_scene, served as scene3d.json); this
+// (precis_se.web.blocktree_3d.build_scene, served as scene3d.json); this
 // file only wires the vendored three-cad-viewer to it and links the
 // topology panel — no geometry/traversal logic lives here.
 //
@@ -26,7 +26,7 @@
 //
 // gr340030 adds a scale-bar overlay (see the "display scale" section
 // near the bottom): the server's own display-scale multiplier
-// (``scene.scale`` — precis_web.blocktree_3d.scene_scale) means an
+// (``scene.scale`` — precis_se.web.blocktree_3d.scene_scale) means an
 // on-screen length carries no real-world meaning by itself; the overlay
 // reads the vendored camera's live zoom to convert a screen-pixel
 // length back to real SI metres.
@@ -47,7 +47,7 @@ import {
 import { createMoleculeCore } from "/static/molecule-core.js";
 import { createSEHost, createMoleculeMarkers, focusMoleculePoints } from "/static/molecule-host.js";
 import { renderTopologyCloud } from "/static/topology-cloud.js";
-import { createObjectVisibility, createLatest } from "/static/se-view-state.js";
+import { createObjectVisibility, createLatest } from "/ext/se/se-view-state.js";
 
 //: Amber = a partner of the selection, sky blue = the selection itself.
 const HIGHLIGHT_COLOUR = "#f59e0b";
@@ -80,7 +80,7 @@ function findPart(root, path) {
 //
 // The ancestor chain is kept for a hard reason, not for looks: an `id`
 // MUST equal the "/"-join of the `name`s above it
-// (precis_web/blocktree_3d.py's module docstring), and the ids here are
+// (precis_se/web/blocktree_3d.py's module docstring), and the ids here are
 // absolute from the design root. Re-rooting the subtree — returning the
 // `fork` node as the new root — would leave every retained id reading
 // `/Structural envelopes/fork/...` while the vendored treeview rebuilt
@@ -106,7 +106,7 @@ function isolateSubtree(root, name) {
 // A topology node id is `B<block_uid>` (blocktree_3d.topology_nodes) —
 // the SAME stable uid every block node in `data.shapes` now carries as
 // its own explicit `uid` FIELD (viewer-toggles fix,
-// precis_web/blocktree_3d.py's module docstring: `id` is a NAME path —
+// precis_se/web/blocktree_3d.py's module docstring: `id` is a NAME path —
 // what the vendored treeview/nestedGroup both key off — so it's no
 // longer where identity lives; `uid` is). Resolving a uid back to a 3D
 // path is still just a reverse tree walk, no lookup table. Prefers a
@@ -367,7 +367,7 @@ function _fitShellHeight(shellEl) {
 
 // ── scale bar overlay (gr340030) ────────────────────────────────────────
 //
-// precis_web.blocktree_3d.scene_scale multiplies every emitted coordinate
+// precis_se.web.blocktree_3d.scene_scale multiplies every emitted coordinate
 // by a power-of-ten display-only factor (a nanometre-scale design would
 // otherwise sit outside three.js's comfortable camera range) — so an
 // on-screen length carries no real-world meaning by itself once that's
@@ -656,7 +656,7 @@ function _download(blob, filename) {
 // scene3d.json's own ``Shapes`` tree only ever carries box/solid envelope
 // geometry — an atomic block's real atoms/bonds/scaffold-deviation are a
 // different shape (per-atom arrays, not a mesh tree) served separately by
-// ``atomic3d.json`` (:func:`precis_web.routes.blocktree_view.
+// ``atomic3d.json`` (:func:`precis_se.web.routes.blocktree_view.
 // _atomic3d_response`), so a plain (non-atomic) design fetches none of
 // this. The slider LERPs every atom/bond/surface vertex between the raw
 // atomic positions and the Taubin-smoothed ones the server already
@@ -872,7 +872,7 @@ async function _setupAtomicOverlay(viewer, atomicUrl, smoothEls, sceneShapes, pr
 
 // ── load-time id/name path invariant self-check ─────────────────────────
 //
-// precis_web/blocktree_3d.py's module docstring: the id/name path
+// precis_se/web/blocktree_3d.py's module docstring: the id/name path
 // divergence this whole module now guards against (module docstring —
 // every emitted `id` must equal the "/"-join of `name`s from the root)
 // sat behind a FULLY GREEN test suite and produced ZERO console output
@@ -914,7 +914,7 @@ function _checkPathInvariant(viewer, shapes) {
     if (missingFromGroups.length === 0 && stateOnlyKeys.length === 0) return;
     const sample = (arr) => arr.slice(0, 5).join(", ");
     console.error(
-      "blocktree-3d: id/name path invariant violated (precis_web/blocktree_3d.py's module docstring)" +
+      "blocktree-3d: id/name path invariant violated (precis_se/web/blocktree_3d.py's module docstring)" +
         " — tree visibility toggles will be silently inert.",
       `${missingFromGroups.length} emitted id(s) missing from viewer._rendered.nestedGroup.groups` +
         (missingFromGroups.length ? ` (e.g. ${sample(missingFromGroups)})` : "") +
@@ -1412,7 +1412,7 @@ export async function blocktreeViewer3D({
     tintSelection(primaryPath);
     repaint();
     // The path's own last segment is now the block's NAME (viewer-toggles
-    // fix, precis_web/blocktree_3d.py's module docstring — id is a "/"-
+    // fix, precis_se/web/blocktree_3d.py's module docstring — id is a "/"-
     // joined name chain), not its uid, so the topology-cloud node
     // id (`B<uid>`) has to come off the part's own `uid` field instead of
     // being parsed back out of the path.
@@ -2435,7 +2435,7 @@ export async function blocktreeViewer3D({
   //
   // ``c.path`` is now the SAME name-derived path the vendored treeview
   // resolves internally (viewer-toggles fix,
-  // precis_web/blocktree_3d.py's module docstring) — before that fix,
+  // precis_se/web/blocktree_3d.py's module docstring) — before that fix,
   // ``c.path`` carried the old uid-suffixed scheme, so every ``setState``
   // call here silently missed (``findNodeByPath`` walks by ``name``,
   // never found a segment matching a uid) and this checkbox was as inert

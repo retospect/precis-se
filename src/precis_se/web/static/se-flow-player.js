@@ -19,7 +19,7 @@ import {
   residenceRange,
   sceneY,
   speedRange,
-} from "/static/se-flow-frames.js";
+} from "/ext/se/se-flow-frames.js";
 
 const TRAIL_FRAMES = 6;
 const FLOOR_COLOUR = new THREE.Color(0xd9dde3);

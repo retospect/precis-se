@@ -86,7 +86,7 @@ port carrying a pose of its own. ``view='sweep'`` budget-bounds the cross
 product of states, and :func:`precis.design.states.state_carrying_uids`
 decides which blocks enter it. ``SeHandler.edit(turn=)`` stamps the
 originating web chat turn onto the revision row; the apply policy by op class
-is :mod:`precis_web.design_turn`'s.
+is :mod:`precis_se.web.design_turn`'s.
 """
 
 from __future__ import annotations
@@ -1218,7 +1218,7 @@ class SeHandler(Handler):
         **_kw: Any,
     ) -> Response:
         """``turn`` is the workbench chat turn this edit came from
-        (``<conv-slug>~<block ordinal>``, :mod:`precis_web.design_turn`),
+        (``<conv-slug>~<block ordinal>``, :mod:`precis_se.web.design_turn`),
         stamped onto the revision row; ``None`` for every other caller."""
         if id is None or not str(id).strip():
             raise BadInput('create {"path": "se/edit"} requires id= (the design slug)')

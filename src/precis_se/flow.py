@@ -25,7 +25,7 @@ re-dimensionalises the same shape). Over :data:`PAYLOAD_CAP_BYTES` the
 payload subsamples particles first, then frames, and says by how much.
 The run splits into :func:`flow_chamber` (envelope → Domain, the costly
 half), :func:`flow_trace` and :func:`flow_scale` so the web Flow tab
-(``precis_web/routes/se_flow.py``) can memoise the first two.
+(``precis_se/web/routes/se_flow.py``) can memoise the first two.
 
 **Measures through COMPUTERS.** A *chamber spec* is a pocket whose
 ``shape`` is the ``flow:`` token —

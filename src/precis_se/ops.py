@@ -976,8 +976,8 @@ def compose_world_pose(tree: SeTree) -> None:
     world placement just went stale because an ancestor moved.
 
     Top-down from every block, memoized in ``resolved`` — the ``visited``-
-    guard idiom :func:`~precis_web.blocktree_svg.plan_visibility` and
-    :func:`~precis_web.blocktree_3d.build_shapes_node` both use for the
+    guard idiom :func:`~precis_se.web.blocktree_svg.plan_visibility` and
+    :func:`~precis_se.web.blocktree_3d.build_shapes_node` both use for the
     same reason: a stored parent cycle (hand-corrupted data; ``add_block``/
     ``instance_block`` refuse one at write time, but nothing stops a
     hand-edited row) must not hang this walk. A name seen twice while it
@@ -4603,7 +4603,7 @@ def _op_remove_domain(tree: SeTree, op: dict[str, Any]) -> None:
     """Drop one domain from a strand's route — ``strand=`` + ``ord=``.
 
     Destructive by the ``remove_`` prefix rule
-    (:data:`precis_web.design_turn.DESTRUCTIVE_SE_OPS` derives off the live
+    (:data:`precis_se.web.design_turn.DESTRUCTIVE_SE_OPS` derives off the live
     roster), so it is a human-Apply proposal in the web turn. The rest of
     the route closes up behind it (:func:`_renumber`)."""
     # Lenient on the strand token the way ``remove_threading`` is: a domain

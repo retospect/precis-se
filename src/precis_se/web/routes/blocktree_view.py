@@ -3,7 +3,7 @@ its own transcription pass; the spec of record is prod gripe gr335242,
 items 1-3): project a design's posed envelope union to SVG, isolate a
 named subtree, and step through a discrete abstraction ladder. Built as
 a kind-keyed adapter table over the shared projector
-(:mod:`precis_web.blocktree_svg`) because it served ``se`` *and* ``nm``
+(:mod:`precis_se.web.blocktree_svg`) because it served ``se`` *and* ``nm``
 — both :mod:`precis.blocktree` subclasses carrying the same L1
 envelope/pose triple (module docstring there). The nm→se merge
 (docs/backlog/nm-se-merge.md) retired that kind, so ``se`` is the only
@@ -19,14 +19,14 @@ through it.
   named abstraction ladder, default 'refined'), ``isolate`` (a block
   name — render only its subtree, recentred), ``overrides`` (round 2a —
   ``"name:level, name2:level2"``, per-subtree level override; see
-  :mod:`precis_web.blocktree_svg`'s ``plan_visibility`` docstring).
+  :mod:`precis_se.web.blocktree_svg`'s ``plan_visibility`` docstring).
   None of the three reload the page any more: the 3D reader swaps the
   scene in place (live-scene slice), and they persist in the URL only so
   a link still reproduces the view.
 * ``GET  /se/{slug}/scene3d.json`` —
   the data the 3D page fetches: the viewer's own ``Shapes`` tree plus
   the connectivity/explode/mermaid side data
-  (:class:`~precis_web.blocktree_3d.Scene3D`). Refetched in place
+  (:class:`~precis_se.web.blocktree_3d.Scene3D`). Refetched in place
   whenever ``level``/``overrides`` change; ``isolate`` is accepted and
   IGNORED here, because the page filters the scene it already holds
   rather than paying a rebuild (see :func:`se_scene3d`). ``?meshes=1``
@@ -48,7 +48,7 @@ through it.
   SVG-projection-only, so absent from the 3D/``/2d`` page URLs above.
 
 Round 2a added the three-cad-viewer 3D route (gr335242 comment 5 / spec
-§5.8) off the same shared plan (:mod:`precis_web.blocktree_3d`, kept
+§5.8) off the same shared plan (:mod:`precis_se.web.blocktree_3d`, kept
 SEPARATE from the SVG projection math but sharing
 ``plan_visibility``/``children_map`` so the level ladder, isolation, and
 override behave identically in both readers) — gr337745 later promoted
@@ -82,7 +82,7 @@ the tree from the ``rev-N`` ``design_checkpoints`` snapshot the handler
 took at that save (:func:`precis_se.persist.tree_from_json`); the blocks
 that differ from N−1 — added, or with a changed pose/rot/envelope/parent,
 matched by block ``uid`` — come back as ``changed_uids`` and are tinted in
-the Shapes tree (:func:`precis_web.blocktree_3d.tint_blocks`). The page's
+the Shapes tree (:func:`precis_se.web.blocktree_3d.tint_blocks`). The page's
 "Revision N" panel lists that diff, the recorded ops and the chat ``turn``;
 a past revision is read-only (no argue box). A design saved before the
 record existed shows one position, "current, no record". Scrubbing does
@@ -175,10 +175,8 @@ from precis_se.handler import validate_findings as se_validate_findings
 from precis_se.ops import effective_envelope as se_effective_envelope
 from precis_se.ops import effective_ports as se_effective_ports
 from precis_se.pick import atom_hover_names
-from precis_surface.relax import angle_dev_by_atom, theta_p_by_atom
-from precis_surface.revolution import revolve
-from precis_web import design_chat, design_turn, relax_provenance
-from precis_web.blocktree_3d import (
+from precis_se.web import design_turn
+from precis_se.web.blocktree_3d import (
     CHANGED_COLOUR,
     RealizedMeshFn,
     Scene3D,
@@ -187,7 +185,7 @@ from precis_web.blocktree_3d import (
     tint_blocks,
     tool_volume_group,
 )
-from precis_web.blocktree_svg import (
+from precis_se.web.blocktree_svg import (
     AXES,
     COLOUR_CHANNELS,
     LEVELS,
@@ -203,8 +201,11 @@ from precis_web.blocktree_svg import (
     render_svg,
     validator_summary,
 )
+from precis_se.web.routes import se_print
+from precis_surface.relax import angle_dev_by_atom, theta_p_by_atom
+from precis_surface.revolution import revolve
+from precis_web import design_chat, relax_provenance
 from precis_web.deps import get_store, record_drive_open, templates
-from precis_web.routes import se_print
 from precis_web.timefmt import ago as _ago
 
 if TYPE_CHECKING:
@@ -309,7 +310,7 @@ def _se_connect_colour(c: Any) -> str:
 def _se_member_facts(tree: Any) -> dict[str, dict[str, Any]]:
     """Per-member facts for the topology panel's hover, keyed by the
     stability report's ``subject`` (``a.port—b.port`` — the same key
-    :attr:`~precis_web.blocktree_3d.ConnLine.subject` carries, so the
+    :attr:`~precis_se.web.blocktree_3d.ConnLine.subject` carries, so the
     client joins rather than parses).
 
     ONLY what a solve actually produced (spec slice 1's honesty rule —
@@ -548,7 +549,7 @@ def _se_validate_panel(store: Store, tree: Any, ref_id: int) -> dict[str, Any]:
 def _se_block_findings(tree: Any) -> dict[str, list[dict[str, Any]]]:
     """Validator findings for the topology panel, bucketed by the BLOCK
     each concerns (:func:`_se_finding_blocks`) and keyed by block
-    ``name`` — the same key :class:`~precis_web.blocktree_3d.TopoNode`
+    ``name`` — the same key :class:`~precis_se.web.blocktree_3d.TopoNode`
     carries, so the client joins by name with no separate lookup.
 
     Sibling to :func:`_se_member_facts` (same seam: kind-specific
@@ -571,7 +572,7 @@ def _se_block_findings(tree: Any) -> dict[str, list[dict[str, Any]]]:
 
 
 #: The 3D/mermaid connectivity overlay's own small colour vocabulary —
-#: distinct from :func:`~precis_web.blocktree_svg.force_colour`'s tie/
+#: distinct from :func:`~precis_se.web.blocktree_svg.force_colour`'s tie/
 #: strut/neutral triple (that one needs a computed self-stress sign this
 #: overlay doesn't have; this is just "kinematic (se's axial) vs a plain
 #: attachment").
@@ -721,7 +722,7 @@ def _se_template_resolved(tree: Tree[BlockNode, Any], node: Any) -> Any:
 
 def _se_component_leaf_names(names: list[str]) -> list[str]:
     """Viewer-safe unique component leaf names. A leaf id is the
-    "/"-join of names (:mod:`precis_web.blocktree_3d`'s hard invariant),
+    "/"-join of names (:mod:`precis_se.web.blocktree_3d`'s hard invariant),
     so a literal "/" in a component name is unsplittable — mapped to the
     look-alike division slash — and a collision after that mapping gets
     a counter suffix (identity here is positional anyway: the leaf's own
@@ -934,7 +935,7 @@ _ADAPTERS: dict[str, _Adapter] = {
 
 #: One SQL statement per kind's own block table — the blocks' stable
 #: ``uid``s, keyed by name, for the 3D route's leaf-id/mermaid-node-id
-#: scheme (module docstring; :mod:`precis_web.blocktree_3d`'s "no lookup
+#: scheme (module docstring; :mod:`precis_se.web.blocktree_3d`'s "no lookup
 #: table" pick convention still needs THIS one server-side mapping once
 #: per render, since ``Tree.blocks`` itself is keyed by name — see
 #: ``precis.blocktree.types.BlockNode``'s own docstring). The uid, not
@@ -1684,7 +1685,7 @@ def _build_scene3d(
     str | None,
 ]:
     """Off the event loop, mirroring :func:`_build_svg`'s shape: the
-    round-2a analogue building a :class:`~precis_web.blocktree_3d.Scene3D`
+    round-2a analogue building a :class:`~precis_se.web.blocktree_3d.Scene3D`
     off the SAME plan instead of an SVG string.
 
     Returns ``(scene, member facts, block findings, changed uids,
@@ -1704,11 +1705,11 @@ def _build_scene3d(
     answer to :data:`_VIEWER_SCENE_CELL_BUDGET` per request (warm cache
     hits count) and every degrade — a failed mesh, an over-budget block —
     falls back to the envelope with a visible line in
-    :attr:`~precis_web.blocktree_3d.Scene3D.notes`.
+    :attr:`~precis_se.web.blocktree_3d.Scene3D.notes`.
 
     ``rev`` (the scrubber) renders the ``rev-N`` snapshot instead of the
     live rows, with the blocks that changed between N−1 and N tinted
-    (:func:`~precis_web.blocktree_3d.tint_blocks`) and their uids returned;
+    (:func:`~precis_se.web.blocktree_3d.tint_blocks`) and their uids returned;
     ``None`` is the live tree, untinted, ``[]``."""
     adapter = _ADAPTERS[kind]
     changed: set[int] = set()
@@ -1758,7 +1759,7 @@ def _build_scene3d(
         kids,
         plan,
         uid_by_name,
-        # viewer fix (precis_web/blocktree_3d.py's module docstring):
+        # viewer fix (precis_se/web/blocktree_3d.py's module docstring):
         # ``build_scene`` derives the root's own ``id`` from
         # ``root_name`` itself (``/{root_name}``) rather than accepting a
         # separate id — the vendored treeview's tree-click path is a
@@ -1806,7 +1807,7 @@ async def _tool_volumes_response(
     """The 3D page's "tool volumes" toggle (me694687
     rulings 5/6): every fasten finding that carries swept volumes
     (``fastener_insertion_path``'s body/tool/hand sweeps), as one
-    ``Shapes`` group (:func:`~precis_web.blocktree_3d.tool_volume_group`)
+    ``Shapes`` group (:func:`~precis_se.web.blocktree_3d.tool_volume_group`)
     the client appends to the scene, plus the findings themselves for the
     legend. Fetched on demand, not with ``scene3d.json``: the fasten pass
     walks every fastener's insertion path, which the plain scene never
@@ -1991,12 +1992,11 @@ async def _scene3d_response(
 #: ``envelope_fit`` docstring: "the same local frame every atomic
 #: generator emits atoms into"), so converting Å -> m is the only step
 #: before the block's own ``node.pose``/``node.rot`` place it in the
-#: design, exactly like :func:`~precis_web.blocktree_3d.world_mesh` places
-#: an envelope's own vertices. This module is outside
-#: ``tests/test_se_atomic_angstrom_seam.py``'s scope (``src/precis_se``
-#: only); the factor is not duplicated in that package, it is inlined
-#: here for the same reason ``atomic/validate.py`` inlines it — comparing
-#: design-space metres against atomistic-scale Å needs it exactly once.
+#: design, exactly like :func:`~precis_se.web.blocktree_3d.world_mesh` places
+#: an envelope's own vertices. The factor is inlined here for the same
+#: reason ``atomic/validate.py`` inlines it — comparing design-space
+#: metres against atomistic-scale Å needs it exactly once — and the module
+#: is on the allowlist of ``tests/test_se_atomic_angstrom_seam.py``.
 _ATOMIC_A_TO_M = 1e-10
 
 #: Positional resolution of the payload, Å. Absolute, not N significant
@@ -2227,7 +2227,7 @@ def _atomic_block_payload(
     unbound block or one whose binding no longer resolves
     (``dangling_binding`` is the validator finding for that — this route
     just omits it, the same honest-absence convention
-    :func:`~precis_web.blocktree_3d.world_mesh` uses for a bad envelope)."""
+    :func:`~precis_se.web.blocktree_3d.world_mesh` uses for a bad envelope)."""
     if getattr(node, "bound_kind", None) != "structure" or not getattr(
         node, "bound", None
     ):

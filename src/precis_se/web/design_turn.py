@@ -1,21 +1,31 @@
-"""The workbench turn engine — one tool-less chat turn against an ``se`` or
-``structure`` design (the design-workbench build, slice 3 (2026-09-18)).
+"""The workbench turn engine — one tool-less chat turn against an ``se``
+design (the design-workbench build, slice 3 (2026-09-18)).
 
-Pure library, no routes: the ``/se/{slug}`` and ``/structure/{slug}`` chat
-POSTs call :func:`run_turn` (under ``asyncio.to_thread``) and render the
-:class:`TurnResult`; the human Apply button on a proposal calls
-:func:`apply_proposal`. The shape is ``workers/job_types/structure_propose``'s,
-run inline: the prompt carries a text **digest** of the design
-(:func:`build_digest`) plus the handles the operator clicked, the model
+**One kind.** This module drove the ``se``, ``structure`` and ``pcb`` chats
+while the three kinds lived in precis-mcp. Each package carries the engine of
+its own kind now: this one is the ``se`` engine, precis-mcp keeps
+``precis_web.design_turn`` for ``structure``, precis-pcb has its own. The
+parts that do not depend on the kind (the prompt contract, the repair round,
+the transcript's write and read side, conversation ownership) are the same
+text in each; ``precis_web.design_chat``, which renders the chat panel for
+every kind, reads a transcript with precis-mcp's copy, so the block format
+written here must stay the one that copy parses.
+
+Pure library, no routes: the ``/se/{slug}`` chat POSTs
+(:mod:`precis_se.web.routes.blocktree_view`) call :func:`run_turn` (under
+``asyncio.to_thread``) and render the :class:`TurnResult`; the human Apply
+button on a proposal calls :func:`apply_proposal`. The shape is
+``workers/job_types/structure_propose``'s, run inline: the prompt carries a
+text **digest** of the design (:func:`build_digest`) plus the handles the operator clicked, the model
 returns ``{"ops": [...], "rationale": "..."}`` and nothing else, and every op
 is vetted against the kind's real roster before anything is dry-run or
 written. The model never holds a tool: ``LlmRequest(tools_needed=False)``,
 no MCP config — so a reply that *narrates* a ``put(...)`` is just prose that
 fails to parse, never a write.
 
-**Routes** (slice 3): ``POST /se/{slug}/chat`` + ``/chat/apply`` and
-``POST /structure/{slug}/chat`` + ``/chat/apply`` share ``design_chat.py`` and
-``_design_chat.html.j2``. Each blocking POST returns 303 with its outcome; a
+**Routes** (slice 3): ``POST /se/{slug}/chat`` + ``/chat/apply`` use
+precis-mcp's ``precis_web/design_chat.py`` and ``_design_chat.html.j2``. Each
+blocking POST returns 303 with its outcome; a
 past ``?rev=`` returns 409. ``run_turn`` makes one tool-less ``Tier.BIG``
 ``route()`` call; an unknown op, raw coordinates, invalid JSON or failed dry
 run gets one repair round, then rejects the whole turn without writing. Each
@@ -32,12 +42,10 @@ turn adds one applied/proposal/rejected/no-op block, and its revision stores
 * destructive pure se ops (:data:`DESTRUCTIVE_SE_OPS` — currently
   ``remove_block``, ``remove_port``, ``remove_measure``, ``remove_bom``,
   ``remove_note``, ``remove_threading``, ``disconnect``), store-aware se
-  ops (:data:`precis_se.atomic.apply.HANDLER_LEVEL_OPS`), and every
-  ``structure`` atom op — dry-run on a copy, returned as a **proposal**
-  (``applied=False``, ``proposal=ops``, ``valid``), nothing written; the
-  human's Apply is :func:`apply_proposal`, which goes through
-  ``StructureHandler.edit`` (version in place, never ``derive``) or
-  ``SeHandler.edit``.
+  ops (:data:`precis_se.atomic.apply.HANDLER_LEVEL_OPS`) — dry-run on a
+  copy, returned as a **proposal** (``applied=False``, ``proposal=ops``,
+  ``valid``), nothing written; the human's Apply is :func:`apply_proposal`,
+  which goes through ``SeHandler.edit``.
 
 **Rejection is whole-turn, with one repair round.** An unknown op name,
 an op smuggling raw coordinates (:func:`_raw_coordinate_key`), a reply
@@ -74,17 +82,10 @@ ordinal is fixed *before* the edit so the revision row can name it; the
 block is written right after — the two are not one transaction (each
 handler owns its own), which is acceptable for a single operator.
 
-PCB is an additive binding: an exact shown instance/snapshot accompanies the
-same tool-less generation and one repair round. All PCB ops are proposals.
-Canonical Apply runs under the bounded PCB cache/row guard, committing history
-and consumption atomically. PCB transcripts use ``pcb-design-chat-<slug>``,
-whose fixed prefix cannot collide with any legacy ``design-chat-<slug>`` suffix,
-and the actual serialized append result. Typed reads, append and Apply check
-the live numeric parent link and ownership metadata; metadata-free legacy
-transcripts remain readable through their existing parent link. Generic conv
-puts retain their policy. No migration of unreleased PCB transcripts occurs;
-the legacy SE edit-before-transcript limitation
-above remains. No PCB model call holds database locks.
+Typed reads, append and Apply check the live numeric parent link and the
+ownership metadata of the ``conv``; metadata-free legacy transcripts remain
+readable through their existing parent link. Generic conv puts retain their
+policy.
 
 The read side of that convention lives here too: :func:`transcript`
 parses the blocks back into :class:`TranscriptTurn` rows for the chat
@@ -111,11 +112,6 @@ from precis.design import history as design_history
 from precis.dispatch import Hub
 from precis.errors import BadInput, NotFound
 from precis.handlers.conversation import ConversationHandler
-from precis.handlers.structure import StructureHandler
-from precis.structure import apply_ops as structure_apply_ops
-from precis.structure.ops import _OPS as _STRUCTURE_OPS
-from precis.structure.ops import OpError as StructureOpError
-from precis.structure.probe import toc as structure_toc
 from precis.utils.llm.json_reply import extract_json_object
 from precis.utils.llm.router import LlmRequest, Tier, route
 from precis_se import persist as se_persist
@@ -141,16 +137,14 @@ from precis_se.realize import prepare_realize
 
 log = logging.getLogger(__name__)
 
-DesignKind = Literal["se", "structure", "pcb"]
+#: The kind this engine serves. The functions keep their ``kind`` argument
+#: (the callers and precis-mcp's ``design_chat`` pass it); anything but
+#: ``"se"`` is refused by :func:`_require_se`.
+DesignKind = Literal["se"]
 
 #: ``prompt -> reply text``. The default is the router at ``Tier.BIG``
 #: (:func:`_router_call`); tests inject a stub and never reach the router.
 ModelCall = Callable[[str], str]
-
-#: Atom rows past this many are elided from a structure digest (with a
-#: note) — the model reasons over the table, and a 2 000-row table is
-#: neither readable nor cheap.
-MAX_DIGEST_ATOMS = 400
 
 #: The friendly reply to a ``design_revisions`` ``UNIQUE(ref_id, rev)``
 #: race (:class:`psycopg.errors.IntegrityError`): two saves computed the
@@ -261,30 +255,6 @@ _SE_STORE_AWARE_SIGNATURES: dict[str, str] = {
     ),
 }
 
-#: Structure op signatures — ``structure_propose``'s vocabulary widened to
-#: the whole :data:`precis.structure.ops._OPS` table (Å throughout).
-_STRUCTURE_OP_SIGNATURES: dict[str, str] = {
-    "set_cell": "set_cell{a,b,c,alpha?,beta?,gamma?,pbc?:[bool,bool,bool]}",
-    "slab": "slab{element,size:[nx,ny,nz],a?,vacuum?,fix_layers?}",
-    "add_atom": "add_atom{element,frac|cart:[x,y,z],label?,charge?,magmom?}",
-    "add_atom_site": "add_atom_site{element,site:'top:aX'|'bridge:aX,aY'|'hollow:aX,aY,aZ',height?}",
-    "add_adsorbate": "add_adsorbate{species:H|O|N|OH|H2O|NH|NH2|NH3,site,height?,rotate?}",
-    "set_element": "set_element{atom,element}",
-    "vacancy": "vacancy{atom|atoms:[…]|site:{type,element?,near?,count?|fraction?}}",
-    "displace": "displace{atom,vector:[dx,dy,dz],cartesian?}",
-    "move_atom": "move_atom{atom,site:{type:top|bridge|hollow|fcc|hcp,anchors?:[…],near?}|frac:[fa,fb,fc]|onto:<label>,height?}",
-    "add_bond": "add_bond{i,j,order?,kind?,image?}",
-    "remove_bond": "remove_bond{i,j}",
-    "constrain": "constrain{atoms:[…],kind:none|fixed-x|fixed-y|fixed-z|fixed-all}",
-    "eye": "eye{name,atoms:[…],reach?,for?}",
-    "measure": "measure{kind:distance|angle|coordination|bond_length,atoms:[…],direction?,goal?,strength?,for?}",
-    "unmark": "unmark{name}",
-    "remove_measure": "remove_measure{kind,atoms:[…]}",
-    "ring": "ring{element,n,aromatic?,center?:[x,y,z],normal?:[x,y,z],bond_length?}",
-    "attach": "attach{from,to,order?,distance?,kind?}",
-    "from_smiles": "from_smiles{smiles,offset?:[x,y,z],seed?}",
-}
-
 
 @dataclass(frozen=True)
 class TurnResult:
@@ -310,9 +280,7 @@ class TurnResult:
 
 def conv_slug(slug: str, *, kind: DesignKind | None = None) -> str:
     """The design's transcript ref slug — one ``conv`` per design."""
-    # No legacy slug suffix can turn the fixed design-chat- prefix into pcb-.
-    # Preserve SE/structure identities; the unreleased PCB namespace needs no migration.
-    return f"pcb-design-chat-{slug}" if kind == "pcb" else f"design-chat-{slug}"
+    return f"design-chat-{slug}"
 
 
 def _owned_conv(
@@ -345,10 +313,9 @@ def _owned_conv(
         ).fetchall()
         meta = conv.meta or {}
         exact_meta = meta.get("design_kind") == kind and meta.get("design") == slug
-        legacy_meta = kind != "pcb" and (
-            meta.get("design_kind") in (None, kind)
-            and meta.get("design") in (None, slug)
-        )
+        legacy_meta = meta.get("design_kind") in (None, kind) and meta.get(
+            "design"
+        ) in (None, slug)
         parent_ok = parent is not None and (
             expected_ref_id is None or parent.id == expected_ref_id
         )
@@ -378,7 +345,16 @@ def _store_of(hub: Hub) -> Any:
     return hub.store
 
 
+def _require_se(kind: str) -> None:
+    if kind != "se":
+        raise BadInput(
+            f"precis_se.web.design_turn serves the se kind, not {kind!r}; the "
+            "chat of another kind is that kind's own engine"
+        )
+
+
 def _design_ref(store: Any, kind: DesignKind, slug: str) -> Any:
+    _require_se(kind)
     ref = store.get_ref(kind=kind, id=slug)
     if ref is None:
         raise NotFound(f"{kind} design {slug!r} not found")
@@ -442,82 +418,29 @@ def _se_digest(store: Any, ref: Any) -> str:
     return "\n\n".join(parts)
 
 
-def _structure_digest(store: Any, ref: Any) -> str:
-    scene, _handles = store.structure_load(ref.id)
-    t = structure_toc(scene)
-    atoms_all = list(scene.atoms.values())
-    shown = atoms_all[:MAX_DIGEST_ATOMS]
-    atoms = "\n".join(
-        f"  {a.label} {a.element} frac=[{a.frac[0]:.3f},{a.frac[1]:.3f},{a.frac[2]:.3f}]"
-        f"{' fixed' if a.fixed else ''}"
-        for a in shown
-    )
-    if len(atoms_all) > len(shown):
-        atoms += (
-            f"\n  … {len(atoms_all) - len(shown)} more atoms not listed "
-            f"(digest caps at {MAX_DIGEST_ATOMS}; refer to atoms by label)"
-        )
-    bonds = (
-        "\n".join(
-            f"  {b.i}-{b.j} order={b.order} {b.kind}/{b.provenance}"
-            for b in scene.bonds[: MAX_DIGEST_ATOMS * 2]
-        )
-        or "  (none)"
-    )
-    if len(scene.bonds) > MAX_DIGEST_ATOMS * 2:
-        bonds += f"\n  … {len(scene.bonds) - MAX_DIGEST_ATOMS * 2} more bonds"
-    marks = (
-        "\n".join(
-            f"  {m.name or m.kind} [{m.kind}] over {','.join(m.operands)}"
-            + (f" for={m.for_!r}" if m.for_ else "")
-            for m in scene.measures
-        )
-        or "  (none)"
-    )
-    return (
-        f"Design {ref.slug!r}: {t['formula']} · {t['natoms']} atoms · pbc {t['pbc']} · "
-        f"{t['nbonds']} bonds · {t['nfragments']} fragment(s) · "
-        f"version {store.structure_version(ref.id)}\n"
-        f"Atoms:\n{atoms}\nBonds:\n{bonds}\nMarkers:\n{marks}"
-    )
-
-
 def op_vocabulary(kind: DesignKind) -> str:
     """The op roster the model may draw from, one signature per line, with
-    the apply class of each marked. Built from the live rosters
-    (:func:`all_op_names` / :data:`precis.structure.ops._OPS`) so an op
-    added to a kind shows up here by name even before its signature is
-    written."""
-    if kind == "pcb":
-        return "Explicit proposal/Apply only: move{refdes,x?:mm,y?:mm,rot?:degrees,fixed?:null|xy|rot|both}. Exactly one selected instance, no other keys or changes. Selections of a pad, via, silkscreen, outline segment, fiducial or net are discussion-only: ops must be empty."
-    if kind == "se":
-        pure = sorted(se_known_ops())
-        lines = ["Auto-applied on a valid reply (pure block-tree ops):"]
-        lines += [f"  {_SE_OP_SIGNATURES.get(n, n)}" for n in pure]
-        lines.append("Proposal only — a human applies these (store-aware ops):")
-        lines += [
-            f"  {_SE_STORE_AWARE_SIGNATURES.get(n, n)}" for n in HANDLER_LEVEL_OPS
-        ]
-        return "\n".join(lines)
-    lines = ["Proposal only — a human applies these (atom ops, Å):"]
-    lines += [f"  {_STRUCTURE_OP_SIGNATURES.get(n, n)}" for n in sorted(_STRUCTURE_OPS)]
+    the apply class of each marked. Built from the live roster
+    (:func:`all_op_names`) so an op added to the kind shows up here by name
+    even before its signature is written."""
+    _require_se(kind)
+    pure = sorted(se_known_ops())
+    lines = ["Auto-applied on a valid reply (pure block-tree ops):"]
+    lines += [f"  {_SE_OP_SIGNATURES.get(n, n)}" for n in pure]
+    lines.append("Proposal only — a human applies these (store-aware ops):")
+    lines += [f"  {_SE_STORE_AWARE_SIGNATURES.get(n, n)}" for n in HANDLER_LEVEL_OPS]
     return "\n".join(lines)
 
 
 def build_digest(
     hub: Hub, *, kind: DesignKind, slug: str, context: dict[str, Any] | None = None
 ) -> str:
-    """The text the model acts on: the design (se — tree, uids, ports,
-    connects, topology, measures, notes; structure — atom/bond/marker
-    tables, capped at :data:`MAX_DIGEST_ATOMS`) plus the op vocabulary."""
+    """The text the model acts on: the design (tree, uids, ports,
+    connects, topology, measures, notes) plus the op vocabulary.
+    ``context`` is accepted for the callers' sake and not used."""
     store = _store_of(hub)
     ref = _design_ref(store, kind, slug)
-    if kind == "pcb":
-        from precis_web.pcb_design import digest
-
-        body = digest(store, slug, context=context)
-    else:
-        body = _se_digest(store, ref) if kind == "se" else _structure_digest(store, ref)
+    body = _se_digest(store, ref)
     return (
         f"# Current design ({kind})\n{body}\n\n# Op vocabulary\n{op_vocabulary(kind)}"
     )
@@ -628,18 +551,13 @@ def _raw_coordinate_key(value: Any, path: str = "") -> str | None:
 
 
 def roster(kind: DesignKind) -> frozenset[str]:
-    if kind == "pcb":
-        return frozenset({"move"})
-    return all_op_names() if kind == "se" else frozenset(_STRUCTURE_OPS)
+    _require_se(kind)
+    return all_op_names()
 
 
 def vet_ops(ops: list[dict[str, Any]], *, kind: DesignKind) -> str | None:
     """The whole-turn gate: every op name in the kind's roster and no raw
     coordinates anywhere. Returns the rejection message, or ``None``."""
-    if kind == "pcb":
-        from precis_web.pcb_design import vet_move
-
-        return vet_move(ops)
     names = roster(kind)
     for i, op in enumerate(ops):
         name = op.get("op")
@@ -675,8 +593,8 @@ DESTRUCTIVE_SE_OPS: frozenset[str] = frozenset(
 
 def is_auto_apply(ops: list[dict[str, Any]], *, kind: DesignKind) -> bool:
     """Non-destructive pure se ops auto-apply; a destructive pure se op
-    (:data:`DESTRUCTIVE_SE_OPS`), a store-aware se op, or any structure op
-    makes the whole turn a proposal."""
+    (:data:`DESTRUCTIVE_SE_OPS`) or a store-aware se op makes the whole
+    turn a proposal."""
     if kind != "se":
         return False
     pure = se_known_ops()
@@ -768,15 +686,6 @@ def dry_run_se(
     return None
 
 
-def dry_run_structure(scene: Any, ops: list[dict[str, Any]]) -> str | None:
-    """``structure_propose.dry_run``'s shape: apply to a deep copy."""
-    try:
-        structure_apply_ops(copy.deepcopy(scene), ops)
-    except (StructureOpError, ValueError) as exc:
-        return f"op error: {exc}"
-    return None
-
-
 # ── transcript ─────────────────────────────────────────────────────────
 
 
@@ -834,8 +743,6 @@ def _write_transcript(
     # Shared append locks ordered design/conv refs; ownership, insertion and
     # the numeric parent link observe one connection. No model runs here.
     with store.tx() as conn:
-        if kind == "pcb":
-            meta["context"] = context
 
         def validate(c: Any) -> None:
             _owned_conv(
@@ -847,18 +754,12 @@ def _write_transcript(
                 allow_empty=True,
                 expected_ref_id=design_ref.id,
             )
-            if kind == "pcb":
-                from precis_web.pcb_design import capture_view, resolve_selection
 
-                resolve_selection(
-                    capture_view(store, design_ref, conn=c), context, store
-                )
-
-        appended = ConversationHandler(hub=hub).append_turn(
+        ConversationHandler(hub=hub).append_turn(
             slug=cslug,
             body=body,
             author="design-chat",
-            msg_id=None if kind == "pcb" else turn,
+            msg_id=turn,
             title=f"design chat — {kind} {design_ref.slug}",
             meta=meta,
             ref_meta={"design_kind": kind, "design": str(design_ref.slug)},
@@ -866,7 +767,7 @@ def _write_transcript(
             conn=conn,
             before_append=validate,
         )
-        return appended.turn if kind == "pcb" else turn
+        return turn
 
 
 @dataclass(frozen=True)
@@ -1023,7 +924,7 @@ def transcript(
             else store.get_ref(kind="conv", id=cslug)
         )
     )
-    if ref is None or (kind is None and ref.meta.get("design_kind") == "pcb"):
+    if ref is None:
         return []
     blocks = (
         store.chunks.list_chunks_for_ref(ref.id, conn=conn)
@@ -1034,10 +935,8 @@ def transcript(
         blocks = [
             b
             for b in blocks
-            if (b.meta or {}).get("design_kind")
-            in ((kind,) if kind == "pcb" else (None, kind))
-            and (b.meta or {}).get("design")
-            in ((slug,) if kind == "pcb" else (None, slug))
+            if (b.meta or {}).get("design_kind") in (None, kind)
+            and (b.meta or {}).get("design") in (None, slug)
         ]
     return [_parse_turn(b, cslug) for b in blocks]
 
@@ -1142,17 +1041,8 @@ def _vet_reply(
         return _Vetted([], rationale, rejection, "reply")
     if not ops:
         return _Vetted([], rationale)
-    if kind == "pcb":
-        from precis_web.pcb_design import dry_run
-
-        assert hub is not None
-        err = dry_run(hub, ref, context, ops)
-    elif kind == "se":
-        tree = _load_se_tree(store, ref)
-        err = dry_run_se(store, tree, ops, design_slug=str(ref.slug))
-    else:
-        scene, _handles = store.structure_load(ref.id)
-        err = dry_run_structure(scene, ops)
+    tree = _load_se_tree(store, ref)
+    err = dry_run_se(store, tree, ops, design_slug=str(ref.slug))
     return _Vetted(ops, rationale, err, "dry_run" if err is not None else None)
 
 
@@ -1172,10 +1062,6 @@ def run_turn(
     store = _store_of(hub)
     ref = _design_ref(store, kind, slug)
     _owned_conv(store, slug, kind, reject=True)
-    if kind == "pcb":
-        from precis_web.pcb_design import view_context
-
-        context = view_context(store, slug, context)
     clicked = list(handles or [])
     prompt = build_prompt(
         build_digest(hub, kind=kind, slug=slug, context=context),
@@ -1183,8 +1069,6 @@ def run_turn(
         message=message,
         handles=clicked,
     )
-    if kind == "pcb":
-        prompt += "\n# Exact shown selection\n" + json.dumps(context, sort_keys=True)
     call = model_call or _router_call(ref.id)
     try:
         reply = call(prompt)
@@ -1207,11 +1091,10 @@ def run_turn(
             )
     ops, rationale = vetted.ops, vetted.rationale
 
-    turn = "" if kind == "pcb" else _next_turn_handle(store, str(ref.slug))
+    turn = _next_turn_handle(store, str(ref.slug))
 
     def record(outcome: str) -> None:
-        nonlocal turn
-        stored_turn = _write_transcript(
+        _write_transcript(
             hub,
             kind=kind,
             design_ref=ref,
@@ -1224,8 +1107,6 @@ def run_turn(
             repair=repair,
             context=context,
         )
-        if kind == "pcb":
-            turn = stored_turn
 
     def rejected(error: str) -> TurnResult:
         record(f"{_REJECTED_PREFIX}{error}")
@@ -1248,7 +1129,7 @@ def run_turn(
             applied=False, ops=[], rationale=rationale, turn=turn, repair=repair
         )
     err = vetted.error
-    if kind == "se" and is_auto_apply(ops, kind="se"):
+    if is_auto_apply(ops, kind="se"):
         if err is not None:
             return rejected(err)
         try:
@@ -1293,18 +1174,8 @@ def apply_proposal(
     shown: str | None = None,
 ) -> TurnResult:
     """The human Apply on a proposal: the same roster gate, then
-    ``StructureHandler.edit`` (version in place — never ``derive``) or
-    ``SeHandler.edit``, the revision stamped with the proposing ``turn``."""
-    if kind == "pcb":
-        from precis_web.pcb_design import apply_proposal as pcb_apply
-
-        if ops is not None:
-            return TurnResult(
-                applied=False,
-                error="PCB Apply accepts only the stored proposal",
-                turn=turn,
-            )
-        return pcb_apply(hub, slug, turn, shown)
+    ``SeHandler.edit``, the revision stamped with the proposing ``turn``.
+    ``shown`` is accepted for the callers' sake and not used."""
     ops = ops or []
     store = _store_of(hub)
     ref = _design_ref(store, kind, slug)
@@ -1320,10 +1191,7 @@ def apply_proposal(
     if not ops:
         return TurnResult(applied=False, error="nothing to apply", turn=turn)
     try:
-        if kind == "se":
-            SeHandler(hub=hub).edit(id=str(ref.slug), ops=ops, turn=turn)
-        else:
-            StructureHandler(hub=hub).edit(id=str(ref.slug), ops=ops, turn=turn)
+        SeHandler(hub=hub).edit(id=str(ref.slug), ops=ops, turn=turn)
     except (BadInput, NotFound) as exc:
         return TurnResult(applied=False, ops=ops, error=str(exc), turn=turn)
     except IntegrityError:
@@ -1341,7 +1209,6 @@ def apply_proposal(
 
 __all__ = [
     "DESTRUCTIVE_SE_OPS",
-    "MAX_DIGEST_ATOMS",
     "SYSTEM_PROMPT",
     "DesignKind",
     "ModelCall",
@@ -1353,7 +1220,6 @@ __all__ = [
     "build_repair_prompt",
     "conv_slug",
     "dry_run_se",
-    "dry_run_structure",
     "is_auto_apply",
     "op_vocabulary",
     "parse_reply",

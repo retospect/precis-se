@@ -9,7 +9,7 @@ BlockNode` subclasses carrying the same L1 triple (``envelope`` — the
 ``cad`` mini-DSL config string, ``pose``, ``rot``, world-frame per the
 domain's own ``validate.py`` v1 convention), so one projector served
 both. ``se``'s atomic mode is the sole surviving block-tree domain today
-(:mod:`precis_web.routes.blocktree_view`'s module docstring), but a
+(:mod:`precis_se.web.routes.blocktree_view`'s module docstring), but a
 caller still supplies the domain's own ``effective_envelope`` (instance/
 array/catalog fallback already lives there — this module never reaches
 for the DB or re-derives it) — the shape stays the seam a second

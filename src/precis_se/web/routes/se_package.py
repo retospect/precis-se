@@ -1,10 +1,14 @@
-"""Structure package downloads (gr504830; :mod:`precis_web.structure_package`).
+"""The structure package of an se block (gr504830;
+:mod:`precis_web.structure_package`).
 
-* ``GET /se/{slug}/package/{block}.png`` (also ``.svg``) — the package for the
-  structure an se block binds: title and intent from the block, the relax
-  verdict and atoms from the bound structure.
-* ``GET /structure/{slug}/package.png`` (also ``.svg``) — the same for a bare
-  structure, without the se context.
+``GET /se/{slug}/package/{block}.png`` (also ``.svg``) — the package for the
+structure an se block binds: title and intent from the block, the relax
+verdict and atoms from the bound structure.
+
+The package of a bare structure (``GET /structure/{slug}/package.png``) is
+precis-mcp's own route (``precis_web.routes.structure_package``); this module
+was that file before the se kind left precis-mcp and keeps the se half. Both
+draw with :mod:`precis_web.structure_package`.
 
 Rendered per request (seconds at worst; the atom cap bounds it) and served
 ``inline`` so a browser shows it and "copy image" works for chat.
@@ -28,7 +32,7 @@ from precis_web import relax_provenance
 from precis_web import structure_package as pkg
 from precis_web.deps import get_store
 
-router = APIRouter(tags=["structure"])
+router = APIRouter(tags=["se"])
 
 _MEDIA = {"png": "image/png", "svg": "image/svg+xml"}
 
@@ -115,20 +119,6 @@ def _se_package(store: Any, base: str, slug: str, block: str, fmt: str) -> bytes
     )
 
 
-def _structure_package(store: Any, base: str, slug: str, fmt: str) -> bytes:
-    struct_ref = resolve_live_slug_ref(store, kind="structure", id=slug)
-    return _render(
-        store,
-        struct_ref,
-        title=str(struct_ref.title or struct_ref.slug),
-        ref_line=_struct_ref_line(struct_ref),
-        url=f"{base}/structure/{quote(str(struct_ref.slug), safe='')}",
-        intent="",
-        record={},
-        fmt=fmt,
-    )
-
-
 async def _respond(fn: Any, filename: str, fmt: str, *args: Any) -> Response:
     try:
         body = await asyncio.to_thread(fn, *args)
@@ -166,25 +156,5 @@ async def se_structure_package(request: Request, slug: str, block_fmt: str) -> R
         _base(request),
         slug,
         block,
-        fmt,
-    )
-
-
-@router.get("/structure/{slug}/package.{fmt}")
-async def structure_package(request: Request, slug: str, fmt: str) -> Response:
-    """The package of one structure (``package.png``/``.svg``)."""
-    fmt = fmt.lower()
-    if fmt not in _MEDIA:
-        return PlainTextResponse(
-            f"expected /structure/<slug>/package.png (or .svg), got {fmt!r}\n",
-            status_code=404,
-        )
-    return await _respond(
-        _structure_package,
-        f"{slug}-package",
-        fmt,
-        get_store(request),
-        _base(request),
-        slug,
         fmt,
     )

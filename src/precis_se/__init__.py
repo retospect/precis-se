@@ -158,7 +158,7 @@ store-aware ops (``bind_structure``/``unbind_structure``/``generate``/
 filled-fraction honesty header. Heavy work (SIMP solves, print-in-place
 fusion past ``SYNC_CELL_CAP``, ``se_propose_atomic``) is a job enqueued after
 the tree saves; the op only validates and enqueues. **Apply policy by op
-class** is the web chat turn's (:mod:`precis_web.design_turn`): non-destructive
+class** is the web chat turn's (:mod:`precis_se.web.design_turn`): non-destructive
 pure ops auto-apply after a dry run; destructive ops
 (``DESTRUCTIVE_SE_OPS``) and the store-aware ops
 (:data:`precis_se.atomic.apply.HANDLER_LEVEL_OPS`) are proposals until a human

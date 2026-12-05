@@ -1,10 +1,10 @@
 """three-cad-viewer (bernhard-42/three-cad-viewer) scene projection over a
 :mod:`precis.blocktree` design — round 2a's 3D counterpart to
-:mod:`precis_web.blocktree_svg` (gr335242 comment 5 / spec ``me628672``,
+:mod:`precis_se.web.blocktree_svg` (gr335242 comment 5 / spec ``me628672``,
 the §5.8 viewer requirements). Kind-agnostic on purpose, same
 convention as the SVG projector: a caller supplies the domain's own
 ``effective_envelope``/``pose``/``rot`` triple, this module never reaches
-for the DB or re-derives it. It reuses :mod:`precis_web.blocktree_svg`'s
+for the DB or re-derives it. It reuses :mod:`precis_se.web.blocktree_svg`'s
 tree walk (``children_map``/``plan_visibility``/``group_of``) so the level
 ladder, part isolation, and the round-2a per-subtree override behave
 IDENTICALLY between the SVG and 3D readers — one plan, two renderers.
@@ -149,7 +149,7 @@ from precis.cad.tessellate import apply_rigid, mesh_config
 from precis.cad.vec import LINEAR_REL_EPS
 from precis.cad.vec import as_vec3 as cad_as_vec3
 from precis.cad.vec import pose as cad_pose
-from precis_web.blocktree_svg import EffectiveEnvelopeFn, VisiblePlan, level_rungs
+from precis_se.web.blocktree_svg import EffectiveEnvelopeFn, VisiblePlan, level_rungs
 
 #: Two triangles sharing an edge merge into the same reconstructed face
 #: when their flat normals agree within this angle (radians) — small
@@ -186,7 +186,7 @@ def world_mesh(
     envelope: str, pose: list[float], rot: list[float]
 ) -> tuple[NDArray[np.float64], NDArray[np.int64]] | None:
     """The block's own posed mesh in WORLD coordinates (verts, tris) — the
-    3D analogue of :func:`~precis_web.blocktree_svg.envelope_polygon`
+    3D analogue of :func:`~precis_se.web.blocktree_svg.envelope_polygon`
     (same honest-absence-on-bad-config convention: ``None``, never a
     raised error)."""
     try:
@@ -324,7 +324,7 @@ def shape_json(verts: NDArray[np.float64], tris: NDArray[np.int64]) -> dict[str,
 
 def _box_mesh(lo: Vec3f, hi: Vec3f) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
     """An axis-aligned box mesh spanning ``[lo, hi]`` — the 3D analogue of
-    :func:`~precis_web.blocktree_svg.bbox_polygon` for a collapsed
+    :func:`~precis_se.web.blocktree_svg.bbox_polygon` for a collapsed
     subtree's stand-in solid."""
     x0, y0, z0 = lo
     x1, y1, z1 = hi
@@ -603,7 +603,7 @@ def build_shapes_node(
     ``realized_meshes``/``mesh_blocks`` (both or neither; ``None`` is
     today's envelope-only render) draw the realized rung:
     ``mesh_blocks`` names the shown blocks whose governing ladder level
-    is ``realized`` (:attr:`~precis_web.blocktree_svg.VisiblePlan.level_of`
+    is ``realized`` (:attr:`~precis_se.web.blocktree_svg.VisiblePlan.level_of`
     — computed once in :func:`build_scene`), and for those
     ``realized_meshes(tree, node)`` replaces the envelope geometry with
     per-component leaves (module docstring's "realized meshes" entry).
@@ -617,7 +617,7 @@ def build_shapes_node(
     set for the whole walk (mutated in place, never copied per branch) —
     "a block can only ever have one parent, so a non-cyclic tree visits
     each name exactly once" — same global-dedup convention
-    :func:`~precis_web.blocktree_svg.plan_visibility`'s own ``visited``
+    :func:`~precis_se.web.blocktree_svg.plan_visibility`'s own ``visited``
     set uses, not a per-path copy."""
     if seen is None:
         seen = set()
@@ -1235,7 +1235,7 @@ class TopoNode:
     detail: list[str] = field(default_factory=list)
     #: ``[envelope, interfaces, refined, realized]`` — which rungs render
     #: this block's subtree differently from the next-shallower one
-    #: (:func:`precis_web.blocktree_svg.level_rungs`); the per-block level
+    #: (:func:`precis_se.web.blocktree_svg.level_rungs`); the per-block level
     #: chip's letter/dash datum.
     level_rungs: list[bool] = field(default_factory=list)
     #: The rung this block is drawn at RELATIVE TO ITSELF in this plan
