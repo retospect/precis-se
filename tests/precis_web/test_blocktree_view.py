@@ -249,6 +249,25 @@ def test_se_list_shows_seeded_design(blocktree_client, runtime_with_store) -> No
     assert "unicycle_web" in r.text
 
 
+@pytest.mark.parametrize("page", ["/se/unicycle_web", "/se/unicycle_web/2d"])
+def test_se_detail_pages_link_to_the_eye_page_of_the_design(
+    blocktree_client, runtime_with_store, store, page
+) -> None:
+    """Both pages of one design are registered with precis-mcp as detail
+    pages of the kind, so its base template draws the link on them. The
+    list page is not one and carries none."""
+    from precis.utils import handle_registry
+
+    _seed_se(runtime_with_store)
+    ref = store.get_ref(kind="se", id="unicycle_web")
+    handle = handle_registry.try_format("se", int(ref.id))
+    assert handle
+    r = blocktree_client.get(page)
+    assert r.status_code == 200
+    assert r.text.count(f'href="/eye/{handle}"') == 1
+    assert 'href="/eye/' not in blocktree_client.get("/se").text
+
+
 def test_se_detail_renders_selectors_and_image(
     blocktree_client, runtime_with_store
 ) -> None:

@@ -136,3 +136,22 @@ def test_the_web_app_serves_the_se_pages() -> None:
         == "/se/d/package/b.png"
     )
     assert any(getattr(r, "path", "") == STATIC_URL for r in app.routes)
+
+
+def test_the_design_pages_are_detail_pages_of_the_kind() -> None:
+    """precis-mcp draws the link to the eye page of a ref on the pages a
+    package registers as detail pages. It refuses a name that is held for
+    one kind when it is given for another, and that is how this test reads
+    the registration without the table behind it."""
+    pytest.importorskip("fastapi", reason="the pages need precis-se[web]")
+    from fastapi import FastAPI
+
+    from precis_se.web import register
+    from precis_se.web.routes import blocktree_view
+    from precis_web.eye_nav import register_detail_endpoint
+
+    register(FastAPI())
+    for page in (blocktree_view.se_detail, blocktree_view.se_detail_2d):
+        name = f"{page.__module__}.{page.__qualname__}"
+        with pytest.raises(ValueError, match="detail page of kind 'se'"):
+            register_detail_endpoint(name, "another-kind")

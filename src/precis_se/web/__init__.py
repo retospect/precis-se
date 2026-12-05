@@ -16,6 +16,9 @@ What is registered:
   prefix; files that precis-mcp ships (``viewport.js``, ``three-r184/``,
   ``three-cad-viewer/``, ``molecule-core.js``, ``molecule-host.js``,
   ``topology-cloud.js``) keep their ``/static/`` URL.
+- the two pages that show one design (``/se/{slug}`` and its ``/2d``) as
+  detail pages of the kind (``precis_web.eye_nav.register_detail_endpoint``),
+  so that each carries the link to the eye page of its design.
 
 The design chat (:mod:`precis_se.web.design_turn`) is this package's own
 turn engine. precis-mcp keeps one for ``structure`` only.
@@ -50,34 +53,11 @@ TEMPLATE_DIR = _HERE / "templates"
 #: Directory of this package's static files.
 STATIC_DIR = _HERE / "static"
 
-#: Route endpoints that are the detail page of an ``se`` ref, by
-#: ``<module>.<qualname>``: precis-mcp's eye link (``precis_web.eye_nav``)
-#: keys the "open in the eye" control off this name.
-_DETAIL_ENDPOINTS = (
-    "precis_se.web.routes.blocktree_view.se_detail",
-    "precis_se.web.routes.blocktree_view.se_detail_2d",
-)
-
-
-def _register_eye_endpoints() -> None:
-    """Tell precis-mcp's eye link which endpoints are se detail pages.
-
-    ``precis_web.eye_nav`` has no public way to add one yet, so this writes
-    its table when the table is there and does nothing when it is not: the
-    eye link is decoration on the page, never a reason to fail the app."""
-    try:
-        from precis_web import eye_nav
-    except Exception:
-        return
-    table = getattr(eye_nav, "_DETAIL_ENDPOINT_KINDS", None)
-    if isinstance(table, dict):
-        for endpoint in _DETAIL_ENDPOINTS:
-            table.setdefault(endpoint, "se")
-
 
 def register(app: FastAPI) -> None:
     """Add the se pages to the precis web app (``precis.web`` entry point)."""
     from precis_se.web.routes import blocktree_view, se_flow, se_package, se_print
+    from precis_web.eye_nav import register_detail_endpoint
     from precis_web.plugins import add_static_dir, add_template_dir
 
     add_template_dir(TEMPLATE_DIR)
@@ -92,7 +72,9 @@ def register(app: FastAPI) -> None:
     app.include_router(se_print.router)
     app.include_router(se_flow.router)
     app.include_router(se_package.router)
-    _register_eye_endpoints()
+    # The two pages that show one design carry the link to its eye page.
+    for page in (blocktree_view.se_detail, blocktree_view.se_detail_2d):
+        register_detail_endpoint(f"{page.__module__}.{page.__qualname__}", "se")
 
 
 __all__ = ["STATIC_DIR", "STATIC_NAME", "STATIC_URL", "TEMPLATE_DIR", "register"]
