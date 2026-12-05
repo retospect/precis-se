@@ -62,8 +62,9 @@ def make(request: pytest.FixtureRequest, tmp_path: Path) -> Callable[[], Documen
 
 
 @pytest.fixture(params=["memory", "directory"])
-def store(request: pytest.FixtureRequest, tmp_path: Path) -> DocumentStore:
-    """A store of the package."""
+def documents(request: pytest.FixtureRequest, tmp_path: Path) -> DocumentStore:
+    """A store of the package. Not named ``store``: a test that takes a
+    fixture of that name is marked as one that needs the database."""
     return _factory(request.param, tmp_path)()
 
 
@@ -100,10 +101,18 @@ def test_check_store_names_the_rule_a_store_breaks() -> None:
                 ]
             )
 
+    class HoldsBoth(MemoryStore):
+        """What a dict can: `a` beside `a/b.json`."""
+
+        def _clear(self, steps: Any) -> None:
+            return None
+
     with pytest.raises(AssertionError, match="^a_store_says_whether_a_unit_is_atomic"):
         contract.check_store(Silent, docstore)
     with pytest.raises(AssertionError, match="^expect_is_compare_and_swap: "):
         contract.check_store(Overwriting, docstore)
+    with pytest.raises(AssertionError, match="^a_name_is_not_a_directory_of_another: "):
+        contract.check_store(HoldsBoth, docstore)
 
 
 def test_the_contract_imports_the_standard_library_only() -> None:
@@ -136,18 +145,22 @@ def test_a_unit_is_atomic_in_memory_and_not_on_a_directory(tmp_path: Path) -> No
     assert DirectoryStore(tmp_path).atomic is False
 
 
-def test_the_revision_is_a_hash_of_the_content(store: DocumentStore) -> None:
+def test_the_revision_is_a_hash_of_the_content(documents: DocumentStore) -> None:
     """Of the value for JSON, so its spelling does not count, and the same
     in both stores, so a design moved from one to the other keeps its
     documents' revisions. A caller of the interface must not count on it."""
     value = {"b": [1, 2.5, None, True], "a": {"é": "x", "n": -0.0}}
-    assert store.write_json("d/design.json", value, expect=None) == revision_of(value)
-    first = store.write_json("a.json", {"x": 1, "y": [1, 2]}, expect=None)
-    second = store.write_json("b.json", {"y": (1, 2), "x": 1}, expect=None)
-    assert first == second == store.read("b.json").revision
+    assert documents.write_json("d/design.json", value, expect=None) == revision_of(
+        value
+    )
+    first = documents.write_json("a.json", {"x": 1, "y": [1, 2]}, expect=None)
+    second = documents.write_json("b.json", {"y": (1, 2), "x": 1}, expect=None)
+    assert first == second == documents.read("b.json").revision
     data = b"\x00\xff line\n"
-    assert store.write_bytes("d/out/part.step", data, expect=None) == revision_of(data)
-    made = store.apply([Write("c.json", value, expect=None)])
+    assert documents.write_bytes("d/out/part.step", data, expect=None) == revision_of(
+        data
+    )
+    made = documents.apply([Write("c.json", value, expect=None)])
     assert made == {"c.json": revision_of(value)}
 
 
@@ -175,6 +188,22 @@ def test_a_bad_name_says_the_rule() -> None:
     with pytest.raises(BadName, match="lower-case letter or a digit"):
         check_name("designs/Caster/design.json")
     assert check_name("designs/caster/design.json") == "designs/caster/design.json"
+
+
+def test_a_name_that_would_be_a_directory_names_both_documents(
+    documents: DocumentStore,
+) -> None:
+    documents.write_json("caster/archive/3/ref.json", {}, expect=None)
+    documents.write_bytes("caster/notes", b"", expect=None)
+    with pytest.raises(BadName, match=r"'caster/notes' would be a directory of"):
+        documents.write_json("caster/notes/x.json", {}, expect=None)
+    with pytest.raises(BadName, match="is not a directory of another's"):
+        documents.write_bytes("caster/archive", b"", expect=None)
+    with pytest.raises(BadName, match="'n' would be a directory of 'n/m.json'"):
+        documents.apply(
+            [Write("n/m.json", 1, expect=None), Write("n", b"", expect=None)]
+        )
+    assert documents.names() == ["caster/archive/3/ref.json", "caster/notes"]
 
 
 # --- the two spellings of JSON ------------------------------------------------
@@ -316,6 +345,40 @@ def test_directory_makes_a_unit_in_the_order_given(
     assert written == ["b.json"]
     assert store.names() == ["d/a.json", "d/b.json"]
     assert (store.read_json("d/a.json"), store.read_json("d/b.json")) == (1, 2)
+
+
+def test_directory_refuses_a_name_before_it_changes_a_file(tmp_path: Path) -> None:
+    """The operating system refuses a file where a directory is, and a
+    file under a file, with errors of its own and only when the write's
+    turn comes. The store says it first, so a unit is not made in part."""
+    store = DirectoryStore(tmp_path)
+    store.write_bytes("d/main.py", b"", expect=None)
+    store.write_json("d/checks/0001.json", {}, expect=None)
+    for clash in (
+        Write("d/checks", b"", expect=None),
+        Write("d/main.py/x.json", {}, expect=None),
+    ):
+        with pytest.raises(BadName):
+            store.apply([Write("d/first.json", 1, expect=None), clash])
+        assert not (tmp_path / "d/first.json").exists()
+    assert sorted(p.name for p in (tmp_path / "d").iterdir()) == ["checks", "main.py"]
+    # A directory that holds no document is in the way all the same: one a
+    # person made, one with a file that is no document, a file that no
+    # legal name leads to.
+    (tmp_path / "d/empty").mkdir()
+    (tmp_path / "d/kept").mkdir()
+    (tmp_path / "d/kept/README.md").write_text("a person's own\n")
+    (tmp_path / "d/dangling").symlink_to(tmp_path / "nowhere")
+    for name in ("d/empty", "d/kept", "d/dangling/x.txt"):
+        with pytest.raises(BadName):
+            store.write_bytes(name, b"", expect=ANY)
+    # (the link that leads to no file is not listed: it cannot be read)
+    assert store.names() == ["d/checks/0001.json", "d/main.py"]
+    assert store.revision("d/dangling") is None
+    assert (tmp_path / "d/kept/README.md").read_text() == "a person's own\n"
+    # Under a directory that holds no document yet a document is written.
+    store.write_json("d/empty/a.json", 1, expect=None)
+    assert store.read_json("d/empty/a.json") == 1
 
 
 def test_directory_does_not_list_a_file_that_has_no_legal_name(tmp_path: Path) -> None:

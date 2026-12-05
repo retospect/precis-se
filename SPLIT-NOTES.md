@@ -123,7 +123,11 @@ operation is named anywhere else; SQL is run in five modules (`persist.py`,
 `Documents` is the interface for named documents, `DocumentStore` of
 `precis_se.docstore`: a name is a relative path of lower-case segments, a
 name that ends in `.json` is a JSON value and any other is bytes, and a
-document has a revision. Every write and delete names what it expects to
+document has a revision. The name of one document is not a directory of
+another's: a write that would put `a` beside `a/b.json` is refused in
+every store, also in one that could hold both, so that any set of
+documents can be kept as files. It is compared with the documents that
+are there before the unit and with the other writes of the unit. Every write and delete names what it expects to
 replace (`expect=`: a revision, `None` for a document that must not exist
 yet, or `ANY`). `apply` makes several writes and deletes as one unit: all
 of it is checked before anything changes, and the store says with `atomic`
@@ -132,8 +136,8 @@ whether a unit survives the death of the process whole.
 The module has two implementations, `DirectoryStore` (files under a
 root, JSON spelled so that a diff shows a change) and `MemoryStore`. It is
 the same interface and the same code as `precis_pcb.docstore` of
-precis-pcb (its commit `b92bd59`), and imports the standard library only.
-Both packages hold their stores to `tests/docstore_contract.py`, 15 rules
+precis-pcb (its commit `c14d022`), and imports the standard library only.
+Both packages hold their stores to `tests/docstore_contract.py`, 16 rules
 as one function over a store factory. The file is the same in both
 repositories, byte for byte: a rule is changed in both or in neither. Here
 it runs against the two stores and against a third in the tests whose
@@ -483,21 +487,21 @@ the service without the mark, and `scripts/ci test` passes it. A mark
 that a run did not need is no failure, because a result may come from a
 cache.
 
-Measured on 5 Dec 2026 against precis-mcp `434340f08`, over the 4,548
+Measured on 5 Dec 2026 against precis-mcp `434340f08`, over the 4,554
 tests that run in the dev container:
 
 | A test needs | Tests |
 |---|---|
-| nothing but the package and the small libraries | 1293 |
+| nothing but the package and the small libraries | 1301 |
 | a kernel | 1548 |
 | the service | 63 |
 | a kernel and the service | 38 |
-| the database | 114 |
+| the database | 112 |
 | the database and a kernel | 616 |
 | the database and the service | 187 |
 | the database, a kernel and the service | 689 |
 
-1,029 of the 1,293 run no code of precis-mcp at all. How the 977 tests
+1,037 of the 1,301 run no code of precis-mcp at all. How the 977 tests
 that need the service reach it: 575 through the dispatch, the runtime or
 the tools, 187 through the web app, 90 through handlers of other kinds,
 58 through workers and jobs, 23 through the MCP wrapper `precis.mcpd`,
@@ -507,30 +511,30 @@ and 44 through other modules (`precis.cad_resolve`, `precis.quest`,
 How far the measurement repeats: two full runs in a row gave the same
 needs for all but one of 4,426 tests, and that one came from a logging
 handler, which is left out since. The last two full runs agree on all
-4,518 tests they share, and a run without a database outside the
+4,548 tests they share, and a run without a database outside the
 container agreed with a run in the container on all 2,832 they shared.
 
 The table keeps a mark per test function, so a test with several
 parameter cases carries what any of its cases needs: 137 cases carry a
 mark that they did not show themselves (73 `kernel`, 64 `host`). What
-the marks select, of the 4,539 tests collected beside a wheel of
+the marks select, of the 4,545 tests collected beside a wheel of
 precis-mcp, without its source tree and without precis-pcb:
 
 | Selection | Tests |
 |---|---|
-| `not db` | 2933 |
-| `not db and not host` | 2768 |
-| `not db and not host and not kernel` | 1225 |
-| `db and not host` | 730 |
+| `not db` | 2941 |
+| `not db and not host` | 2776 |
+| `not db and not host and not kernel` | 1233 |
+| `db and not host` | 728 |
 
 The numbers to watch: `not db` is what stage a of the plan counts, the
-tests that need no database. 2,768 of its 2,933 run no service: of
+tests that need no database. 2,776 of its 2,941 run no service: of
 precis-mcp they run the kernels and the small libraries, or nothing. The
 other 165 are marked `host`. 101 of them run the service without a
 database, and stage a holds only when they no longer do. 64 are cases of
 a test of the two stores of designs: the case on the SQL store runs the
 service, and the cases on documents carry its mark. `db and not host`,
-730, are the tests for which the store is all they ask of a host.
+728, are the tests for which the store is all they ask of a host.
 
 ### Test data
 
@@ -545,7 +549,7 @@ copies where its tests still read them.
 ### The last full run
 
 `scripts/test --needs-check` on 5 Dec 2026, against precis-mcp
-`434340f08`: 4545 passed, none failed, 5 skipped, 3 expected failures, in
+`434340f08`: 4551 passed, none failed, 5 skipped, 3 expected failures, in
 10 minutes, and no test ran more than its marks say. The count includes
 the slow tests and the ones precis-mcp runs nightly.
 

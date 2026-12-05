@@ -17,7 +17,10 @@ The interface, :class:`DocumentStore`:
   ``designs/caster/design.json``. A segment starts with a lower-case letter
   or a digit, holds lower-case letters, digits, ``.``, ``_`` and ``-``, and
   does not end with a dot. No capitals: two names that differ only in case
-  are one file in a directory of macOS or Windows.
+  are one file in a directory of macOS or Windows. The name of one document
+  is not a directory of another's (``a`` and ``a/b.json``): a write that
+  would make it so is refused, in every store, so that any set of
+  documents can be kept as files in a directory.
 - A document is **JSON or bytes**, and the name says which: a name that ends
   in ``.json`` is a JSON document (any JSON value), every other name is
   bytes. A store keeps a JSON document as a value, not as text; how it is
@@ -98,7 +101,9 @@ ANY: Final = _Any()
 
 
 class BadName(ValueError):
-    """The name is not a relative path of plain segments."""
+    """The name is not a relative path of plain segments, or it says the
+    wrong kind of document, or writing it would make one document's name
+    a directory of another's."""
 
 
 class BadDocument(ValueError):
@@ -325,7 +330,13 @@ class DocumentStore(Protocol):
         (:class:`BadName`), its content (:class:`BadDocument`), that no
         two changes name one document (``ValueError``), that a document to
         remove is there (:class:`DocumentMissing`) and that each document
-        is in the state its change expects (:class:`RevisionConflict`)."""
+        is in the state its change expects (:class:`RevisionConflict`).
+
+        A written name must not be a directory of another document's name
+        and must not lie under one (:class:`BadName`). It is compared with
+        the documents that are there before the unit, also with one the
+        unit removes, and with the other names the unit writes: to put
+        ``a/b.json`` where ``a`` was takes two units."""
         ...
 
 
@@ -351,6 +362,21 @@ def _bytes(name: str, data: Any) -> bytes:
 
 #: The content of a step that removes its document.
 _REMOVE: Final = object()
+
+
+def _above(name: str) -> Iterator[str]:
+    """The names ``name`` lies under: ``a`` and ``a/b`` of ``a/b/c.json``."""
+    at = name.find("/")
+    while at != -1:
+        yield name[:at]
+        at = name.find("/", at + 1)
+
+
+def _directory_of(above: str, below: str) -> BadName:
+    return BadName(
+        f"{above!r} would be a directory of {below!r}: the name of one "
+        "document is not a directory of another's"
+    )
 
 
 def _steps(changes: Iterable[Write | Delete]) -> list[tuple[str, Any, Any]]:
@@ -379,6 +405,13 @@ def _steps(changes: Iterable[Write | Delete]) -> list[tuple[str, Any, Any]]:
             raise ValueError(f"two changes of one unit name {name!r}")
         named.add(name)
         steps.append((name, expect, content))
+    written = {name for name, _, content in steps if content is not _REMOVE}
+    for name, _, content in steps:
+        if content is _REMOVE:
+            continue
+        for above in _above(name):
+            if above in written:
+                raise _directory_of(above, name)
     return steps
 
 
@@ -439,8 +472,31 @@ class MemoryStore:
     def delete(self, name: str, *, expect: Any) -> None:
         self.apply([Delete(name, expect=expect)])
 
+    def _clear(self, steps: list[tuple[str, Any, Any]]) -> None:
+        """No written name is a directory of a document that is there, and
+        none lies under one. A dict would hold both; a directory cannot."""
+        # a name that is a document already makes no new directory
+        new = [
+            name
+            for name, _, content in steps
+            if content is not _REMOVE and name not in self._docs
+        ]
+        if not new:
+            return
+        under: dict[str, str] = {}
+        for there in sorted(self._docs):
+            for above in _above(there):
+                under.setdefault(above, there)
+        for name in new:
+            if name in under:
+                raise _directory_of(name, under[name])
+            for above in _above(name):
+                if above in self._docs:
+                    raise _directory_of(above, name)
+
     def apply(self, changes: Iterable[Write | Delete]) -> dict[str, str | None]:
         steps = _steps(changes)
+        self._clear(steps)
         _expected(steps, self.revision)
         made: dict[str, str | None] = {}
         for name, _, content in steps:
@@ -471,7 +527,11 @@ class DirectoryStore:
     starts with a dot (the temporary files, what a version-control tool
     keeps there), one with a capital (a person's ``README.md``). A name
     that a symbolic link would lead out of the root is refused, and such a
-    file is not listed.
+    file is not listed; a link that leads to no file is not listed either.
+
+    A name that is a directory under the root cannot be written, whatever
+    the directory holds, and a name under a file cannot either
+    (:class:`BadName`, before anything is changed).
 
     The expectations of a unit are compared and its files replaced under
     an exclusive lock on the root directory, so two writers through this
@@ -519,7 +579,9 @@ class DirectoryStore:
                 if not name.startswith(prefix) or not _legal(name):
                     continue
                 path = Path(base, file)
-                if path.is_symlink() and not self._inside(path):
+                # a link that leads out of the root, or to no file, is no
+                # document: `read` would not give it
+                if path.is_symlink() and not (self._inside(path) and path.is_file()):
                     continue
                 found.append(name)
         return sorted(found)
@@ -562,6 +624,7 @@ class DirectoryStore:
         paths = {name: self._path(name) for name, _, _ in steps}
         made: dict[str, str | None] = {}
         with self._locked():
+            self._clear(steps, paths)
             _expected(steps, self.revision)
             for name, _, content in steps:
                 if content is _REMOVE:
@@ -574,6 +637,23 @@ class DirectoryStore:
                 self._replace(paths[name], data)
                 made[name] = revision_of(content)
         return made
+
+    def _clear(self, steps: list[tuple[str, Any, Any]], paths: dict[str, Path]) -> None:
+        """No written name is a directory there, and none lies under a
+        file: the operating system would refuse the write, and inside a
+        unit only after the changes before it were made."""
+        for name, _, content in steps:
+            if content is _REMOVE:
+                continue
+            if paths[name].is_dir():
+                raise BadName(
+                    f"{name!r} is a directory there: the name of one document "
+                    "is not a directory of another's"
+                )
+            for above in _above(name):
+                path = self.root.joinpath(*above.split("/"))
+                if os.path.lexists(path) and not path.is_dir():
+                    raise _directory_of(above, name)
 
     def _remove(self, path: Path) -> None:
         path.unlink()

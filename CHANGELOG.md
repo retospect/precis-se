@@ -37,7 +37,9 @@
   is the interface behind `Documents` with two implementations,
   `DirectoryStore` and `MemoryStore`: lower-case names, JSON or bytes by
   the name, a revision that every write and delete must name (`expect=`),
-  and `apply` for several changes as one unit. It is the interface of
+  and `apply` for several changes as one unit. The name of one document
+  is not a directory of another's (`a` beside `a/b.json` is refused), so
+  any set of documents can be kept as files. It is the interface of
   `precis_pcb.docstore`, and both are held to the same
   `tests/docstore_contract.py`. A design can be kept as files with it; the
   handler still needs the database of precis-mcp.
