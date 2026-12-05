@@ -230,6 +230,7 @@ HANDED_ON = [
     ("records", "retire", (3,), {}, "retire_ref", (3,), {}),
     ("records", "retire", (3,), {"tx": TX}, "retire_ref", (3,), {"conn": TX}),
     ("records", "restore", (3,), {"tx": TX}, "restore_ref", (3,), {"conn": TX}),
+    ("records", "resolve_handle", ("me5",), {}, "resolve_handle", ("me5",), {}),
     ("structures", "load", (3,), {}, "structure_load", (3,), {}),
     (
         "structures",

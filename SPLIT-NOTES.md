@@ -63,9 +63,93 @@ call. Nothing in precis-mcp imports `precis_se`.
   molecule generators it used to import from here.
 
 Seams of precis-mcp that this package does not use: `Store.attach_ops` (the
-package talks SQL through `store.tx()` and has no store mixin), the handler
-hooks of `precis.protocol.KindHooks` (all seven serve pcb), `precis.cli` (the
-package has no commands) and `precis_geom._board`.
+package has no store mixin; what it asks of the store is in the next
+section), the handler hooks of `precis.protocol.KindHooks` (all seven serve
+pcb), `precis.cli` (the package has no commands) and `precis_geom._board`.
+
+## What the package asks of its host
+
+`precis_se.host` names what the package needs from outside itself: seven
+needs, each a set of named operations, 65 in all.
+
+| Need | What it is | Operations |
+|---|---|---|
+| `designs` | the package's own designs: the record of a design, its tree, a unit of work on one design | 16 |
+| `records` | things of other kinds, found by kind and slug or id | 10 |
+| `structures` | atoms: the stored structure a block or a port is bound to | 7 |
+| `cad` | cad designs and the fields computed on them | 5 |
+| `catalogue` | components, boards, materials, measurands, findings of the design tree | 10 |
+| `links` | links and tags between records | 7 |
+| `text` | chunks of text, search, drafts, the files of a workspace | 10 |
+
+Besides the needs a host gives units of work: `transaction()`, `atomic()`
+and `reading()`.
+
+The code still holds the handle it is given, which under precis-mcp is a
+store, and asks `host_of(handle).<need>.<operation>(...)`: 327 calls in 47
+modules. `host_of` hands a `Host` back unchanged and wraps anything else in
+the adapter, `precis_se.host_precis`. The adapter is the one module that
+names what a precis-mcp store can do. A need that a host does not fill
+answers `NotSetUp` when it is asked, and `fills(...)` says beforehand
+whether it would.
+
+`tests/test_se_host_routing.py` reads the source of the package and holds
+this: an attribute of a store is read in the adapter and in the SQL store of
+designs (and, each pinned with its reason, in `completion.py` and
+`scratch_import.py`); no store operation is named anywhere else; SQL is run
+in four modules (`persist.py`, `completion.py`, `atomic/catalogue.py` for
+the package's own table, and the adapter).
+
+### Two stores of designs
+
+`designs` has two implementations, held to the same tests
+(`tests/test_se_design_stores.py`):
+
+- `precis_se.persist`: the rows of the `se_*` tables. Unchanged in what it
+  does.
+- `precis_se.design_documents`: one JSON document per design, written
+  against `precis_se.host.Documents` and nothing else.
+
+`Documents` is the interface for named documents: a relative path to JSON
+or bytes, with a revision; a write names the revision it expects (`None`
+for a document that must not exist yet). A directory on disk can implement
+it, and so can records of a file type in a database (JSON in a jsonb
+column, bytes in a versioned blob). The package holds neither. The tests
+run the document store on an implementation in memory
+(`tests/_documents.py`).
+
+Every test with the `designs` fixture runs on both stores, the document
+store without a database. The tests that take `store` put the same saves
+into both and compare what each gives back, as trees and as JSON text. What
+a save changes in a tree (the order of blocks, notes and domains, the
+sorted ends of a connect, the time of a note, what counts as nothing, which
+numbers are floats) is `persist.saved_json`; the rule by which a block
+keeps or gets its uid is `persist.assign_uids`. Both stores use the two.
+
+The docstring of `precis_se.design_documents` lists where the document
+store differs and what it does not keep: the op trace, the uid of a block
+of another design that a template names, a search index, the completion
+snapshot, the retiring of structures, and a unit of work over more than one
+design.
+
+### What is left before the package runs without precis-mcp
+
+- **Functions of precis-mcp that take the handle.** 90 calls give the
+  handle to 45 functions that have no operation in `precis_se.host`: the
+  history of a design (revisions, branches, checkpoints: 25 calls),
+  its scenarios and states (31), the resolvers that find a record by what
+  a caller wrote (16), links, tags and placement (4), jobs (2), and 12
+  others. The table `HANDED_ON` in `tests/test_se_host_routing.py` counts
+  each one and fails when a count changes.
+- **Imports.** 700 import statements name modules of precis-mcp: the cad
+  kernel (`precis.cad`, 200 in 51 files), `precis.structure` (68 in 26),
+  `hexfold` (76), `precis.utils` (63), `precis.errors` (47), and the rest
+  listed under "What stayed in precis-mcp and this package needs".
+- **No `Documents` to run on.** Neither the directory nor the database
+  records are built. `DocumentHost` fills `designs` only and has no
+  `transaction`, so the handler does not run on it yet.
+- **The handler is one module.** `handler.py` holds the views that only
+  read a tree next to the ones that need a host; they are not separated.
 
 ## What was changed to make it run
 
@@ -346,9 +430,11 @@ In this repository:
    `scripts/test`.
 8. **The package is not independent of precis-mcp.** It imports the cad
    kernel, `precis.structure`, `hexfold` and the other libraries listed
-   above from it. How that dependency ends (the stages a to d of the split
-   plan: no import of `precis`, a design as files, an export of the stored
-   designs, the needs of the host declared) is planned, not started.
+   above from it. Of the stages a to d of the split plan (no import of
+   `precis`, a design as files, an export of the stored designs, the needs
+   of the host declared), d is done and b has its store but nothing to
+   keep the documents in. "What the package asks of its host" says what is
+   left.
 9. Two tests came over marked as expected failures:
    `test_se_flow.py::test_flow_workspace_run_to_player` waits for the run
    loop of a flow workspace, which does not exist yet;

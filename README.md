@@ -50,6 +50,9 @@ Optional dependencies:
 ```
 src/precis_se/            the package
   handler.py, ops.py, persist.py, ...   the kind
+  host.py                 what the package asks of its host, as named operations
+  host_precis.py          the adapter that answers them with a precis-mcp store
+  design_documents.py     designs kept as JSON documents (no database)
   atomic/, chain/, enclosure/, flatpack/, properties/
   migrations/             its SQL migrations (namespace `precis_se`)
   skills/                 its guides, read by precis-mcp's skill loader

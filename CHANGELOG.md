@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **The needs of the package are named.** `precis_se.host` declares what
+  the package asks of its host: seven needs (`designs`, `records`,
+  `structures`, `cad`, `catalogue`, `links`, `text`) with 65 operations,
+  and units of work. `precis_se.host_precis` answers them with a precis-mcp
+  store and is the one module that names store operations; every other
+  module asks `host_of(store)`. SQL is run in four modules. A test that
+  reads the source holds both (`tests/test_se_host_routing.py`). Nothing
+  changes for a caller.
+- **A second store of designs.** `precis_se.design_documents` keeps a
+  design as one JSON document, over `precis_se.host.Documents` (a relative
+  path to JSON or bytes, with a revision). It is held to the same tests as
+  the SQL store, which compare the two tree for tree. No implementation of
+  `Documents` ships yet, so the package still needs the database of
+  precis-mcp to keep designs.
+
 ## 0.1.0 (5 Dec 2026)
 
 The first release with code: the `se` kind of precis, split out of precis-mcp

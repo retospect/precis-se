@@ -3430,7 +3430,9 @@ def import_workspace_op(store: Any, *, design: str, op: dict[str, Any]) -> str:
     for rel, text in (files or {}).items():
         if not rel.endswith(".py"):
             continue
-        for issue in prov_refs.lint_references(text, resolve=store.resolve_handle):
+        for issue in prov_refs.lint_references(
+            text, resolve=host_of(store).records.resolve_handle
+        ):
             ref_lint.append(f"{rel}:{issue.lineno} {issue.handle} ({issue.reason})")
     dry_run = bool(op.get("dry_run"))
     target = str(op.get("target") or "design").strip()

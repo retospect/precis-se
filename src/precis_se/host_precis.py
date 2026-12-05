@@ -189,6 +189,7 @@ class _Records(_Need):
         "patch_meta": "update_ref",
         "retire": "retire_ref",
         "restore": "restore_ref",
+        "resolve_handle": "resolve_handle",
         "kind_of": "pool",
     }
 
@@ -243,6 +244,9 @@ class _Records(_Need):
 
     def restore(self, ref_id: int, *, tx: Tx = _UNSET) -> bool:
         return self._store.restore_ref(ref_id, **_given(conn=tx))
+
+    def resolve_handle(self, handle: str) -> Any:
+        return self._store.resolve_handle(handle)
 
     def kind_of(self, ref_id: int) -> str | None:
         with self._store.pool.connection() as conn:

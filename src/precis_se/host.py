@@ -241,6 +241,11 @@ class Records(Need, Protocol):
 
     def restore(self, ref_id: int, *, tx: Tx | None = None) -> bool: ...
 
+    def resolve_handle(self, handle: str) -> Any:
+        """What a handle of the host names (``me5``: the kind in two
+        letters and the id), or ``None`` when it names nothing."""
+        ...
+
     def kind_of(self, ref_id: int) -> str | None:
         """The kind of the record with this id, live or retired."""
         ...
