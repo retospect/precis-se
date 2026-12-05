@@ -117,7 +117,7 @@ that checkout read-only and this repository into one `precis-dev` container,
 installs both in editable mode, starts the test database, and runs pytest.
 
 ```sh
-export PRECIS_MCP_DIR=<a precis-mcp checkout without src/precis_se>
+export PRECIS_MCP_DIR=<a precis-mcp checkout at 9.0.0 or later>
 scripts/test --help                 # read this first; it starts nothing
 scripts/test --fast                 # no database, no slow tests
 scripts/test tests/test_se_ops.py   # one file

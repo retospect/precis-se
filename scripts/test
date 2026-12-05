@@ -52,8 +52,9 @@ you iterate, and the full run when the change is ready.
 
 Env:
   PRECIS_MCP_DIR=<path>     the precis-mcp checkout to test against: one
-        without the se kind. Default: ../precis-mcp beside this repository.
-        Mounted read-only.
+        at 9.0.0 or later (without the se kind, and of a version this
+        package's lower bound accepts). Default: ../precis-mcp beside this
+        repository. Mounted read-only.
   PRECIS_PCB_DIR=<path>     a precis-pcb checkout, installed as well; the
         tests that need precis-pcb skip without it.
   PRECIS_TEST_NPROC=<n>     xdist workers when no -nN is passed (default 6).
@@ -133,7 +134,9 @@ for _f in scripts/lib/gate-slot.sh scripts/lib/compose-project.sh scripts/lib/do
         exit 2
     fi
 done
-if [[ -d "${MCP_DIR}/src/precis_se" ]]; then
+# (Its `__init__.py`, not the directory: a checkout from which the kind was
+# removed keeps the directory, with the compiled files git does not track.)
+if [[ -f "${MCP_DIR}/src/precis_se/__init__.py" ]]; then
     echo "scripts/test: the precis-mcp checkout at ${MCP_DIR} still ships its own src/precis_se; point PRECIS_MCP_DIR at one from which the se kind is removed" >&2
     exit 2
 fi

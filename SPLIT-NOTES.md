@@ -127,11 +127,12 @@ document has a revision. The name of one document is not a directory of
 another's: a write that would put `a` beside `a/b.json` is refused in
 every store, also in one that could hold both, so that any set of
 documents can be kept as files. It is compared with the documents that
-are there before the unit and with the other writes of the unit. Every write and delete names what it expects to
-replace (`expect=`: a revision, `None` for a document that must not exist
-yet, or `ANY`). `apply` makes several writes and deletes as one unit: all
-of it is checked before anything changes, and the store says with `atomic`
-whether a unit survives the death of the process whole.
+are there before the unit and with the other writes of the unit. Every
+write and delete names what it expects to replace (`expect=`: a revision,
+`None` for a document that must not exist yet, or `ANY`). `apply` makes
+several writes and deletes as one unit: all of it is checked before
+anything changes, and the store says with `atomic` whether a unit survives
+the death of the process whole.
 
 The module has two implementations, `DirectoryStore` (files under a
 root, JSON spelled so that a diff shows a change) and `MemoryStore`. It is
@@ -487,8 +488,8 @@ the service without the mark, and `scripts/ci test` passes it. A mark
 that a run did not need is no failure, because a result may come from a
 cache.
 
-Measured on 5 Dec 2026 against precis-mcp `434340f08`, over the 4,554
-tests that run in the dev container:
+Measured on 5 Dec 2026 against precis-mcp 9.0.0, over the 4,554 tests
+that run in the dev container:
 
 | A test needs | Tests |
 |---|---|
@@ -511,7 +512,7 @@ and 44 through other modules (`precis.cad_resolve`, `precis.quest`,
 How far the measurement repeats: two full runs in a row gave the same
 needs for all but one of 4,426 tests, and that one came from a logging
 handler, which is left out since. The last two full runs agree on all
-4,548 tests they share, and a run without a database outside the
+4,554 tests they share, and a run without a database outside the
 container agreed with a run in the container on all 2,832 they shared.
 
 The table keeps a mark per test function, so a test with several
@@ -548,9 +549,9 @@ copies where its tests still read them.
 
 ### The last full run
 
-`scripts/test --needs-check` on 5 Dec 2026, against precis-mcp
-`434340f08`: 4551 passed, none failed, 5 skipped, 3 expected failures, in
-10 minutes, and no test ran more than its marks say. The count includes
+`scripts/test --needs-check` on 5 Dec 2026, against a checkout of
+precis-mcp 9.0.0: 4551 passed, none failed, 5 skipped, 3 expected
+failures, in 11 minutes, and no test ran more than its marks say. The count includes
 the slow tests and the ones precis-mcp runs nightly.
 
 Skipped:
