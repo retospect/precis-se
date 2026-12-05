@@ -20,7 +20,7 @@ import psycopg
 import pytest
 
 from precis_se import host, host_precis, persist
-from precis_se.host import Host, NotSetUp, document_path, host_of
+from precis_se.host import Host, NotSetUp, host_of
 
 NEED_PROTOCOLS = {
     "designs": host.Designs,
@@ -837,22 +837,3 @@ def test_a_need_that_is_not_filled_says_which() -> None:
         bare.atomic()
     with pytest.raises(NotSetUp, match="units of work"):
         bare.reading()
-
-
-# ── document names ───────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    "path", ["design.json", "designs/box-3/design.json", "a/b.c/d_e-f", "0/1"]
-)
-def test_a_document_name_is_a_relative_path(path: str) -> None:
-    assert document_path(path) == path
-
-
-@pytest.mark.parametrize(
-    "path",
-    ["", "/a", "a/", "a//b", "../a", "a/../b", "a\\b", ".hidden", "a/.b", "a b", "ä"],
-)
-def test_what_is_not_a_document_name_is_refused(path: str) -> None:
-    with pytest.raises(ValueError, match="not a document name"):
-        document_path(path)

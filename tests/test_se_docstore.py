@@ -1,0 +1,344 @@
+"""The document store: one contract, held by every implementation.
+
+The contract is ``tests/docstore_contract.py``: one function over a store
+factory, with nothing of this package in it. It is the same file as in
+precis-pcb, whose ``precis_pcb.docstore`` is the same interface. Here it
+runs against :class:`MemoryStore`, :class:`DirectoryStore` and the store
+of the tests whose revisions are serial numbers (``tests/_documents.py``),
+one case per rule. What is of the two stores of the package only (their
+revisions are hashes of the content), and what only a directory can show
+(the files it leaves, what it ignores), follows.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import sys
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from precis_se import docstore, host
+from precis_se.docstore import (
+    ANY,
+    BadDocument,
+    BadName,
+    Delete,
+    DirectoryStore,
+    DocumentStore,
+    MemoryStore,
+    RevisionConflict,
+    Write,
+    canonical_json,
+    check_name,
+    readable_json,
+    revision_of,
+)
+from tests._documents import SerialStore
+
+pytest.register_assert_rewrite("tests.docstore_contract")
+from tests import docstore_contract as contract
+
+
+def _factory(kind: str, tmp_path: Path) -> Callable[[], DocumentStore]:
+    def fresh() -> DocumentStore:
+        if kind == "memory":
+            return MemoryStore()
+        if kind == "serial":
+            return SerialStore()
+        return DirectoryStore(tempfile.mkdtemp(dir=tmp_path))
+
+    return fresh
+
+
+@pytest.fixture(params=["memory", "directory", "serial"])
+def make(request: pytest.FixtureRequest, tmp_path: Path) -> Callable[[], DocumentStore]:
+    """A factory of fresh, empty stores of one kind: every kind there is."""
+    return _factory(request.param, tmp_path)
+
+
+@pytest.fixture(params=["memory", "directory"])
+def store(request: pytest.FixtureRequest, tmp_path: Path) -> DocumentStore:
+    """A store of the package."""
+    return _factory(request.param, tmp_path)()
+
+
+# --- the contract --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("check", contract.CHECKS, ids=lambda check: check.__name__)
+def test_the_contract(
+    check: Callable[[Any, Any], None], make: Callable[[], DocumentStore]
+) -> None:
+    check(make(), docstore)
+
+
+def test_check_store_holds_a_store_to_every_rule(
+    make: Callable[[], DocumentStore],
+) -> None:
+    contract.check_store(make, docstore)
+
+
+def test_check_store_names_the_rule_a_store_breaks() -> None:
+    class Silent(MemoryStore):
+        atomic = "yes"  # type: ignore[assignment]
+
+    class Overwriting(MemoryStore):
+        """Takes a revision for a wish: it writes over whatever is there."""
+
+        def apply(self, changes: Any) -> dict[str, str | None]:
+            return super().apply(
+                [
+                    Write(c.name, c.content, expect=ANY)
+                    if isinstance(c, Write) and isinstance(c.expect, str)
+                    else c
+                    for c in changes
+                ]
+            )
+
+    with pytest.raises(AssertionError, match="^a_store_says_whether_a_unit_is_atomic"):
+        contract.check_store(Silent, docstore)
+    with pytest.raises(AssertionError, match="^expect_is_compare_and_swap: "):
+        contract.check_store(Overwriting, docstore)
+
+
+def test_the_contract_imports_the_standard_library_only() -> None:
+    """It is copied as it is to where another store is built."""
+    assert _imports(Path(contract.__file__)) <= set(sys.stdlib_module_names)
+
+
+def test_the_store_module_imports_the_standard_library_only() -> None:
+    """Nothing of precis and nothing of the rest of the package: it is what
+    a host without precis-mcp keeps designs in."""
+    imported = _imports(Path(docstore.__file__))
+    assert imported <= set(sys.stdlib_module_names), imported - set(
+        sys.stdlib_module_names
+    )
+
+
+def test_the_documents_of_a_host_are_this_interface() -> None:
+    assert host.Documents is DocumentStore
+
+
+# --- what is of the two stores of the package ----------------------------------
+
+
+def test_every_store_is_a_document_store(make: Callable[[], DocumentStore]) -> None:
+    assert isinstance(make(), DocumentStore)
+
+
+def test_a_unit_is_atomic_in_memory_and_not_on_a_directory(tmp_path: Path) -> None:
+    assert MemoryStore().atomic is True
+    assert DirectoryStore(tmp_path).atomic is False
+
+
+def test_the_revision_is_a_hash_of_the_content(store: DocumentStore) -> None:
+    """Of the value for JSON, so its spelling does not count, and the same
+    in both stores, so a design moved from one to the other keeps its
+    documents' revisions. A caller of the interface must not count on it."""
+    value = {"b": [1, 2.5, None, True], "a": {"é": "x", "n": -0.0}}
+    assert store.write_json("d/design.json", value, expect=None) == revision_of(value)
+    first = store.write_json("a.json", {"x": 1, "y": [1, 2]}, expect=None)
+    second = store.write_json("b.json", {"y": (1, 2), "x": 1}, expect=None)
+    assert first == second == store.read("b.json").revision
+    data = b"\x00\xff line\n"
+    assert store.write_bytes("d/out/part.step", data, expect=None) == revision_of(data)
+    made = store.apply([Write("c.json", value, expect=None)])
+    assert made == {"c.json": revision_of(value)}
+
+
+def test_a_serial_revision_is_new_with_every_write() -> None:
+    """The store the designs are tested on: a write that changes nothing is
+    a new revision there, as with the version of a database record."""
+    store = SerialStore()
+    first = store.write_json("a.json", {"n": 1}, expect=None)
+    second = store.write_json("a.json", {"n": 1}, expect=first)
+    assert second != first and store.revision("a.json") == second
+    store.delete("a.json", expect=second)
+    assert store.log == [("write", "a.json"), ("write", "a.json"), ("delete", "a.json")]
+
+
+def test_a_change_is_a_write_or_a_delete_and_names_its_expectation() -> None:
+    write = Write("a.json", {"n": 1}, expect=None)
+    assert (write.name, write.content, write.expect) == ("a.json", {"n": 1}, None)
+    assert Delete("a.json", expect=ANY) == Delete("a.json", expect=ANY)
+    assert repr(ANY) == "ANY"
+    with pytest.raises(TypeError):
+        Write("a.json", {}, None)  # type: ignore[misc]
+
+
+def test_a_bad_name_says_the_rule() -> None:
+    with pytest.raises(BadName, match="lower-case letter or a digit"):
+        check_name("designs/Caster/design.json")
+    assert check_name("designs/caster/design.json") == "designs/caster/design.json"
+
+
+# --- the two spellings of JSON ------------------------------------------------
+
+
+def test_canonical_json_has_one_spelling() -> None:
+    value = {"z": [1.0, 2, "é", None], "a": {"b": False, "a": 1e-7}}
+    assert canonical_json(value) == '{"a":{"a":1e-07,"b":false},"z":[1.0,2,"é",null]}'
+
+
+def test_readable_json_is_stable_and_reads_back() -> None:
+    value = {
+        "form": 1,
+        "empty": {},
+        "note": "é",
+        "ports": [
+            {"name": "p", "pose": [0.0, 0.0, 1.0], "roles": ["shaft"]},
+            {"name": "q", "pose": [0.0, 0.0, -1.0], "roles": ["bore"]},
+        ],
+        "path": [[0, 0], [20.0, 0], [20.0, 15.0], [0, 15.0], [0, 0]],
+    }
+    text = readable_json(value)
+    assert json.loads(text) == value
+    assert text == readable_json(json.loads(text))
+    assert text == (
+        "{\n"
+        ' "empty": {},\n'
+        ' "form": 1,\n'
+        ' "note": "é",\n'
+        ' "path": [[0, 0], [20.0, 0], [20.0, 15.0], [0, 15.0], [0, 0]],\n'
+        ' "ports": [\n'
+        '  {"name": "p", "pose": [0.0, 0.0, 1.0], "roles": ["shaft"]},\n'
+        '  {"name": "q", "pose": [0.0, 0.0, -1.0], "roles": ["bore"]}\n'
+        " ]\n"
+        "}\n"
+    )
+
+
+def test_readable_json_keeps_on_one_line_what_fits_in_a_hundred_characters() -> None:
+    fits, too_long = ["a" * 96], ["a" * 97]
+    assert readable_json(fits) == '["' + "a" * 96 + '"]\n'
+    assert readable_json(too_long) == '[\n "' + "a" * 97 + '"\n]\n'
+    # Indentation counts: the same list one level down has one character less.
+    assert readable_json({"k": fits, "pad": "x" * 100}).splitlines()[1:4] == [
+        ' "k": [',
+        '  "' + "a" * 96 + '"',
+        " ],",
+    ]
+
+
+# --- what only a directory shows -------------------------------------------
+
+
+def test_directory_layout_and_what_it_ignores(tmp_path: Path) -> None:
+    root = tmp_path / "designs"
+    with pytest.raises(FileNotFoundError):
+        DirectoryStore(root)
+    store = DirectoryStore(root, create=True)
+    store.write_json("caster/design.json", {"b": 1, "a": [1, 2]}, expect=None)
+    store.write_bytes("caster/hub.step", b"ISO-10303-21;\n", expect=None)
+    assert (root / "caster/design.json").read_text(encoding="utf-8") == (
+        '{"a": [1, 2], "b": 1}\n'
+    )
+    assert (root / "caster/hub.step").read_bytes() == b"ISO-10303-21;\n"
+    # A version-control directory, a leftover temporary file and what a file
+    # manager leaves are not documents.
+    (root / ".git").mkdir()
+    (root / ".git/config.json").write_text("{}")
+    (root / "caster/.tmp-leftover").write_text("x")
+    (root / "caster/.DS_Store").write_text("x")
+    assert store.names() == ["caster/design.json", "caster/hub.step"]
+    # Deleting the last document of a directory removes the directory.
+    store.write_json("caster/old/retired-1.json", {}, expect=None)
+    store.delete("caster/old/retired-1.json", expect=ANY)
+    assert not (root / "caster/old").exists()
+    assert (root / "caster").is_dir()
+
+
+def test_directory_reads_a_file_a_person_edited(tmp_path: Path) -> None:
+    store = DirectoryStore(tmp_path, create=True)
+    before = store.write_json("d/design.json", {"title": "a", "n": [1, 2]}, expect=None)
+    path = tmp_path / "d/design.json"
+    # Respelled, same value: the same revision.
+    path.write_text('{ "n": [1,\n 2], "title": "a" }', encoding="utf-8")
+    assert store.revision("d/design.json") == before
+    assert store.read("d/design.json").revision == before
+    # Changed: another revision, and a write that expected the old one fails.
+    path.write_text('{"n": [1, 2], "title": "b"}', encoding="utf-8")
+    assert store.revision("d/design.json") != before
+    with pytest.raises(RevisionConflict):
+        store.write_json("d/design.json", {}, expect=before)
+    assert store.read_json("d/design.json")["title"] == "b"
+    path.write_text("{not json", encoding="utf-8")
+    with pytest.raises(BadDocument, match=r"d/design\.json"):
+        store.read_json("d/design.json")
+
+
+def test_directory_does_not_follow_a_name_out_of_the_root(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.json").write_text("{}")
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "link").symlink_to(outside, target_is_directory=True)
+    store = DirectoryStore(root)
+    with pytest.raises(BadName):
+        store.read_json("link/secret.json")
+    with pytest.raises(BadName):
+        store.write_json("link/new.json", {}, expect=ANY)
+    assert store.names() == []
+    assert not (outside / "new.json").exists()
+
+
+def test_directory_makes_a_unit_in_the_order_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not atomic: when the process dies in the middle, the files replaced
+    up to then stay. The caller orders a unit so that this can be read."""
+    store = DirectoryStore(tmp_path)
+    store.write_json("d/a.json", 1, expect=None)
+    real = DirectoryStore._replace
+    written: list[str] = []
+
+    def dies_at_the_second(path: Path, data: bytes) -> None:
+        if len(written) == 1:
+            raise OSError("the disk is full")
+        written.append(path.name)
+        real(path, data)
+
+    monkeypatch.setattr(DirectoryStore, "_replace", staticmethod(dies_at_the_second))
+    with pytest.raises(OSError, match="the disk is full"):
+        store.apply(
+            [
+                Write("d/b.json", 2, expect=None),
+                Write("d/a.json", 3, expect=ANY),
+                Write("d/c.json", 4, expect=None),
+            ]
+        )
+    assert written == ["b.json"]
+    assert store.names() == ["d/a.json", "d/b.json"]
+    assert (store.read_json("d/a.json"), store.read_json("d/b.json")) == (1, 2)
+
+
+def test_directory_does_not_list_a_file_that_has_no_legal_name(tmp_path: Path) -> None:
+    store = DirectoryStore(tmp_path)
+    store.write_json("caster/design.json", {}, expect=None)
+    (tmp_path / "caster/README.md").write_text("a person's own\n")
+    (tmp_path / "caster/_scratch.json").write_text("{}")
+    (tmp_path / "Notes").mkdir()
+    (tmp_path / "Notes/a.json").write_text("{}")
+    assert store.names() == ["caster/design.json"]
+    with pytest.raises(BadName):
+        store.read("caster/README.md")
+    # What is not a document is left where it is.
+    store.delete("caster/design.json", expect=ANY)
+    assert (tmp_path / "caster/README.md").read_text() == "a person's own\n"
+
+
+def _imports(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported |= {alias.name.split(".")[0] for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            imported.add((node.module or "").split(".")[0])
+    return imported

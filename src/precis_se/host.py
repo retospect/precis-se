@@ -14,9 +14,9 @@ Two hosts are meant:
   (:mod:`precis_se.persist`).
 * **a host that keeps designs as documents**
   (:mod:`precis_se.design_documents`). Its design store is written against
-  :class:`Documents`: named documents, each a relative path to JSON or to
-  bytes, with a revision. A directory on disk can implement that, and so
-  can records of a file type in a database. Neither exists yet. A need
+  :data:`Documents`: named documents, each a relative path to JSON or to
+  bytes, with a revision (:mod:`precis_se.docstore`). A directory on disk
+  implements that, and records of a file type in a database can. A need
   such a host does not fill answers :class:`NotSetUp`.
 
 The needs, by the attribute of :class:`Host` that fills them:
@@ -70,13 +70,12 @@ that goes around the handle.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from precis.errors import Unsupported
+from precis_se.docstore import DocumentStore
 
 if TYPE_CHECKING:
     from precis_se.ops import SeTree
@@ -562,72 +561,8 @@ class Models(Need, Protocol):
 
 # ── named documents ──────────────────────────────────────────────────────
 
-#: ``expect=`` of a write that does not look at the stored revision.
-ANY_REVISION: Final = "*"
-
-_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-
-
-def document_path(path: str) -> str:
-    """``path`` as a document name, or ``ValueError``.
-
-    A name is relative and written with ``/``. Every segment starts with a
-    letter or a digit and holds only letters, digits, ``.``, ``_`` and
-    ``-``. That leaves out ``..``, an empty segment, a leading ``/`` and a
-    backslash, so the same name is valid in a directory and as a key.
-    """
-    segments = path.split("/")
-    if not path or not all(_SEGMENT.fullmatch(s) for s in segments):
-        raise ValueError(f"not a document name: {path!r}")
-    return path
-
-
-class RevisionConflict(Exception):
-    """A write expected a revision that the document no longer has."""
-
-
-@dataclass(frozen=True)
-class Document:
-    """One document as read: its content and the revision it had.
-
-    Exactly one of ``json`` and ``data`` is set. ``revision`` is text that
-    only its store interprets; two reads that return the same revision
-    returned the same content.
-    """
-
-    path: str
-    revision: str
-    json: Any = None
-    data: bytes | None = None
-
-
-class Documents(Protocol):
-    """Named documents: a relative path to JSON or to bytes, with a revision.
-
-    The whole of what :mod:`precis_se.design_documents` asks of the place
-    where designs are kept. A write names the revision it expects:
-    ``None`` when the document must not exist yet, a revision from
-    :meth:`read` when it must still be that one, :data:`ANY_REVISION` when
-    it does not matter. A write whose expectation fails raises
-    :class:`RevisionConflict` and changes nothing.
-    """
-
-    def read(self, path: str) -> Document | None:
-        """The document at ``path``, or ``None`` when there is none."""
-        ...
-
-    def write_json(self, path: str, value: Any, *, expect: str | None) -> str:
-        """Store ``value`` (JSON) at ``path``; returns the new revision."""
-        ...
-
-    def write_bytes(self, path: str, data: bytes, *, expect: str | None) -> str:
-        """Store ``data`` at ``path``; returns the new revision."""
-        ...
-
-    def delete(self, path: str, *, expect: str | None) -> None:
-        """Remove the document at ``path``."""
-        ...
-
-    def names(self, prefix: str = "") -> list[str]:
-        """The paths that start with ``prefix``, sorted."""
-        ...
+#: Named documents with revisions: the whole of what
+#: :mod:`precis_se.design_documents` asks of the place where designs are
+#: kept. The interface, its errors and its two implementations (a directory,
+#: memory) are in :mod:`precis_se.docstore`.
+Documents = DocumentStore

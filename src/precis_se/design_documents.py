@@ -2,10 +2,10 @@
 
 :mod:`precis_se.persist` keeps a design as rows of the ``se_*`` tables.
 This module keeps it as one JSON document. It is written against
-:class:`precis_se.host.Documents` and nothing else, so whatever implements
-named documents keeps designs: a directory on disk, or records of a file
-type in a database. The package holds no implementation of ``Documents``
-yet; the tests use one in memory.
+:data:`precis_se.host.Documents` and nothing else, so whatever implements
+named documents keeps designs: a directory on disk
+(:class:`precis_se.docstore.DirectoryStore`), or records of a file type in
+a database.
 
 Layout under ``prefix`` (``designs`` unless said otherwise):
 
@@ -37,14 +37,28 @@ revision it expects. :meth:`DocumentDesigns.mutation` reads the design
 and yields a token. The operations that are given the token as ``tx=``
 work on the token's copy, and the copy is written once when the block
 ends, expecting the revision that was read. Another writer in between
-makes that write raise :class:`~precis_se.host.RevisionConflict`; an
+makes that write raise :class:`~precis_se.docstore.RevisionConflict`; an
 exception inside the block leaves the document as it was. Without a
 token each operation reads, changes and writes on its own.
+
+**The index is written first.** A new design is one unit of the document
+store (:meth:`~precis_se.docstore.DocumentStore.apply`): the index, the
+retired design of the slug moved aside, the design. A unit that is refused
+changes nothing, so a design that loses its slug to another writer uses up
+no id. On a store whose units are not atomic (a directory) a process can
+die between two of the writes. The index hands out the ids, so it goes
+first: what is left then is an id that no design has, which reads as "no
+such design". The other order would leave a design whose id the next
+design is given too. The uids of new blocks are taken from the index in a
+write of their own, before the design is written, for the same reason,
+and so that two designs saved at once do not wait on each other.
 
 **Where this store differs from the SQL store:**
 
 * A slug names a folder, so it must be one segment of a document name
-  (:func:`precis_se.host.document_path`); the SQL store takes any text.
+  (:func:`precis_se.docstore.check_name`): lower-case letters, digits,
+  ``.``, ``_`` and ``-``, starting with a letter or a digit and not ending
+  with a dot. The SQL store takes any text.
 * ``updated_at`` moves with every write of the design; in the SQL store
   it moves with ``stamp_meta`` only.
 * A save to a design that is not there raises ``NotFound``; the SQL store
@@ -75,14 +89,15 @@ from typing import Any, Final, NamedTuple, TypeVar
 
 from precis.errors import BadInput, Conflict, NotFound
 from precis_se import persist
-from precis_se.host import (
-    ANY_REVISION,
-    Documents,
-    Host,
-    NotSetUp,
+from precis_se.docstore import (
+    ANY,
+    BadName,
+    DocumentMissing,
     RevisionConflict,
-    document_path,
+    Write,
+    check_name,
 )
+from precis_se.host import Documents, Host, NotSetUp
 from precis_se.ops import SeTree
 
 INDEX_FORMAT: Final = "se-designs/1"
@@ -175,7 +190,8 @@ class DocumentDesigns:
     ) -> None:
         self._documents = documents
         self._host = host
-        self._prefix = document_path(prefix)
+        self._prefix = check_name(prefix)
+        self._index_name = f"{self._prefix}/index.json"
         self._now = now if now is not None else lambda: datetime.now(UTC)
 
     def fills(self, *operations: str) -> bool:
@@ -184,22 +200,26 @@ class DocumentDesigns:
     # ── the documents ────────────────────────────────────────────────────
 
     def _design_path(self, slug: str) -> str:
-        if "/" not in slug:
+        # ``index.json`` is the one name beside the folders: a folder of
+        # that name would be a document and a directory at once.
+        if isinstance(slug, str) and "/" not in slug and slug != "index.json":
             try:
-                return document_path(f"{self._prefix}/{slug}/design.json")
-            except ValueError:
+                return check_name(f"{self._prefix}/{slug}/design.json")
+            except BadName:
                 pass
         raise BadInput(
             f"se design slug {slug!r} cannot name a folder of documents: use "
-            "letters, digits, '.', '_' and '-', starting with a letter or a digit"
+            "lower-case letters, digits, '.', '_' and '-', starting with a "
+            "letter or a digit and not ending with a dot, and not 'index.json'"
         )
 
     def _retired_path(self, slug: str, ref_id: int) -> str:
         return f"{self._prefix}/{slug}/retired-{ref_id}.json"
 
     def _index(self) -> tuple[dict[str, Any], str | None]:
-        found = self._documents.read(f"{self._prefix}/index.json")
-        if found is None:
+        try:
+            found = self._documents.read(self._index_name)
+        except DocumentMissing:
             return (
                 {"format": INDEX_FORMAT, "next_id": 1, "next_uid": 1, "folders": {}},
                 None,
@@ -207,17 +227,18 @@ class DocumentDesigns:
         return found.json, found.revision
 
     def _change_index(self, change: Callable[[dict[str, Any]], _T]) -> _T:
-        for _ in range(_INDEX_TRIES):
+        """Change the index, again when another writer got there first."""
+        for attempt in range(_INDEX_TRIES):
             index, revision = self._index()
             result = change(index)
             try:
-                self._documents.write_json(
-                    f"{self._prefix}/index.json", index, expect=revision
-                )
+                self._documents.write_json(self._index_name, index, expect=revision)
             except RevisionConflict:
+                if attempt == _INDEX_TRIES - 1:
+                    raise  # it kept changing
                 continue
             return result
-        raise RevisionConflict(f"{self._prefix}/index.json kept changing")
+        raise AssertionError("unreachable")
 
     def _mint(self, count: int) -> list[int]:
         if not count:
@@ -231,8 +252,11 @@ class DocumentDesigns:
         return self._change_index(take)
 
     def _at(self, path: str) -> _Kept | None:
-        found = self._documents.read(path)
-        return _Kept(found.json, found.revision, path) if found is not None else None
+        try:
+            found = self._documents.read(path)
+        except DocumentMissing:
+            return None
+        return _Kept(found.json, found.revision, path)
 
     def _read(
         self, design: int | str, *, include_retired: bool = False
@@ -335,52 +359,63 @@ class DocumentDesigns:
         self, *, slug: str, title: str, meta: dict[str, Any], tx: Any = None
     ) -> DesignRecord:
         """A new design. Its slug is free when no live design holds it: a
-        retired design of that slug moves aside and keeps its id."""
-        path = self._design_path(slug)
-        held = self._at(path)
-        if held is not None and held.body.get("retired_at") is None:
-            raise Conflict(
-                f"slug {slug!r} is held by a live se design: "
-                "the new design cannot take it"
-            )
+        retired design of that slug moves aside and keeps its id.
 
-        def take(index: dict[str, Any]) -> int:
+        One unit of the document store, the index first (module
+        docstring). When another writer changed the index in between, the
+        unit is made again from what is there then."""
+        path = self._design_path(slug)
+        for attempt in range(_INDEX_TRIES):
+            held = self._at(path)
+            if held is not None and held.body.get("retired_at") is None:
+                raise Conflict(
+                    f"slug {slug!r} is held by a live se design: "
+                    "the new design cannot take it"
+                )
+            index, index_revision = self._index()
             ref_id = int(index["next_id"])
             index["next_id"] = ref_id + 1
             index["folders"][str(ref_id)] = slug
-            return ref_id
-
-        ref_id = self._change_index(take)
-        at = self._now().isoformat()
-        body = {
-            "format": DESIGN_FORMAT,
-            "id": ref_id,
-            "slug": slug,
-            "title": title,
-            "meta": dict(meta),
-            "created_at": at,
-            "updated_at": at,
-            "retired_at": None,
-            "card": "",
-            "tree": None,
-        }
-        try:
+            at = self._now().isoformat()
+            body = {
+                "format": DESIGN_FORMAT,
+                "id": ref_id,
+                "slug": slug,
+                "title": title,
+                "meta": dict(meta),
+                "created_at": at,
+                "updated_at": at,
+                "retired_at": None,
+                "card": "",
+                "tree": None,
+            }
+            unit = [Write(self._index_name, index, expect=index_revision)]
             if held is not None:
-                # The copy first: were the second write lost, the retired
-                # design would be in both places, and in neither otherwise.
-                self._documents.write_json(
-                    self._retired_path(slug, int(held.body["id"])),
-                    {**held.body, "slug": None, "slug_was": slug},
-                    expect=ANY_REVISION,
+                # The copy before the design that replaces it: were the last
+                # write lost, the retired design would be in both places,
+                # and in neither otherwise.
+                unit.append(
+                    Write(
+                        self._retired_path(slug, int(held.body["id"])),
+                        {**held.body, "slug": None, "slug_was": slug},
+                        expect=ANY,
+                    )
                 )
-            self._documents.write_json(
-                path, body, expect=held.revision if held is not None else None
+            unit.append(
+                Write(path, body, expect=held.revision if held is not None else None)
             )
-        except RevisionConflict:
-            raise Conflict(
-                f"slug {slug!r} was taken while this design was made"
-            ) from None
-        return self._record(body)
+            try:
+                self._documents.apply(unit)
+            except RevisionConflict as conflict:
+                if conflict.name != self._index_name:
+                    raise Conflict(
+                        f"slug {slug!r} was taken while this design was made"
+                    ) from None
+                if attempt == _INDEX_TRIES - 1:
+                    raise  # the index kept changing
+                continue
+            return self._record(body)
+        raise AssertionError("unreachable")
 
     def stamp_meta(
         self, ref_id: int, updates: dict[str, Any], *, tx: Any = None

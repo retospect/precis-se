@@ -4,19 +4,23 @@
 ``precis_se.design_documents`` as one JSON document. Both are the
 ``designs`` need of a host (``precis_se.host.Designs``), and every test
 with the ``designs`` fixture runs on both: the document store without a
-database, the SQL store with one. The tests that take ``store`` put the
-same saves into both and compare what each gives back.
+database, in memory and as files in a directory, and the SQL store with a
+database. The tests that take ``store`` put the same saves into both and
+compare what each gives back.
 
-The named documents under the document store are in memory
-(``tests/_documents.py``); their interface is held at the end of the file.
+The named documents in memory are ``tests/_documents.py``, whose revisions
+are serial numbers; the interface itself is held in
+``tests/test_se_docstore.py``.
 """
 
 from __future__ import annotations
 
 import copy
 import json
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -30,15 +34,10 @@ from precis_se.design_documents import (
     DocumentDesigns,
     DocumentHost,
 )
-from precis_se.host import (
-    ANY_REVISION,
-    Host,
-    NotSetUp,
-    RevisionConflict,
-    host_of,
-)
+from precis_se.docstore import DirectoryStore, RevisionConflict
+from precis_se.host import Host, NotSetUp, host_of
 from precis_se.ops import SeTree, apply_ops
-from tests._documents import MemoryDocuments
+from tests._documents import SerialStore
 from tests.test_design_revisions import _CASTER_OPS
 from tests.test_se_block_uid import _ALL_REFS
 from tests.test_se_ops_export import _CART
@@ -167,14 +166,20 @@ EDITS: dict[str, list[dict[str, Any]]] = {
 
 
 def _documents_store() -> DocumentDesigns:
-    return DocumentHost(MemoryDocuments()).designs
+    return DocumentHost(SerialStore()).designs
 
 
-@pytest.fixture(params=["documents", pytest.param("sql", marks=pytest.mark.db)])
+@pytest.fixture(
+    params=["documents", "files", pytest.param("sql", marks=pytest.mark.db)]
+)
 def designs(request: pytest.FixtureRequest) -> Any:
-    """The design store under test: of documents, or of precis-mcp."""
+    """The design store under test: of documents in memory, of documents
+    as files in a directory, or of precis-mcp."""
     if request.param == "documents":
         return _documents_store()
+    if request.param == "files":
+        root = request.getfixturevalue("tmp_path")
+        return DocumentHost(DirectoryStore(root)).designs
     return host_of(request.getfixturevalue("store")).designs
 
 
@@ -597,7 +602,7 @@ def test_a_mutation_that_fails_leaves_the_design_as_it_was(designs: Any) -> None
 
 
 def test_a_design_is_one_document_beside_the_index() -> None:
-    documents = MemoryDocuments()
+    documents = SerialStore()
     designs = DocumentHost(documents).designs
     ref_id = _saved(designs, "caster", SAMPLES["caster"])
     assert documents.names() == ["designs/caster/design.json", "designs/index.json"]
@@ -621,7 +626,7 @@ def test_a_design_is_one_document_beside_the_index() -> None:
 
 
 def test_a_mutation_writes_the_design_once() -> None:
-    documents = MemoryDocuments()
+    documents = SerialStore()
     designs = DocumentHost(documents).designs
     ref_id = _saved(designs, "caster", SAMPLES["caster"])
     del documents.log[:]
@@ -655,7 +660,8 @@ def test_a_write_under_a_mutation_makes_it_fail_and_wins() -> None:
 def test_what_the_document_store_refuses() -> None:
     designs = _documents_store()
     ref_id = _new(designs, "box")
-    for slug in ("../box", "a/b", "", ".hidden", "with space"):
+    slugs = ("../box", "a/b", "", ".hidden", "with space", "Box", "box.", "index.json")
+    for slug in slugs:
         with pytest.raises(BadInput, match="cannot name a folder"):
             _new(designs, slug)
         assert designs.find(slug) is None
@@ -668,7 +674,7 @@ def test_what_the_document_store_refuses() -> None:
 def test_a_retired_design_keeps_the_tree_it_had() -> None:
     """Beside the live tree, which is empty from then on. A later design of
     the slug moves the retired one aside."""
-    documents = MemoryDocuments()
+    documents = SerialStore()
     designs = DocumentHost(documents).designs
     first = _saved(designs, "caster", SAMPLES["caster"])
     designs.retire(first)
@@ -684,6 +690,83 @@ def test_a_retired_design_keeps_the_tree_it_had() -> None:
     assert documents.read("designs/caster/design.json").json["id"] == second
     aside = documents.read(f"designs/caster/retired-{first}.json").json
     assert aside == {**retired, "slug": None, "slug_was": "caster"}
+
+
+class _Interrupted(SerialStore):
+    """A store in which another writer gets in first: ``before`` is called
+    once, when the next unit is handed over and before it is made."""
+
+    before: Callable[[], Any] | None = None
+
+    def apply(self, changes: Iterable[Any]) -> dict[str, str | None]:
+        changes = list(changes)
+        before, self.before = self.before, None
+        if before is not None:
+            before()
+        return super().apply(changes)
+
+
+def test_a_new_design_is_made_again_when_the_index_moved() -> None:
+    documents = _Interrupted()
+    designs = DocumentHost(documents).designs
+    other = DocumentHost(documents).designs
+    documents.before = lambda: _new(other, "first")
+    second = _new(designs, "second")
+    assert (other.find("first").id, second) == (1, 2)
+    index = documents.read_json("designs/index.json")
+    assert (index["next_id"], index["folders"]) == (3, {"1": "first", "2": "second"})
+
+
+def test_a_new_design_that_loses_its_slug_uses_up_no_id() -> None:
+    """A design is one unit of the document store, and a unit that is
+    refused changes nothing."""
+    documents = _Interrupted()
+    designs = DocumentHost(documents).designs
+    other = DocumentHost(documents).designs
+    documents.before = lambda: _new(other, "box")
+    with pytest.raises(Conflict, match="held by a live se design"):
+        _new(designs, "box")
+    index = documents.read_json("designs/index.json")
+    assert (index["next_id"], index["folders"]) == (2, {"1": "box"})
+
+    # The retired design of the slug changed while the new one was made.
+    other.retire(1)
+    before = documents.names()
+    documents.before = lambda: other.stamp_meta(1, {"by": "another writer"})
+    with pytest.raises(Conflict, match="was taken while this design was made"):
+        _new(designs, "box")
+    assert documents.names() == before
+    assert documents.read_json("designs/index.json") == index
+    assert _new(designs, "box") == 2
+    assert "designs/box/retired-1.json" in documents.names()
+
+
+def test_a_new_design_that_is_half_written_leaves_an_id_nobody_has(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A directory makes a unit file by file. The index is the first: what
+    a process that dies leaves is an id without a design, and no design
+    whose id is handed out again."""
+    documents = DirectoryStore(tmp_path)
+    designs = DocumentHost(documents).designs
+    real = DirectoryStore._replace
+
+    def dies_after_the_index(path: Path, data: bytes) -> None:
+        if path.name != "index.json":
+            raise OSError("the disk is full")
+        real(path, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(DirectoryStore, "_replace", staticmethod(dies_after_the_index))
+        with pytest.raises(OSError, match="the disk is full"):
+            _new(designs, "box")
+    assert documents.names() == ["designs/index.json"]
+    assert designs.find(1) is None and designs.find("box") is None
+    assert designs.load(1).blocks == {}
+    assert designs.newest(limit=10) == []
+    assert _new(designs, "box") == 2
+    assert [record.id for record in designs.newest(limit=10)] == [2]
+    assert designs.find(1, include_retired=True) is None
 
 
 class _Records:
@@ -708,7 +791,7 @@ class _HostWithRecords(Host):
 
     def __init__(self, records: _Records) -> None:
         self.records = records
-        self.designs = DocumentDesigns(MemoryDocuments(), self)
+        self.designs = DocumentDesigns(SerialStore(), self)
 
 
 _HOLDER: list[dict[str, Any]] = [
@@ -783,74 +866,3 @@ def test_a_tree_of_a_document_host_is_wired_to_that_host() -> None:
     assert tree.field_loader is None
     with pytest.raises(NotSetUp, match="keeps no records"):
         tree.structure_versions("cnt-10-10")
-
-
-# ── named documents ──────────────────────────────────────────────────────
-
-
-@pytest.fixture(params=["memory"])
-def documents(request: pytest.FixtureRequest) -> Any:
-    """Every implementation of ``precis_se.host.Documents`` there is."""
-    return MemoryDocuments()
-
-
-def test_a_write_names_the_revision_it_expects(documents: Any) -> None:
-    first = documents.write_json("a/b.json", {"n": 1}, expect=None)
-    with pytest.raises(RevisionConflict):
-        documents.write_json("a/b.json", {"n": 2}, expect=None)
-    second = documents.write_json("a/b.json", {"n": 2}, expect=first)
-    assert second != first
-    with pytest.raises(RevisionConflict):
-        documents.write_json("a/b.json", {"n": 3}, expect=first)
-    with pytest.raises(RevisionConflict):
-        documents.write_json("a/new.json", {}, expect=first)
-    assert documents.read("a/b.json").json == {"n": 2}
-    assert documents.read("a/b.json").revision == second
-    third = documents.write_json("a/b.json", {"n": 4}, expect=ANY_REVISION)
-    assert third not in (first, second)
-    documents.write_json("a/new.json", [1], expect=ANY_REVISION)
-    assert documents.read("a/new.json").json == [1]
-
-
-def test_a_document_is_json_or_bytes(documents: Any) -> None:
-    documents.write_json("d.json", {"k": [1, 2.5, None, "s"]}, expect=None)
-    documents.write_bytes("d.bin", b"\x00\xff", expect=None)
-    as_json, as_bytes = documents.read("d.json"), documents.read("d.bin")
-    assert (as_json.json, as_json.data) == ({"k": [1, 2.5, None, "s"]}, None)
-    assert (as_bytes.json, as_bytes.data) == (None, b"\x00\xff")
-    assert documents.read("nothing.json") is None
-
-
-def test_what_is_read_is_not_what_the_writer_holds(documents: Any) -> None:
-    value = {"k": [1]}
-    documents.write_json("d.json", value, expect=None)
-    value["k"].append(2)
-    read = documents.read("d.json").json
-    read["k"].append(3)
-    assert documents.read("d.json").json == {"k": [1]}
-
-
-def test_documents_are_listed_by_prefix_and_deleted_by_revision(
-    documents: Any,
-) -> None:
-    for path in ("b/2.json", "a/1.json", "b/1.json"):
-        documents.write_json(path, {}, expect=None)
-    assert documents.names() == ["a/1.json", "b/1.json", "b/2.json"]
-    assert documents.names("b/") == ["b/1.json", "b/2.json"]
-    revision = documents.read("b/1.json").revision
-    with pytest.raises(RevisionConflict):
-        documents.delete("b/1.json", expect="not-the-revision")
-    documents.delete("b/1.json", expect=revision)
-    assert documents.names("b/") == ["b/2.json"]
-    with pytest.raises(RevisionConflict):
-        documents.delete("b/1.json", expect=revision)
-
-
-@pytest.mark.parametrize("path", ["", "/a", "../a", "a/../b", "a//b"])
-def test_a_path_that_is_not_a_document_name_is_refused(
-    documents: Any, path: str
-) -> None:
-    with pytest.raises(ValueError, match="not a document name"):
-        documents.read(path)
-    with pytest.raises(ValueError, match="not a document name"):
-        documents.write_json(path, {}, expect=None)

@@ -32,9 +32,15 @@
 - **A second store of designs.** `precis_se.design_documents` keeps a
   design as one JSON document, over `precis_se.host.Documents` (a relative
   path to JSON or bytes, with a revision). It is held to the same tests as
-  the SQL store, which compare the two tree for tree. No implementation of
-  `Documents` ships yet, so the package still needs the database of
-  precis-mcp to keep designs.
+  the SQL store, which compare the two tree for tree.
+- **Named documents, in a directory or in memory.** `precis_se.docstore`
+  is the interface behind `Documents` with two implementations,
+  `DirectoryStore` and `MemoryStore`: lower-case names, JSON or bytes by
+  the name, a revision that every write and delete must name (`expect=`),
+  and `apply` for several changes as one unit. It is the interface of
+  `precis_pcb.docstore`, and both are held to the same
+  `tests/docstore_contract.py`. A design can be kept as files with it; the
+  handler still needs the database of precis-mcp.
 
 ## 0.1.0 (5 Dec 2026)
 

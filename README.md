@@ -54,6 +54,7 @@ src/precis_se/            the package
   host.py                 what the package asks of its host, as named operations
   host_precis.py          the adapter that answers them with a precis-mcp store
   design_documents.py     designs kept as JSON documents (no database)
+  docstore.py             named documents with revisions: in a directory, in memory
   atomic/, chain/, enclosure/, flatpack/, properties/
   migrations/             its SQL migrations (namespace `precis_se`)
   skills/                 its guides, read by precis-mcp's skill loader
