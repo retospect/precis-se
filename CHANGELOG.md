@@ -15,9 +15,8 @@ The first release with code: the `se` kind of precis, split out of precis-mcp
   `precis_se`, unchanged, so the applied ledger rows still match),
   `precis.skills`, `precis.skill_evals`, `precis.handle_codes` and
   `precis.web`.
-- **Dependencies.** `precis-mcp` (TODO(release): from which version on; it
-  is the first release without the se kind), `mcp-dispatch`, numpy, scipy,
-  shapely, psycopg. Extras: `web`, `chain` (ViennaRNA) and `pcb`.
+- **Dependencies.** `precis-mcp>=9.0.0` (the first release without the se
+  kind), `mcp-dispatch`, numpy, scipy, shapely, psycopg. Extras: `web`, `chain` (ViennaRNA) and `pcb`.
 - **precis-pcb is optional.** A block bound to a pcb design needs
   `precis-se[pcb]`. Without it the block carries a `why_not` that names the
   missing package, and nothing else changes.

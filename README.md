@@ -9,10 +9,10 @@ output, flow, and an atomic mode for molecular machines, with its web pages,
 guides and job types.
 
 **Status: 0.1.0, the first release with code** (`0.0.1` on PyPI holds
-none). The code was split out of precis-mcp on 5 Dec 2026 and needs a
-precis-mcp from which the se kind is removed (TODO(release): name the first
-such release; it is the lower bound in `pyproject.toml`). `SPLIT-NOTES.md`
-says what moved, what stayed in precis-mcp and what is still open.
+none). The code was split out of precis-mcp on 5 Dec 2026 and needs
+precis-mcp 9.0.0 or later, the first release from which the se kind is
+removed (the lower bound in `pyproject.toml`). `SPLIT-NOTES.md` says what
+moved, what stayed in precis-mcp and what is still open.
 
 ## What the package is
 

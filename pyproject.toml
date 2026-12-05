@@ -25,12 +25,12 @@ dependencies = [
     # `precis_chain`, `precis_flow`, `precis_surface` and `hexfold`, all of
     # which this package imports.
     #
-    # TODO(release): the lower bound is missing. It is the first precis-mcp
-    # release without the pcb and se kinds. Every release before it ships its
-    # own `precis_se` directory, so this wheel beside one of them puts two
-    # owners on the same files. `scripts/ci wheel` fails until the bound is
-    # set, and with it the checks that a `v*` tag runs before it publishes.
-    "precis-mcp",
+    # The lower bound is the first precis-mcp release without the pcb and se
+    # kinds. Every release before it ships its own `precis_se` directory, so
+    # this wheel beside one of them puts two owners on the same files.
+    # `scripts/ci wheel` fails without the bound, and with it the checks that
+    # a `v*` tag runs before it publishes.
+    "precis-mcp>=9.0.0",
     # The call-form wrapper (`precis_se.mcpd.Se`) is an mcp-dispatch plugin
     # class. Same range as precis-mcp.
     "mcp-dispatch>=0.3.2,<0.4",
@@ -103,12 +103,6 @@ dev = [
     "pytest>=8",
     "pytest-xdist>=3.6",
     "pytest-timeout>=2.3",
-    # precis-mcp's server module imports `mcp.server.fastmcp`, which mcp 2
-    # no longer has, and the precis-mcp releases before the split allow
-    # mcp 2. Until the tests run against a release that names `mcp<2`
-    # itself, a fresh environment needs this line; the package itself does
-    # not import mcp.
-    "mcp<2",
     # the version precis-mcp formats with: the code came formatted by it
     "ruff==0.17.3",
 ]
