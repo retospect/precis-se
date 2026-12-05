@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import functools
 import json
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
@@ -29,12 +30,11 @@ from precis.store import Store
 from precis_se import persist
 from precis_se import validate as se_validate
 from precis_se.handler import SeHandler
-from tests._host import host_path
 from tests._script import load_script
 
-# The script is precis-mcp's (scripts/), though all it does is rebuild an se
-# design.
-_SCRIPT = host_path("scripts", "_gr514251_rebuild_unicycle_c1.py")
+_SCRIPT = (
+    Path(__file__).resolve().parents[1] / "scripts" / "_gr514251_rebuild_unicycle_c1.py"
+)
 _MOD = load_script("gr514251_rebuild_unicycle_c1", _SCRIPT)
 
 _SLUG = "unicycle-c1-test"

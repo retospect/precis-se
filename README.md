@@ -62,6 +62,7 @@ scripts/ci                the checks of the workflow (no container, no database)
 scripts/check_wheel.py    the built wheel against pyproject.toml
 scripts/check_entry_points.py   the installed wheel as precis-mcp sees it
 scripts/*.mjs             two Node smoke tests of the viewer scripts
+scripts/_gr514251_rebuild_unicycle_c1.py   rebuilds one design; kept for its test
 docs/backlog/             design notes that came with the code
 ```
 

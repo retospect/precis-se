@@ -262,11 +262,11 @@ Run whole on 5 Dec 2026 in a container of the image `python:3.13-slim`
 wheel built from its commit `125a1f159`, on a copy of this tree in which
 the lower bound was set (the `wheel` step fails without it): every step
 passed, the install in 5 s and the tests in 96 s with 2601 passed and 7
-skipped. Two of the skips
-need precis-pcb. The other five stand for the 11 tests that run in the dev
-container without a database and do not run from a wheel install, because
-they read files that precis-mcp keeps in its source tree and not in its
-wheel:
+skipped. Two of the skips need precis-pcb. One was the module
+`test_se_rebuild_unicycle_c1.py`, whose script was still in precis-mcp then.
+The other four stand for the 11 tests that run in the dev container without
+a database and do not run from a wheel install, because they read files
+that precis-mcp keeps in its source tree and not in its wheel:
 
 | Test | File of precis-mcp it reads |
 |---|---|
@@ -274,7 +274,6 @@ wheel:
 | `workspaces/test_mol_examples.py` (the module, 5) | `examples/hexfold/` |
 | `test_se_hexfold_generator.py::test_hexfold_output_is_pinned_golden[pillar]` | `hexfold/examples/pillar.hx` |
 | `test_se_hexfold_open_pole.py::test_the_nanobud_open_example_checks_clean_with_the_ring_census` | `hexfold/examples/nanobud_open.hx` |
-| `test_se_rebuild_unicycle_c1.py` (the module; all of its tests need a database or are slow) | `scripts/_gr514251_rebuild_unicycle_c1.py` |
 
 Two more read such a file and need a database as well: the fixture `posed`
 of `test_se_pocket_from_molecule.py` (`hexfold/examples/capped_tube.hx`) and
@@ -295,8 +294,10 @@ of `test_se_pocket_from_molecule.py` (`hexfold/examples/capped_tube.hx`) and
   `hexfold/examples/*.hx`, `examples/hexfold/`. The wheel of precis-mcp does
   not carry them, so those tests are skipped when precis-mcp is installed
   from a wheel.
-- Two scripts that import `precis_se`: `scripts/viewer_check.py` and
-  `scripts/_gr514251_rebuild_unicycle_c1.py`.
+- One script that imports `precis_se`: `scripts/viewer_check.py`. A second,
+  `scripts/_gr514251_rebuild_unicycle_c1.py`, came here after the split
+  with its test: its dry run imports `precis_se.ops` and its `--apply` puts
+  an se design.
 
 ## What precis-mcp does when this package is not installed
 
@@ -328,7 +329,8 @@ Needed from precis-mcp:
    `precis_web/item_view.py` (a presenter for se items), `ref_urls.py`,
    `eye_nav.py`, `routes/code_view.py` (the page `/se/{slug}/code`),
    `routes/design.py`, `routes/items.py`, `routes/eye.py`, `routes/files.py`.
-   The two scripts named above only run with this package installed.
+   The script `scripts/viewer_check.py` only runs with this package
+   installed.
 6. A way for a plugin to add the row of its kind to the kinds table of the
    guide `precis-overview`. The table is static text in precis-mcp; the row
    for se left it with the kind, so a server with this package installed
@@ -360,5 +362,8 @@ In this repository:
     from its commit `125a1f159` on; the line here goes when the tests run
     against the release that carries it.
 11. The tests that read files of the precis-mcp source tree (the table under
-    "The checks without a container"). Either precis-mcp ships those files
-    as package data, or the tests belong to precis-mcp.
+    "The checks without a container"). All of them read example files of
+    hexfold. They stay here and skip from a wheel install with a reason that
+    names the file. When hexfold becomes a distribution of its own it ships
+    the examples as package data, and the tests read them from there. The
+    examples are not copied into this repository.
