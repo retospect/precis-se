@@ -453,13 +453,25 @@ Needed from precis-mcp:
    `eye_nav.py`, `routes/code_view.py` (the page `/se/{slug}/code`),
    `routes/design.py`, `routes/items.py`, `routes/eye.py`, `routes/files.py`.
    The script `scripts/viewer_check.py` only runs with this package
-   installed.
+   installed. Decided on 5 Dec 2026 for `routes/code_view.py`: the module
+   stays in precis-mcp, because it serves cad; its route
+   `/se/{slug}/code` comes here through `precis.web` after 0.1.0, and
+   precis-mcp drops its own then. Until then the route of precis-mcp
+   serves the page. It reads refs, links and chunks only, so without this
+   package it still shows the code of an se design that is in the
+   database; its link to the design page leads nowhere then.
 6. A way for a plugin to add the row of its kind to the kinds table of the
    guide `precis-overview`. The table is static text in precis-mcp; the row
    for se left it with the kind, so a server with this package installed
    serves an overview without se.
    `tests/test_se_advertised.py::test_se_in_server_overview` is marked as an
-   expected failure until then.
+   expected failure until then. The shape is decided (5 Dec 2026): the
+   skill root of a plugin carries `overview-rows.txt`, one table row per
+   line, and the overview ingest of precis-mcp appends the rows. The file
+   is here (`precis_se/skills/overview-rows.txt`, the row as the table
+   had it at `018eb3def`); precis-mcp does not read it yet. It is not an
+   `.md` file because precis-mcp takes every `*.md` file of a skill root
+   for a guide.
 
 In this repository:
 
@@ -491,3 +503,15 @@ In this repository:
     names the file. When hexfold becomes a distribution of its own it ships
     the examples as package data, and the tests read them from there. The
     examples are not copied into this repository.
+
+Found on 5 Dec 2026, for precis-mcp to settle:
+
+12. 22 tests that need nothing of this package are in neither repository.
+    precis-mcp `4d5f10e95` does not have the four files, and here they
+    hold the se tests only: `test_precis_geom_flow.py` (17 of its 19
+    tests), `precis_web/test_structure_file_export.py` (3 of 6),
+    `test_hexfold/test_sha_goldens.py` (`test_builder_sha_goldens`) and
+    `workspaces/test_flow_player.py`
+    (`test_script_writes_the_run_with_no_db_and_no_se`). All 22 pass from
+    their text at `018eb3def`. precis-mcp takes them back in its first
+    commit after the split; they are not added here.

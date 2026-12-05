@@ -87,6 +87,30 @@ def test_migrations_and_skills_are_packages_with_their_files() -> None:
     assert "precis-se-help.md" in guides
 
 
+def test_the_overview_row_of_the_kind_ships_and_is_no_guide() -> None:
+    """``overview-rows.txt`` in the skill root holds the row of ``se`` for
+    the kinds table of the guide ``precis-overview``, one table row per
+    line. precis-mcp is to append the rows to its table; whether it does
+    or not, it must not take the file for a guide."""
+    from importlib.resources import files
+
+    from precis.utils import skill_common
+
+    root = files("precis_se.skills")
+    rows = (root / "overview-rows.txt").read_text(encoding="utf-8").splitlines()
+    cells = [[cell.strip() for cell in row.split("|")] for row in rows]
+    # kind, example id, what, needs: four cells between five bars
+    assert [(len(c), c[0], c[1], c[4], c[5]) for c in cells] == [
+        (6, "", "`se`", "store", "")
+    ]
+    assert "precis-se-help" in cells[0][3]
+
+    served: dict[str, str] = {}
+    skill_common.walk_skill_root(root, served)
+    assert "precis-se-help" in served
+    assert "overview-rows" not in served
+
+
 def test_precis_reads_the_eval_cases_of_the_guides() -> None:
     """precis-mcp finds the directory through the entry point, and its
     loader accepts every case in it: each names guides that are served."""

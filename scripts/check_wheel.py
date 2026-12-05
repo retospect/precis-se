@@ -39,6 +39,10 @@ DATA = (
     ("the type marker", re.compile(r"^precis_se/py\.typed$")),
     ("a migration", re.compile(r"^precis_se/migrations/\d{4}_[^/]+\.sql$")),
     ("the guide of the kind", re.compile(r"^precis_se/skills/precis-se-help\.md$")),
+    (
+        "the row of the kind for the overview",
+        re.compile(r"^precis_se/skills/overview-rows\.txt$"),
+    ),
     ("an eval file of the guides", re.compile(r"^precis_se/skill_evals/.+\.yaml$")),
     ("a page template", re.compile(r"^precis_se/web/templates/.+\.(html|j2)$")),
     ("a static file", re.compile(r"^precis_se/web/static/.+\.(js|css)$")),

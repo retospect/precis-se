@@ -18,6 +18,10 @@
   and what asks a host. Every statement moved unchanged. Code that imported
   one of the moved names from `precis_se.handler` imports it from
   `precis_se.tree_views`.
+- **The row of the kind for the overview.**
+  `precis_se/skills/overview-rows.txt` holds the row of `se` for the kinds
+  table of the guide `precis-overview`. precis-mcp does not read it yet,
+  so its overview still lists no `se`.
 - **A second store of designs.** `precis_se.design_documents` keeps a
   design as one JSON document, over `precis_se.host.Documents` (a relative
   path to JSON or bytes, with a revision). It is held to the same tests as
