@@ -20,9 +20,10 @@ from precis.store import Store
 from precis_se import drc as se_drc
 from precis_se import fret, persist
 from precis_se import joints as se_joints
-from precis_se.handler import SeHandler, _render_tree
+from precis_se.handler import SeHandler
 from precis_se.measures import MeasureSpec, stackup
 from precis_se.ops import OpError, SeTree, apply_ops, effective_envelope
+from precis_se.tree_views import _render_tree
 
 #: A caster: fork holds a hub; the wheel comes later (suggestive by
 #: contract — half-specified is a legal, honest state).
@@ -2964,7 +2965,7 @@ def test_measures_view_glosses_millimetres() -> None:
         tree,
         [{"op": "add_measure", "block": "hub", "name": "od_d", "value": 0.016}],
     )
-    from precis_se.handler import _render_measures
+    from precis_se.tree_views import _render_measures
 
     assert "16 mm" in _render_measures(tree)
 
@@ -3031,7 +3032,7 @@ def test_links_view_empty_shows_add_hint(handler: SeHandler) -> None:
 def test_listing_envelope_trims_float_noise() -> None:
     """gr345300: storage keeps repr precision (Å→m noise included); the
     listing shows 6 significant digits per field, both fields alike."""
-    from precis_se.handler import _fmt_envelope
+    from precis_se.tree_views import _fmt_envelope
 
     assert (
         _fmt_envelope("cyl:r1.41053e-09h3.3329300000000004e-09")

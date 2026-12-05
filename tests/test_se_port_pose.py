@@ -41,8 +41,9 @@ from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
 from precis_se import persist
-from precis_se.handler import SeHandler, _pose_sweep_combo, _snapshot_sweep_domain
+from precis_se.handler import SeHandler
 from precis_se.ops import SeTree
+from precis_se.tree_views import _pose_sweep_combo, _snapshot_sweep_domain
 
 
 @pytest.fixture

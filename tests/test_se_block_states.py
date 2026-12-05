@@ -6,7 +6,7 @@ docs/backlog/blocktree-library-build-plan.md §Slice 2).
 Round 1 (declare + read), round 2 (posing) and round 3 (``view='sweep'``)
 all live here now. Posing has two surfaces: ``get(..., args={'state':
 {block: state_name}})`` is a TRANSIENT override for one read
-(:func:`precis_se.handler._apply_state_arg` — never written back), and
+(:func:`precis_se.tree_views._apply_state_arg` — never written back), and
 ``set_current_state`` is the PERSISTENT op. ``view='sweep'`` (round 3)
 checks the cross product of every state-carrying block's declared states
 at once, reusing :func:`precis_se.validate.envelope_overlaps` per

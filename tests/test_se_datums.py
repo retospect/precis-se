@@ -164,9 +164,9 @@ def test_c3_non_length_unit_derives_nothing() -> None:
     assert not any("mismatch" in n for n in out.notes)
     # Nothing to derive is not a finding: no "length in m" noise (gr465128).
     assert not any("nothing to derive" in n or "length in m" in n for n in out.notes)
-    from precis_se import handler as handler_mod
+    from precis_se import tree_views as views_mod
 
-    row = handler_mod._measure_row(
+    row = views_mod._measure_row(
         _measure(
             "b",
             "tilt",
@@ -730,7 +730,7 @@ def test_c17_measure_row_survives_evaluate_measure_raising(
     # caught internally (c12), but _measure_row doesn't lean on that
     # invariant holding forever — simulate a raise directly to prove the
     # render degrades to '—' rather than crashing the view.
-    from precis_se import handler as handler_mod
+    from precis_se import tree_views as views_mod
 
     tree = _tree({"name": "b", "envelope": "box:w0.04d0.02h0.01"})
     spec = _measure("b", "m", value=0.04)
@@ -738,8 +738,8 @@ def test_c17_measure_row_survives_evaluate_measure_raising(
     def boom(*_a: object, **_kw: object) -> None:
         raise MeasureError("simulated")
 
-    monkeypatch.setattr(handler_mod.se_datums, "evaluate_measure", boom)
-    row = handler_mod._measure_row(spec, tree)
+    monkeypatch.setattr(views_mod.se_datums, "evaluate_measure", boom)
+    row = views_mod._measure_row(spec, tree)
     assert row["derived"] == "—"
 
 
@@ -749,18 +749,18 @@ def test_c17_plain_and_source_related_measures_carry_no_feature_noise() -> None:
     'feature' selector … nothing to measure" to its reason (dogfood
     2026-09-27: every generated anchor row carried it). A feature measure
     is still evaluated."""
-    from precis_se import handler as handler_mod
+    from precis_se import tree_views as views_mod
 
     tree = _tree({"name": "b", "envelope": "box:w0.04d0.02h0.01"})
     anchor = _measure("b", "w", value=0.04, reason="generated anchor")
-    row = handler_mod._measure_row(anchor, tree)
+    row = views_mod._measure_row(anchor, tree)
     assert row["reason"] == "generated anchor"
     assert row["derived"] == "—"
     related = _measure(
         "b", "w_req", value=0.04, relation={"source": "b.w", "tol": 1e-3}
     )
-    row = handler_mod._measure_row(related, tree)
+    row = views_mod._measure_row(related, tree)
     assert "nothing to measure" not in row["reason"]
     feat = _measure("b", "side", value=0.02, relation={"feature": "face:b.side1"})
-    row = handler_mod._measure_row(feat, tree)
+    row = views_mod._measure_row(feat, tree)
     assert row["derived"] != "—"

@@ -43,12 +43,7 @@ from precis_se.datums import (
     stamp_region_pins,
 )
 from precis_se.drc import drc
-from precis_se.handler import (
-    SeHandler,
-    _measure_row,
-    _region_pin_findings,
-    _render_pockets,
-)
+from precis_se.handler import SeHandler, _region_pin_findings
 from precis_se.measures import (
     MeasureError,
     MeasureSpec,
@@ -61,6 +56,7 @@ from precis_se.ops_export import NOT_CARRIED, design_ops
 from precis_se.persist import tree_to_json
 from precis_se.properties import COMPUTERS, is_checked
 from precis_se.properties.measurand import Measurand, measurand_from_meta
+from precis_se.tree_views import _measure_row, _render_pockets
 
 # ── stub resolver for the pure tests ────────────────────────────────────────
 

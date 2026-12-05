@@ -110,7 +110,8 @@ def test_plugin_handlers_are_discovered() -> None:
 
 
 def test_se_get_keys_are_union_of_view_args() -> None:
-    from precis_se.handler import _GLOBAL_ARGS, _VIEW_ARGS, SeHandler
+    from precis_se.handler import SeHandler
+    from precis_se.tree_views import _GLOBAL_ARGS, _VIEW_ARGS
 
     # Every view's own inputs plus the display knobs every view accepts
     # (``prefunits``) — the same two sets ``_vet_view_args`` unions.
@@ -162,7 +163,8 @@ def test_se_view_tables_agree_with_dispatch() -> None:
     silently dropped, and ~8 dispatched views were missing from
     ``spec.views``. ``_VIEWS_ALL`` (the unknown-view hint's roster) is
     held to the same set."""
-    from precis_se.handler import _VIEW_ARGS, _VIEWS_ALL, SeHandler
+    from precis_se.handler import SeHandler
+    from precis_se.tree_views import _VIEW_ARGS, _VIEWS_ALL
 
     dispatched = _se_dispatched_views()
     assert dispatched == set(_VIEW_ARGS)

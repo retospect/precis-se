@@ -1513,7 +1513,7 @@ def realize_simp(
     # Function-local: handler -> atomic.apply -> this module at import time,
     # so the module-level import would be a cycle; the card-text rule is
     # the handler's and is not duplicated here.
-    from precis_se.handler import _card_text
+    from precis_se.tree_views import _card_text
 
     ref = host_of(store).designs.find(ref_id)
     if ref is None:

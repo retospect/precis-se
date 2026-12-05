@@ -170,12 +170,12 @@ from precis_se import validate as se_validate
 from precis_se.atomic import render as se_atomic_render
 from precis_se.atomic.validate import bound_port_origin
 from precis_se.flow import flow_pockets as se_flow_pockets
-from precis_se.handler import validate_digest as se_validate_digest
 from precis_se.handler import validate_findings as se_validate_findings
 from precis_se.host import host_of
 from precis_se.ops import effective_envelope as se_effective_envelope
 from precis_se.ops import effective_ports as se_effective_ports
 from precis_se.pick import atom_hover_names
+from precis_se.tree_views import validate_digest as se_validate_digest
 from precis_se.web import design_turn
 from precis_se.web.blocktree_3d import (
     CHANGED_COLOUR,

@@ -28,8 +28,9 @@ from precis.utils.units import (
 )
 from precis_se import persist
 from precis_se.chain.vocab import length_m
-from precis_se.handler import SeHandler, _block_line
+from precis_se.handler import SeHandler
 from precis_se.ops import SeTree, apply_ops
+from precis_se.tree_views import _block_line
 
 # ── echo on write ──────────────────────────────────────────────────────────
 

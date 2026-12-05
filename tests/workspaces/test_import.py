@@ -1422,8 +1422,8 @@ def test_template_flag_marks_library_parts(store: Store, tmp_path: Path) -> None
     block are library parts — out of the part walk, the fill fraction
     and the envelope pair scan, listed under "templates"."""
     from precis_se import validate as se_validate
-    from precis_se.handler import _fill_fraction_line, _render_tree
     from precis_se.ops import template_names
+    from precis_se.tree_views import _fill_fraction_line, _render_tree
 
     _design(store)
     _import(

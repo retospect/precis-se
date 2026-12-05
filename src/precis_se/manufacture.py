@@ -2107,7 +2107,7 @@ def realize_manufacture(
     The same durability order as :func:`precis_se.simp_bridge.
     realize_simp`: a failure after the mint retires the minted design and
     records it under ``meta.manufacture.failed``."""
-    from precis_se.handler import _card_text  # cycle: handler -> apply -> here
+    from precis_se.tree_views import _card_text  # cycle: tree_views -> here
 
     ref = host_of(store).designs.find(ref_id)
     if ref is None:

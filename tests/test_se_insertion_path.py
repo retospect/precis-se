@@ -90,7 +90,7 @@ class TestBody:
         assert abs(body["pose"][2] - (-0.024)) < 1e-9
 
     def test_view_fasten_marks_the_error_apart_from_warnings(self) -> None:
-        from precis_se.handler import _render_fasten
+        from precis_se.tree_views import _render_fasten
 
         tree = _tree()
         tree.blocks["cover"] = SeBlock(

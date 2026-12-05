@@ -137,9 +137,9 @@ def _seam_length(tree: Any, ka: tuple[str, str], kb: tuple[str, str]) -> float |
 def _merged(store: Any, tree: Any, slug: str) -> tuple[Any, Any, Any, Any]:
     """``(atoms, edges, bts, scenes)`` — the merged bond graph over every
     structure-bound block (traced or not) plus seam edges."""
-    from precis_se import handler as _h
+    from precis_se import tree_views as _v
 
-    ctx = _h._trace_context(tree)
+    ctx = _v._trace_context(tree)
     # The bond graph is atoms-only — cad-bound ctx entries (scene None,
     # gr514244) never reach it.
     bts: dict[str, Any] = {n: bt for n, bt in ctx.items() if bt.scene is not None}
@@ -156,7 +156,7 @@ def _merged(store: Any, tree: Any, slug: str) -> tuple[Any, Any, Any, Any]:
             gen = (bound.meta or {}).get("generated") or {}
             traces = getattr(tree, "traces", None)
             doc = traces(gen.get("trace")) if traces is not None else None
-            bts[name] = _h._BlockTrace(
+            bts[name] = _v._BlockTrace(
                 bound=owner.bound,
                 scene=bound.scene,
                 meta=dict(bound.meta or {}),
@@ -233,10 +233,10 @@ def _trace_of(bt: Any) -> Any:
 
 
 def _atom_focus(tree: Any, focus: str, atoms: Any, bts: dict[str, Any]) -> _Focus:
-    from precis_se import handler as _h
+    from precis_se import tree_views as _v
 
-    blk, ref = _h._split_atom_ref(tree, focus)
-    hit = _h._atom_lookup(bts, tree, blk, ref)
+    blk, ref = _v._split_atom_ref(tree, focus)
+    hit = _v._atom_lookup(bts, tree, blk, ref)
     if isinstance(hit, str):
         raise BadInput(hit, next=_EYE_NEXT)
     name, ordinal, _atom = hit

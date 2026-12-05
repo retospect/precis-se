@@ -227,7 +227,7 @@ design-core home (:mod:`precis.design.states`), not a table of se's own
 - ``set_current_state``   — PERSISTENTLY pose an ordinary block into one
   of its declared states: ``block=`` + ``state=``. The counterpart to
   ``get(..., args={'state': {...}})``'s TRANSIENT override
-  (:func:`precis_se.handler._apply_state_arg`), which never writes here —
+  (:func:`precis_se.tree_views._apply_state_arg`), which never writes here —
   this op is what actually changes a block's recorded current state
   (:func:`precis.design.states.set_current_state`). Same store-aware
   deferral (``node.pending_current_state``), validated against the
@@ -791,7 +791,7 @@ class SeBlock(BlockNode):
     #: ``save_tree`` has a uid. The tree's own pose is never touched.
     pending_state_poses: dict[str, dict[str, Any]] | None = None
     #: TRANSIENT read-time marker (never persisted): the state whose STORED
-    #: pose :func:`precis_se.handler._apply_state_arg` put on this block
+    #: pose :func:`precis_se.tree_views._apply_state_arg` put on this block
     #: for the current ``get`` — so a renderer can label the value as the
     #: state's, not the authored one (gr458145).
     posed_by_state: str | None = None
@@ -3596,7 +3596,7 @@ def _vet_port_pose_overrides(raw: Any, *, state_name: str) -> dict[str, Any] | N
     at least one key and no others.
 
     ``direction`` is unit-normalized here the same way ``add_port``'s own
-    is, so the get-time poser (:func:`precis_se.handler._apply_state_arg`)
+    is, so the get-time poser (:func:`precis_se.tree_views._apply_state_arg`)
     can trust every stored vector without re-checking it. ``pose``/``rot``
     are a rigid **DELTA** in the block frame, not an absolute placement:
     the translation adds to the port's own origin, the rotation composes
@@ -3959,7 +3959,7 @@ def _op_set_current_state(tree: SeTree, op: dict[str, Any]) -> None:
     """Persistently pose an ordinary block into one of its declared states
     — ``block=`` + ``state=`` (a state name). The PERSISTENT counterpart to
     get's TRANSIENT ``args={'state': ...}`` override
-    (:func:`precis_se.handler._apply_state_arg`): this op changes what the
+    (:func:`precis_se.tree_views._apply_state_arg`): this op changes what the
     block's CURRENT state records; the get-time override never does.
 
     Store-free like ``declare_states``/``declare_transitions`` — stashes

@@ -79,6 +79,8 @@ tree/block/ports/measures/datums/pockets/validate/clearance/sweep/drc/bom/
 order/fab/print/fret/chain/kinematics/stability/freedom/interview/
 assembly_check views;
 ``search`` by intent, ``wants=`` library search, ``compose=`` proposer),
+:mod:`precis_se.tree_views` (what those views show of a tree without asking
+a host: the renderers, the arguments of each view, the pose of a state),
 :mod:`precis_se.ops` (pure typed-op application over an in-memory tree — no
 store access; instancing cycle guards from the shared :mod:`precis.blocktree`
 spine; first-class **arrays**, members derived at read time),

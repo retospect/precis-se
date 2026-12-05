@@ -32,8 +32,9 @@ from precis_se.atomic.surface_target import (
     capture_target,
     geometry_binding,
 )
-from precis_se.handler import SeHandler, _vet_view_args
+from precis_se.handler import SeHandler
 from precis_se.ops import SeBlock, SeTree
+from precis_se.tree_views import _vet_view_args
 from precis_surface.deviation import Feature, summary, surface_distance
 from precis_surface.revolution import authored_meridian
 

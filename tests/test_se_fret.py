@@ -1,6 +1,6 @@
 """precis_se's optical (FRET) domain — the physics module
 (:mod:`precis_se.fret`) and its L4 view (``view='fret'``,
-:func:`precis_se.handler._render_fret`).
+:func:`precis_se.tree_views._render_fret`).
 
 Two layers, two kinds of test. The physics pins below check the closed
 forms against hand-computable numbers and one literature pair (Cy3/Cy5) —
@@ -12,7 +12,7 @@ pair_efficiency` per link in a dense network overstates every one of
 them — exactly the trap the module's own docstring names.
 
 The view tests are pure in-memory (:func:`_tree`, ``test_se_bom.py``'s
-convention): no store, no migration — :func:`precis_se.handler.
+convention): no store, no migration — :func:`precis_se.tree_views.
 _render_fret` reads a live :class:`~precis_se.ops.SeTree` and nothing
 else, so a DB round-trip here would just be testing the persistence
 layer's own tests a second time.
@@ -26,8 +26,8 @@ import numpy as np
 import pytest
 
 from precis_se import fret
-from precis_se.handler import _render_fret
 from precis_se.ops import SeTree, apply_ops
+from precis_se.tree_views import _render_fret
 
 
 def _tree(ops: list[Any]) -> SeTree:

@@ -100,7 +100,7 @@ answers `NotSetUp` when it is asked, and `fills(...)` says beforehand
 whether it would.
 
 `tests/test_se_host_routing.py` reads the source of the package and holds
-this: an attribute of a store is read in the adapter and in the SQL store of
+this, each as an exact table: an attribute of a store is read in the adapter and in the SQL store of
 designs (and, each pinned with its reason, in `completion.py` and
 `scratch_import.py`); no store operation is named anywhere else; SQL is run
 in four modules (`persist.py`, `completion.py`, `atomic/catalogue.py` for
@@ -138,6 +138,25 @@ of another design that a template names, a search index, the completion
 snapshot, the retiring of structures, and a unit of work over more than one
 design.
 
+### The views that read only a tree
+
+`handler.py` was one module of 9,848 lines. It is cut in two by one line,
+whether a statement needs a host:
+
+- `precis_se.tree_views` (4,064 lines, 99 functions): what the handler
+  shows of a tree it is given. No function there names a store, a hub, a
+  unit of work or a host, or calls one that does. It imports the kernels
+  and the other modules of the package; of `persist` it uses
+  `tree_to_json` only.
+- `precis_se.handler` (5,932 lines): the class `SeHandler` and the 25
+  functions that read a record, a structure, a state or a finding besides
+  the tree.
+
+The cut moved every statement unchanged and in its order, so `tree_views`
+is not ordered by subject. `tests/test_se_host_routing.py` holds both
+sides: the tree views name no host, and a function at the top of the
+handler that reads only a tree fails the test.
+
 ### What is left before the package runs without precis-mcp
 
 - **Functions of precis-mcp that take the handle.** 90 calls give the
@@ -161,8 +180,10 @@ design.
 - **No `Documents` to run on.** Neither the directory nor the database
   records are built. `DocumentHost` fills `designs` only and has no
   `transaction`, so the handler does not run on it yet.
-- **The handler is one module.** `handler.py` holds the views that only
-  read a tree next to the ones that need a host; they are not separated.
+- **The handler asks a host in most of what it does.** The views that
+  read only a tree are in `tree_views.py` (see below). The class
+  `SeHandler` and the 25 functions left beside it name a store, and 54 of
+  the 58 methods of the class do.
 
 ## What was changed to make it run
 

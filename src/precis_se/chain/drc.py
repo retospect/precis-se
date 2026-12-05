@@ -147,7 +147,7 @@ LOOP_SLACK_FRACTION = 0.5
 
 def _len(value: float) -> str:
     """A metre length through the shared formatter — ``2.5 nm``, never a
-    bare float (the same reason :func:`precis_se.handler._fmt_len` exists:
+    bare float (the same reason :func:`precis_se.tree_views._fmt_len` exists:
     a nucleic-acid design is all e-9)."""
     return format_quantity(value, "length")
 

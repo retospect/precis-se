@@ -20,8 +20,9 @@ from precis.structure.scene import Atom, Scene
 from precis_se.atomic import render as se_atomic_render
 from precis_se.atomic import validate as se_atomic_validate
 from precis_se.atomic.generate import generated_record
-from precis_se.handler import SeHandler, _render_tree, validate_digest
+from precis_se.handler import SeHandler
 from precis_se.ops import SeBlock, SeTree
+from precis_se.tree_views import _render_tree, validate_digest
 
 
 def _tree() -> SeTree:

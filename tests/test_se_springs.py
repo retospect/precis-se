@@ -5,11 +5,11 @@ from typing import Any
 import pytest
 
 from precis_se.drc import drc
-from precis_se.handler import _render_stability
 from precis_se.joints import JointError, validate_joint
 from precis_se.ops import SeTree, apply_ops
 from precis_se.springs import solve_joint_springs
 from precis_se.stability import load_path_report
+from precis_se.tree_views import _render_stability
 
 
 def _joint(kind: str, klass: str, preload: float) -> dict[str, Any]:

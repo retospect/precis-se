@@ -7,7 +7,7 @@ R1 (``bind_structure``, :mod:`precis_se.atomic.bind`) measures a port's
 frame off a bound structure's atoms. R2 derives something different but
 related: nothing new is *declared* — two states already carry the port's
 frame in each (``port_pose_overrides[port].rot``, composed onto the
-port's own ``rot`` exactly the way :func:`precis_se.handler.
+port's own ``rot`` exactly the way :func:`precis_se.tree_views.
 _apply_port_delta` composes it for a transient pose), so the rotation a
 transition performs is ``R_to · R_fromᵀ``, read as axis-angle through
 :func:`~precis.cad.vec.axis_angle_from_matrix`.
@@ -127,7 +127,7 @@ def compose_port_rot(
 ) -> NDArray[np.float64]:
     """The rotation MATRIX a state's ``rot`` delta composes onto a port's
     own base ``rot``, in the BLOCK frame — ``R_delta @ R_base``, factored
-    out of :func:`precis_se.handler._apply_port_delta` so this module can
+    out of :func:`precis_se.tree_views._apply_port_delta` so this module can
     read the matrix directly instead of round-tripping through Euler
     radians on every state (that function still owns *storing* the
     result back as Euler radians for a transient pose; the arithmetic

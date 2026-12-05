@@ -95,7 +95,7 @@ not approximated), import of any of those formats, H-bonds as bonds.
 station settle stores its result in the state's own pose slot
 (:func:`precis.design.states.set_state_pose`) rather than the tree's default
 pose, and a read applies the stored pose then the occupancy
-(:func:`precis_se.handler._apply_state_arg`); ``declare_stations`` sugars the
+(:func:`precis_se.tree_views._apply_state_arg`); ``declare_stations`` sugars the
 gait into states + transitions. Transition guards are vetted by
 :func:`precis_se.chain.occupancy.vet_guard` and reported as
 ``chain_transition_guard``; :mod:`precis_se.chain.spectral`

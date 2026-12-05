@@ -12,6 +12,12 @@
   model calls are named there too (`Jobs`, `Models`) and still go to
   precis-mcp directly; the same test counts where. Nothing changes for a
   caller.
+- **The views that read only a tree are a module of their own.**
+  `precis_se.tree_views` holds the 99 functions of the handler that need
+  nothing but the tree they are given; `precis_se.handler` keeps the class
+  and what asks a host. Every statement moved unchanged. Code that imported
+  one of the moved names from `precis_se.handler` imports it from
+  `precis_se.tree_views`.
 - **A second store of designs.** `precis_se.design_documents` keeps a
   design as one JSON document, over `precis_se.host.Documents` (a relative
   path to JSON or bytes, with a revision). It is held to the same tests as

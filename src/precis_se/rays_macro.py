@@ -324,8 +324,8 @@ def port_events(
     ``depth`` (m) — else two diameters — each way from the port's pose.
     Ports without pose, direction or a size are not regions."""
     from precis.cad.vec import as_vec3, pose
-    from precis_se.handler import _trace_context
     from precis_se.ops import effective_ports
+    from precis_se.tree_views import _trace_context
 
     # Port frame ids belong to the bound block's run, including inherited
     # template ports and structure-bound blocks that have no macro solid.

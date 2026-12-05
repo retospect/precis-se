@@ -50,6 +50,7 @@ Optional dependencies:
 ```
 src/precis_se/            the package
   handler.py, ops.py, persist.py, ...   the kind
+  tree_views.py           what the handler shows of a tree without asking a host
   host.py                 what the package asks of its host, as named operations
   host_precis.py          the adapter that answers them with a precis-mcp store
   design_documents.py     designs kept as JSON documents (no database)

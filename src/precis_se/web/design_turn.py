@@ -121,13 +121,7 @@ from precis_se.atomic.generate import prepare_generate, prepare_realize_chain
 from precis_se.atomic.join import prepare_join
 from precis_se.enclosure.se_op import prepare_enclosure_box
 from precis_se.flatpack.se_op import prepare_flatpack_box
-from precis_se.handler import (
-    SeHandler,
-    _binding_line,
-    _render_ports,
-    _render_topology,
-    _render_tree,
-)
+from precis_se.handler import SeHandler
 from precis_se.host import host_of
 from precis_se.mold import prepare_mold
 from precis_se.ops import OpError as SeOpError
@@ -135,6 +129,12 @@ from precis_se.ops import SeTree, effective_ports
 from precis_se.ops import apply_ops as se_apply_ops
 from precis_se.ops import known_ops as se_known_ops
 from precis_se.realize import prepare_realize
+from precis_se.tree_views import (
+    _binding_line,
+    _render_ports,
+    _render_topology,
+    _render_tree,
+)
 
 log = logging.getLogger(__name__)
 

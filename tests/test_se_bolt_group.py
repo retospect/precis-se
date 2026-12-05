@@ -15,8 +15,8 @@ import pytest
 
 from precis_se import bolt_group, fasten, joints
 from precis_se.catalog import derive
-from precis_se.handler import _render_fasten
 from precis_se.ops import ConnectSpec, SeBlock, SeTree
+from precis_se.tree_views import _render_fasten
 
 #: M6×30 ISO 4762, in **metres** (the same shape test_se_fasten uses).
 M6X30 = {

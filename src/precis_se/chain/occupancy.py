@@ -6,7 +6,7 @@ A walker state is *which foothold each leg occupies*. Rather than teach
 every chain consumer a ``state=`` argument, the map is applied to the
 domain rows themselves — a transient rewrite of the rows the state
 overrides, on a tree that is discarded at the end of the read
-(:func:`precis_se.handler._apply_state_arg`) or of the settle
+(:func:`precis_se.tree_views._apply_state_arg`) or of the settle
 (:func:`precis_se.chain.relax.op_relax_chain`). Downstream — pairing, the
 ``chain_*`` findings, the loop springs, ``view='chain'`` — then reads the
 per-state route through the same :func:`~precis_se.chain.vocab.group_domains`

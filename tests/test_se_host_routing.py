@@ -3,7 +3,7 @@
 ``precis_se.host`` names what the package needs from outside. Under
 precis-mcp the handle the package is given is a precis-mcp store, and
 ``precis_se.host_precis`` is the one module that knows what a store can do.
-These tests read the source of the package and hold four lines:
+These tests read the source of the package and hold these lines:
 
 1. An attribute of a store is read in the adapter, in the SQL store of
    designs, and in the few places pinned in :data:`REACHES`.
@@ -18,6 +18,11 @@ These tests read the source of the package and hold four lines:
    precis-mcp, the model router and the embedder. ``precis_se.host`` names
    the two needs behind them (``Jobs``, ``Models``); no host is asked for
    them yet.
+6. ``precis_se.tree_views`` holds what the handler shows of a tree without
+   a host: it names no store, hub, unit of work or host, and imports none
+   of the modules that are one.
+7. What is left at the top of ``precis_se.handler`` needs a host: a
+   function there that reads only a tree belongs in ``tree_views``.
 
 Each table is exact. A new use fails the test; so does a pin that nothing
 needs any more, so the tables stay the truth.
@@ -107,7 +112,8 @@ HANDED_ON: dict[str, int] = {
     # jobs
     "precis.workers._mint.mint_background_job": 1,
     "precis.workers.executors._common.yield_claim": 1,
-    # the rest
+    # the rest (resolve_edge is given a catalogue in memory, NOT_A_STORE
+    # below, and is counted here because the variable is called a store)
     "hexfold.catalogue.resolve_edge": 1,
     "precis.dispatch.Hub": 3,
     "precis.file_links.mint": 1,
@@ -146,6 +152,30 @@ AROUND: dict[str, dict[str, int]] = {
 }
 
 
+#: The views that read only a tree, cut out of the handler.
+TREE_VIEWS = "tree_views.py"
+
+#: The names by which the code holds its handle, or something of the host
+#: behind it. Any name that ends in ``store`` counts as well.
+OF_A_HOST = frozenset({"store", "hub", "embedder", "host_of", "conn", "tx"})
+
+#: What the tree views name that is called a store and is none: the rows
+#: the caller read and withheld, put into a catalogue of hexfold in memory.
+NOT_A_STORE = frozenset({"MemoryStore", "_withheld_edge_store", "withheld_store"})
+
+#: What a tree view may not import: the host, its adapter, the handler,
+#: and the store and the hub of precis-mcp.
+NOT_FOR_TREE_VIEWS = frozenset(
+    {
+        "precis_se.host",
+        "precis_se.host_precis",
+        "precis_se.handler",
+        "precis.store",
+        "precis.dispatch",
+    }
+)
+
+
 def _modules() -> Iterator[tuple[str, ast.Module]]:
     for path in sorted(SRC.rglob("*.py")):
         yield path.relative_to(SRC).as_posix(), ast.parse(path.read_text())
@@ -164,6 +194,20 @@ def _is_store(node: ast.AST) -> bool:
     """Whether the expression is, by its name, a store: ``store``,
     ``self._store``, ``job_store``, the class ``Store``."""
     return _last_name(node).lower().endswith("store")
+
+
+def _of_a_host(node: ast.AST) -> set[str]:
+    """The names in the code under ``node`` that hold a host or a part of
+    one: variables, arguments, attributes and the functions defined."""
+    names = set()
+    for inner in ast.walk(node):
+        if isinstance(inner, (ast.arg, ast.FunctionDef)):
+            name = inner.arg if isinstance(inner, ast.arg) else inner.name
+        else:
+            name = _last_name(inner)
+        if name in OF_A_HOST or name.lower().endswith("store"):
+            names.add(name)
+    return names
 
 
 def _outside(origin: str) -> bool:
@@ -276,3 +320,38 @@ def test_what_goes_around_the_handle_is_counted() -> None:
             ):
                 found["the hub is named"][rel] += 1
     assert {reach: dict(counts) for reach, counts in found.items()} == AROUND
+
+
+def test_the_tree_views_name_no_host() -> None:
+    tree = ast.parse((SRC / TREE_VIEWS).read_text())
+    assert _of_a_host(tree) == NOT_A_STORE
+
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module)
+            imported |= {f"{node.module}.{alias.name}" for alias in node.names}
+    assert imported & NOT_FOR_TREE_VIEWS == set()
+
+    # The SQL store of designs is imported for the JSON form of a tree,
+    # which asks nothing of a database.
+    of_persist = {
+        node.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "persist"
+    }
+    assert of_persist == {"tree_to_json"}
+
+
+def test_what_is_left_at_the_top_of_the_handler_needs_a_host() -> None:
+    tree = ast.parse((SRC / "handler.py").read_text())
+    reads_only_a_tree = [
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and not _of_a_host(node) - NOT_A_STORE
+    ]
+    assert reads_only_a_tree == [], "these belong in precis_se.tree_views"

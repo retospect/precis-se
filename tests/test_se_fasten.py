@@ -22,8 +22,8 @@ from typing import Any
 import pytest
 
 from precis_se import catalog, fasten
-from precis_se.handler import _render_fasten
 from precis_se.ops import ConnectSpec, SeBlock, SeTree
+from precis_se.tree_views import _render_fasten
 
 #: M6×30 ISO 4762, in **metres** — the shape `persist._derive_one` hands
 #: the catalog after converting the component store's millimetres.

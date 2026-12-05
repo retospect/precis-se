@@ -28,7 +28,8 @@ import pytest
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
-from precis_se.handler import _VIEWS_ALL, SeHandler
+from precis_se.handler import SeHandler
+from precis_se.tree_views import _VIEWS_ALL
 
 
 @pytest.fixture

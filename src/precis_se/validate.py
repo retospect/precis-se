@@ -859,7 +859,7 @@ def port_override_unapplied_findings(
     """``port_override_unapplied`` (warn) — R2, docs/backlog/
     port-rotation-and-lever-composition.md: a declared state's
     ``port_pose_overrides[port]`` names a ``pose`` or ``rot`` delta for a
-    port that has no pose of its own. :func:`precis_se.handler.
+    port that has no pose of its own. :func:`precis_se.tree_views.
     _apply_port_delta` silently no-ops that delta (nothing to displace,
     no origin to swing about) — the override is stored and shown
     verbatim, per :mod:`precis.design.states`'s own docstring, but
@@ -881,7 +881,7 @@ def port_override_unapplied_findings(
     (:mod:`precis_se.kinematics`'s module docstring). A dangling override
     port name is some OTHER finding's job (or none — an override naming a
     port the block no longer has is simply skipped at read time, the same
-    as :func:`precis_se.handler._apply_state_arg`)."""
+    as :func:`precis_se.tree_views._apply_state_arg`)."""
     findings: list[ValidationIssue] = []
     for node in tree.blocks.values():
         if node.template is not None:

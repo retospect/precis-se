@@ -301,7 +301,7 @@ def derive_pairing(tree: Any, state: Mapping[str, str | None] | None = None) -> 
     foothold is, a ``None`` (free) leg pairs nowhere. ``None``/empty reads
     the rows as declared. The handler's ``args={'state': ...}`` path
     applies the same map to the tree itself instead
-    (:func:`precis_se.handler._apply_state_arg`), which is why every
+    (:func:`precis_se.tree_views._apply_state_arg`), which is why every
     other chain consumer needs no ``state`` of its own.
     """
     domains = list(getattr(tree, "domains", []) or [])

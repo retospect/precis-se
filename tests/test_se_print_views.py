@@ -38,8 +38,9 @@ from precis.store import Store
 from precis_se import modes as se_modes
 from precis_se import persist
 from precis_se import printing as se_printing
-from precis_se.handler import SeHandler, _render_print_block
+from precis_se.handler import SeHandler
 from precis_se.ops import SeTree
+from precis_se.tree_views import _render_print_block
 from precis_se.validate import ValidationIssue
 from tests._cad_shapes import T_SHAPE as _T_SHAPE
 from tests.test_se_fasten_seatclamp import _ensure_fastener_specs, _seat_clamp

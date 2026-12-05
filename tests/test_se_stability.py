@@ -21,8 +21,9 @@ from precis.store import Store
 from precis_se import drc as se_drc
 from precis_se import joints as se_joints
 from precis_se import stability as se_stability
-from precis_se.handler import SeHandler, _render_stability
+from precis_se.handler import SeHandler
 from precis_se.ops import ConnectSpec, OpError, SeTree, apply_ops
+from precis_se.tree_views import _render_stability
 
 
 @pytest.fixture
