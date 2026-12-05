@@ -63,6 +63,7 @@ from hexfold.catalogue import (
     Row,
     SeamMotif,
 )
+from precis_se.host import host_of
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from psycopg import Connection
@@ -122,7 +123,7 @@ class DbCatalogueStore:
     def _write(self) -> Any:
         if self._conn is not None:
             return nullcontext(self._conn)
-        return self._store.tx()
+        return host_of(self._store).transaction()
 
     @staticmethod
     def _hydrate(zone: str, row_json: dict[str, Any]) -> Row:
@@ -295,7 +296,7 @@ def warm_edge(
         edge, bulk = hx_catalogue.measure_environment(nm, rung=rung, **kwargs)
     except hx_catalogue.CatalogueError:
         return None
-    with nullcontext(conn) if conn is not None else store.tx() as c:
+    with nullcontext(conn) if conn is not None else host_of(store).transaction() as c:
         inner = DbCatalogueStore(store, conn=c)
         inner.put(edge)
         inner.put(bulk)

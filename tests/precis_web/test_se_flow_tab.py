@@ -177,7 +177,7 @@ def test_player_uses_token_solve_inputs(monkeypatch, store: Any) -> None:
     monkeypatch.setattr(
         se_flow, "resolve_live_slug_ref", lambda *a, **k: SimpleNamespace(id=123)
     )
-    monkeypatch.setattr(se_flow.se_persist, "load_tree", lambda *a: object())
+    monkeypatch.setattr("precis_se.persist.load_tree", lambda *a: object())
     monkeypatch.setattr(se_flow, "_pick_pocket", lambda *a: fp)
     monkeypatch.setattr(se_flow, "_bound_version", lambda *a: "")
     monkeypatch.setattr(se_flow.se_flow, "flow_chamber", lambda *a: object())

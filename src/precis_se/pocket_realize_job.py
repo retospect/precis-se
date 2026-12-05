@@ -144,11 +144,10 @@ def _dispatch(ctx: DispatchContext, spec: JobTypeSpec) -> None:
     slug = str(params.get("slug") or se_ref_id)
 
     from precis.errors import Unsupported
-    from precis_se import persist as se_persist
     from precis_se import pocket_realize
 
     try:
-        tree = se_persist.load_tree(ctx.store, se_ref_id)
+        tree = host_of(ctx.store).designs.load(se_ref_id)
     except Exception as exc:
         ctx.record_failure(f"se_pocket_realize: {slug}: tree load failed: {exc}")
         return

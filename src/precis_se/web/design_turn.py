@@ -363,7 +363,7 @@ def _design_ref(store: Any, kind: DesignKind, slug: str) -> Any:
 
 
 def _load_se_tree(store: Any, ref: Any) -> SeTree:
-    tree = se_persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     tree.own_slug = str(ref.slug)
     tree.foreign = se_persist.foreign_resolver(store)
     return tree
@@ -743,7 +743,7 @@ def _write_transcript(
         meta["repair"] = repair
     # Shared append locks ordered design/conv refs; ownership, insertion and
     # the numeric parent link observe one connection. No model runs here.
-    with store.tx() as conn:
+    with host_of(store).transaction() as conn:
 
         def validate(c: Any) -> None:
             _owned_conv(

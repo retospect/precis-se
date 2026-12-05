@@ -37,7 +37,6 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from precis.errors import BadInput, NotFound
 from precis.handlers._slug_ref_shared import resolve_live_slug_ref
 from precis_se import flow as se_flow
-from precis_se import persist as se_persist
 from precis_se.host import host_of
 from precis_web.deps import get_store, templates
 
@@ -157,7 +156,7 @@ def player_payload(store: Store, slug: str, query: dict[str, Any]) -> dict[str, 
     """The player payload for ``slug`` under ``query`` (see the module
     docstring) — memoised chamber and trace, fresh card."""
     ref = resolve_live_slug_ref(store, kind="se", id=slug)
-    tree = se_persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     fp = _pick_pocket(tree, query.get("block"), query.get("pocket"))
     args: dict[str, Any] = {
         "block": fp.block,
@@ -243,7 +242,7 @@ async def se_flow_page(request: Request, slug: str) -> Response:
             },
             status_code=404,
         )
-    tree = await asyncio.to_thread(se_persist.load_tree, store, ref.id)
+    tree = await asyncio.to_thread(host_of(store).designs.load, ref.id)
     pockets = se_flow.flow_pockets(tree)
     q = request.query_params
     block, pocket = q.get("block"), q.get("pocket")

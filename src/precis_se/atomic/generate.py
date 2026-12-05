@@ -556,7 +556,11 @@ def finish_generate(
 
         # Ref/cell/rows/receipt commit together. The separate SE-tree save
         # still has its documented possible orphan boundary (above).
-        with nullcontext(conn) if conn is not None else store.tx() as conn:
+        with (
+            nullcontext(conn)
+            if conn is not None
+            else host_of(store).transaction() as conn
+        ):
             ref, _created = host_of(store).structures.save(**save_args, tx=conn)
             snapshot = host_of(store).structures.positions_snapshot(ref.id, tx=conn)
             if snapshot is None:

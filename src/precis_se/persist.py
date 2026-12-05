@@ -1046,7 +1046,9 @@ def foreign_resolver(store: Any) -> Callable[[str], SeTree | None]:
     def resolve(slug: str) -> SeTree | None:
         if slug not in cache:
             ref = host_of(store).designs.find(slug)
-            cache[slug] = load_tree(store, ref.id) if ref is not None else None
+            cache[slug] = (
+                host_of(store).designs.load(ref.id) if ref is not None else None
+            )
         return cache[slug]
 
     return resolve
@@ -2098,8 +2100,9 @@ def observe_all_rays(store: Any, ref_id: int) -> dict[str, Any]:
     — the "before" a rebuild/import compares against (read-only)."""
     from precis_se import rays as se_rays
 
-    tree = load_tree(store, int(ref_id))
-    ref = host_of(store).designs.find(int(ref_id))
+    designs = host_of(store).designs
+    tree = designs.load(int(ref_id))
+    ref = designs.find(int(ref_id))
     slug = str(ref.slug) if ref is not None else ""
     out: dict[str, Any] = {}
     for block, spec in se_rays.all_rays(tree):

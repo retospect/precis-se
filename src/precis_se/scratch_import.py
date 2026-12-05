@@ -50,7 +50,7 @@ def import_scratch_run(
         host_of(store).designs.create(slug=design, title=design, meta={})
     # The run record is a terminal ``succeeded`` job (never claimed):
     # minted through the origin door so the job-origin contract holds.
-    with store.atomic() as conn:
+    with host_of(store).atomic() as conn:
         job = mint_background_job(
             store,
             conn=conn,

@@ -2056,7 +2056,7 @@ def solve_manufacture(
 
 
 def _load_live(store: Store, ref_id: int, slug: str) -> SeTree:
-    tree = persist.load_tree(store, ref_id)
+    tree = host_of(store).designs.load(ref_id)
     tree.own_slug = slug
     tree.foreign = persist.foreign_resolver(store)
     return tree
@@ -2082,7 +2082,7 @@ def _record_failure(
     store: Store, ref_id: int, *, cad_slug: str, retired: bool, reason: str
 ) -> None:
     try:
-        with persist.tree_mutation(store, ref_id) as conn:
+        with host_of(store).designs.mutation(ref_id) as conn:
             row = conn.execute(
                 "SELECT meta FROM refs WHERE ref_id = %s", (ref_id,)
             ).fetchone()
@@ -2158,7 +2158,7 @@ def realize_manufacture(
     summary["cad"] = slug
     summary["field_shas"] = field_shas
     try:
-        with persist.tree_mutation(store, ref_id) as conn:
+        with host_of(store).designs.mutation(ref_id) as conn:
             tree = _load_live(store, ref_id, design_slug)
             _require_fresh(tree, req, solve, "at bind time")
             node = tree.blocks[req.block]
@@ -2180,12 +2180,11 @@ def realize_manufacture(
             meta_now = dict((row[1] if row else None) or {})
             title_now = (row[0] if row else None) or design_slug
             description = str(meta_now.get("description") or "").strip()
-            persist.save_tree(
-                store,
+            host_of(store).designs.save(
                 ref_id=ref_id,
                 tree=tree,
                 card_text=_card_text(title_now, description, tree),
-                conn=conn,
+                tx=conn,
             )
             summary["previous_cad"] = previous
             existing = dict(meta_now.get(META_KEY) or {})

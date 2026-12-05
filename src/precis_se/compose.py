@@ -385,7 +385,7 @@ def resolve_compose(store: Any, compose: str) -> tuple[ComposeBox, dict[str, Any
     ref = host_of(store).designs.find(slug)
     if ref is None:
         raise persist.design_not_found(store, slug)
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     key = tree.resolve_key(block_token)
     if key is None:
         raise NotFound(f"se design {slug!r} has no block {block_token!r}")

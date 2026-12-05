@@ -1570,7 +1570,7 @@ def _solve_physics(
 
     # Only a ``patch:`` reads the tree; a ``rect:`` is plain coordinates.
     tree = (
-        persist.load_tree(store, ref_id)
+        host_of(store).designs.load(ref_id)
         if any(r.startswith("patch:") for row in rows for r in row["regions"])
         else None
     )
@@ -2035,22 +2035,21 @@ def import_workspace_run(
     source_physics = source_record.get("physics") or {}
     if target == "fork":
         fork_slug = f"{design}--{run_job if run_job is not None else workspace}"
-        with store.tx() as conn:
+        with host_of(store).transaction() as conn:
             fork_ref = host_of(store).designs.create(
                 slug=fork_slug,
                 title=f"{ref.title or design} (workspace {workspace} fork)",
                 meta={"description": f"workspace fork of {design}"},
                 tx=conn,
             )
-            persist.save_tree(
-                store,
+            host_of(store).designs.save(
                 ref_id=fork_ref.id,
                 tree=persist.tree_from_json(
-                    persist.tree_to_json(persist.load_tree(store, ref.id)),
+                    persist.tree_to_json(host_of(store).designs.load(ref.id)),
                     store=store,
                 ),
                 card_text=f"workspace fork of {design}",
-                conn=conn,
+                tx=conn,
             )
             host_of(store).links.add(
                 src_ref_id=fork_ref.id,
@@ -2084,8 +2083,8 @@ def import_workspace_run(
     if physics_solved is None:
         physics_solved = _solve_physics(store, int(ref.id), manifest["physics"], parsed)
 
-    with persist.tree_mutation(store, ref.id) as conn:
-        tree = persist.load_tree(store, ref.id)
+    with host_of(store).designs.mutation(ref.id) as conn:
+        tree = host_of(store).designs.load(ref.id)
         tree.own_slug = design
         tree.foreign = persist.foreign_resolver(store)
 
@@ -2805,13 +2804,12 @@ def import_workspace_run(
                 set_by="workspace_import",
                 conn=conn,
             )
-        persist.save_tree(
-            store,
+        host_of(store).designs.save(
             ref_id=ref.id,
             tree=tree,
             card_text=f"{design}: workspace {workspace} import "
             f"({len(result.imported)} blocks)",
-            conn=conn,
+            tx=conn,
         )
         # se-fit-check-and-probe Decisions 8/9: the manifest's own ``fit``
         # payload is untrusted input — the importer recomputes on the
@@ -3550,7 +3548,7 @@ def import_workspace_op(store: Any, *, design: str, op: dict[str, Any]) -> str:
             store, int(ref.id), loaded.manifest["physics"], loaded.parsed
         )
         try:
-            with store.atomic() as conn:
+            with host_of(store).atomic() as conn:
                 if files is not None:
                     files_echo = _sync_workspace_files(
                         store,

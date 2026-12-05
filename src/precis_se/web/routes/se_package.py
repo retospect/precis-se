@@ -27,7 +27,6 @@ from fastapi.responses import PlainTextResponse, Response
 from precis.errors import NotFound
 from precis.handlers._slug_ref_shared import resolve_live_slug_ref
 from precis.utils import handle_registry
-from precis_se import persist as se_persist
 from precis_se.host import host_of
 from precis_web import relax_provenance
 from precis_web import structure_package as pkg
@@ -101,7 +100,7 @@ def _struct_ref_line(struct_ref: Any) -> str:
 
 def _se_package(store: Any, base: str, slug: str, block: str, fmt: str) -> bytes:
     ref = resolve_live_slug_ref(store, kind="se", id=slug)
-    tree = se_persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     node = tree.blocks.get(block)
     if node is None:
         raise NotFound(f"no block {block!r} in design {slug!r}")

@@ -49,11 +49,11 @@ from precis.errors import NotFound
 from precis.handlers._slug_ref_shared import resolve_live_slug_ref
 from precis.mcpd.verbcall import render_verb
 from precis_se import modes as se_modes
-from precis_se import persist as se_persist
 from precis_se import printgroup as se_printgroup
 from precis_se import printing as se_printing
 from precis_se import printscale as se_printscale
 from precis_se import printsolid as se_printsolid
+from precis_se.host import host_of
 from precis_web.deps import get_store
 
 if TYPE_CHECKING:
@@ -156,7 +156,7 @@ class _BelowFloor(Exception):
 def _target(store: Store, slug: str, block: str) -> tuple[Any, SeTree]:
     """Resolve the design and block: :class:`NotFound` when either is absent."""
     ref = resolve_live_slug_ref(store, kind="se", id=slug)
-    tree = se_persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     if block not in tree.blocks:
         raise NotFound(f"no block {block!r} in design {slug!r}")
     return ref, tree

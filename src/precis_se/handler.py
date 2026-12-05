@@ -968,7 +968,7 @@ class SeHandler(Handler):
         ref = host_of(self.store).designs.find(str(design).strip())
         if ref is None:
             raise persist.design_not_found(self.store, design)
-        tree = persist.load_tree(self.store, ref.id)
+        tree = host_of(self.store).designs.load(ref.id)
         return {
             name: str(n.bound)
             for name, n in tree.blocks.items()
@@ -1112,9 +1112,9 @@ class SeHandler(Handler):
         # or the se_simp job binding its result). A brand-new slug has no
         # ref to lock on yet and nothing stored to race with.
         lock = (
-            self.store.tx()
+            host_of(self.store).transaction()
             if existing is None
-            else persist.tree_mutation(self.store, existing.id)
+            else host_of(self.store).designs.mutation(existing.id)
         )
         envelopes_before: dict[int, tuple[str, str | None]] = {}
         with lock as conn:
@@ -1129,19 +1129,18 @@ class SeHandler(Handler):
                 # so the stored tree is the before-picture its tightenings
                 # are measured against.
                 envelopes_before = _envelope_marks(
-                    persist.load_tree(self.store, ref.id, conn=conn)
+                    host_of(self.store).designs.load(ref.id, tx=conn)
                 )
                 conn.execute(
                     "UPDATE refs SET title = %s, meta = %s WHERE ref_id = %s",
                     (ttl, Jsonb(meta), ref.id),
                 )
                 created = False
-            persist.save_tree(
-                self.store,
+            host_of(self.store).designs.save(
                 ref_id=ref.id,
                 tree=tree,
                 card_text=_card_text(ttl, description, tree),
-                conn=conn,
+                tx=conn,
             )
             # Every block now carries the uid it was saved under — the
             # shared design-core tables' write only becomes possible here.
@@ -1343,8 +1342,8 @@ class SeHandler(Handler):
         # save would otherwise silently drop a concurrent edit or the
         # se_simp job's bind, whichever committed first. A failing op
         # raises before anything is written and the tx rolls back.
-        with persist.tree_mutation(self.store, ref.id) as conn:
-            tree = persist.load_tree(self.store, ref.id)
+        with host_of(self.store).designs.mutation(ref.id) as conn:
+            tree = host_of(self.store).designs.load(ref.id)
             tree.own_slug = str(ref.slug)
             tree.foreign = self._foreign_resolver()
             if "prefunits" in payload:
@@ -1373,12 +1372,11 @@ class SeHandler(Handler):
                         "UPDATE refs SET meta = meta || %s WHERE ref_id = %s",
                         (Jsonb({"flatpack": flatpack_params[-1]}), ref.id),
                     )
-                persist.save_tree(
-                    self.store,
+                host_of(self.store).designs.save(
                     ref_id=ref.id,
                     tree=tree,
                     card_text=_card_text(ttl, description, tree),
-                    conn=conn,
+                    tx=conn,
                 )
                 # Same reasoning as put: block_uid only exists once save_tree
                 # has run, so the shared design-core write lands in the same
@@ -1439,7 +1437,7 @@ class SeHandler(Handler):
         from precis_se.atomic.catalogue import DbCatalogueStore
         from precis_se.atomic.join import prepare_join
 
-        tree = persist.load_tree(self.store, ref.id)
+        tree = host_of(self.store).designs.load(ref.id)
         tree.own_slug = str(ref.slug)
         tree.foreign = self._foreign_resolver()
         echo, pending = prepare_join(self.store, tree, op, str(ref.slug))
@@ -1531,22 +1529,21 @@ class SeHandler(Handler):
         normal save path; the restore records itself as a new revision."""
         description = str((ref.meta or {}).get("description") or "").strip()
         ttl = ref.title or str(ref.slug)
-        with persist.tree_mutation(self.store, ref.id) as conn:
+        with host_of(self.store).designs.mutation(ref.id) as conn:
             ckpt = design_history.load_checkpoint(self.store, ref.id, label, conn=conn)
             if ckpt is None:
                 raise missing(conn)
             envelopes_before = _envelope_marks(
-                persist.load_tree(self.store, ref.id, conn=conn)
+                host_of(self.store).designs.load(ref.id, tx=conn)
             )
             tree = persist.tree_from_json(ckpt.payload, store=self.store)
             tree.own_slug = str(ref.slug)
             tree.foreign = self._foreign_resolver()
-            persist.save_tree(
-                self.store,
+            host_of(self.store).designs.save(
                 ref_id=ref.id,
                 tree=tree,
                 card_text=_card_text(ttl, description, tree),
-                conn=conn,
+                tx=conn,
             )
             _materialize_states(self.store, ref.id, tree, conn=conn, set_by="se.edit")
             # A restore can put back an envelope tighter than the live one,
@@ -1575,7 +1572,7 @@ class SeHandler(Handler):
         replaces the first."""
         label = _checkpoint_label(op, ref.slug)
         reason = _opt_text(op.get("reason"))
-        snapshot = persist.load_tree(self.store, ref.id)
+        snapshot = host_of(self.store).designs.load(ref.id)
         headline = self._headline(snapshot, ref.id)
         ckpt = design_history.save_checkpoint(
             self.store,
@@ -1664,7 +1661,7 @@ class SeHandler(Handler):
                 f"se design {new_slug!r} already exists — a pin never overwrites; "
                 "choose a new 'as' slug"
             )
-        parent_tree = persist.load_tree(self.store, ref.id)
+        parent_tree = host_of(self.store).designs.load(ref.id)
         parent_headline = self._headline(parent_tree, ref.id)
         tree = persist.tree_from_json(
             persist.tree_to_json(parent_tree), store=self.store
@@ -1694,16 +1691,15 @@ class SeHandler(Handler):
         title = str(op.get("title") or "").strip() or new_slug
         parent_branch = design_history.get_branch(self.store, ref.id)
         parent_branch_id = parent_branch.id if parent_branch else None
-        with self.store.tx() as conn:
+        with host_of(self.store).transaction() as conn:
             new_ref = host_of(self.store).designs.create(
                 slug=new_slug, title=title, meta=meta, tx=conn
             )
-            persist.save_tree(
-                self.store,
+            host_of(self.store).designs.save(
                 ref_id=new_ref.id,
                 tree=tree,
                 card_text=_card_text(title, description, tree),
-                conn=conn,
+                tx=conn,
             )
             # Core rows (scenario, exemptions, revision log, states) follow
             # the uids the save just carried over.
@@ -1826,8 +1822,8 @@ class SeHandler(Handler):
         other = host_of(self.store).designs.find(other_slug)
         if other is None:
             raise persist.design_not_found(self.store, other_slug)
-        mine = _blocks_by_uid(persist.load_tree(self.store, ref.id))
-        theirs = _blocks_by_uid(persist.load_tree(self.store, other.id))
+        mine = _blocks_by_uid(host_of(self.store).designs.load(ref.id))
+        theirs = _blocks_by_uid(host_of(self.store).designs.load(other.id))
         lines = [f"# se diff '{other_slug}' → '{slug}' (joined on block uid)", ""]
         changed = 0
         for uid in sorted(set(mine) | set(theirs)):
@@ -1859,8 +1855,8 @@ class SeHandler(Handler):
         (entries carrying ``margin_origin``). A number with no row made no
         claim — absent is unknown, never a default."""
         margin_only = bool((args or {}).get("margin"))
-        rows = persist.provenance_rows(
-            self.store, ref_id=ref.id, margin_only=margin_only
+        rows = host_of(self.store).designs.provenance(
+            ref_id=ref.id, margin_only=margin_only
         )
         slug = str(ref.slug)
         title = "margin audit" if margin_only else "provenance"
@@ -2102,7 +2098,7 @@ class SeHandler(Handler):
             if body is None:
                 raise NotFound(f"se design {id!r} no longer exists")
             return Response(body=body, ref_id=ref.id)
-        tree = persist.load_tree(self.store, ref.id)
+        tree = host_of(self.store).designs.load(ref.id)
         tree.own_slug = str(ref.slug)
         tree.foreign = self._foreign_resolver()
         v = (view or "").strip().lower()
@@ -2424,7 +2420,7 @@ class SeHandler(Handler):
             return super().eye(id=s, extent=extent, q=q, ring=ring)
         if recall:
             raise Unsupported(eyeview._RECALL_MSG, next=eyeview._RECALL_NEXT)
-        tree = persist.load_tree(self.store, ref.id)
+        tree = host_of(self.store).designs.load(ref.id)
         tree.own_slug = str(ref.slug)
         tree.foreign = self._foreign_resolver()
         if focus.startswith("ray:"):
@@ -3884,7 +3880,7 @@ class SeHandler(Handler):
         # gr459058: the retire cascades to the structures this design's
         # blocks minted/bound, except ones another live design still binds
         # or the (undecided) building-block promotion protects.
-        n, retired, kept = persist.retire_design(self.store, ref.id)
+        n, retired, kept = host_of(self.store).designs.retire(ref.id)
         body = f"retired se design '{ref.slug}' ({n} block(s))"
         if retired:
             body += f"\n\nretired {len(retired)} bound structure(s): " + ", ".join(
@@ -3918,7 +3914,9 @@ class SeHandler(Handler):
             from precis.utils.slug_ref import resolve_live_slug_ref
 
             ref = resolve_live_slug_ref(self.store, kind="se", id=id)
-            warn = se_dtree_hints.finish_warnings(persist.load_tree(self.store, ref.id))
+            warn = se_dtree_hints.finish_warnings(
+                host_of(self.store).designs.load(ref.id)
+            )
             if warn:
                 resp = replace(resp, body=resp.body + "\n\n" + warn)
         except Exception as exc:
@@ -4425,7 +4423,7 @@ def _record_revision(
     save — the revision never outlives a rolled-back tree.
     """
     rev = len(design_history.list_revisions(store, ref_id, conn=conn)) + 1
-    snapshot = persist.load_tree(store, ref_id, conn=conn)
+    snapshot = host_of(store).designs.load(ref_id, tx=conn)
     checkpoint = design_history.save_checkpoint(
         store,
         ref_id,
@@ -4582,7 +4580,7 @@ def _refuse_empty_replace(store: Any, existing: Any, slug: str) -> None:
     is dropped before dispatch). Either way the design's blocks are the
     evidence, so refuse while they exist; a design with no blocks may be
     re-put empty (an unfilled design is a legitimate first save)."""
-    live = persist.load_tree(store, existing.id)
+    live = host_of(store).designs.load(existing.id)
     if not live.blocks:
         return
     raise BadInput(

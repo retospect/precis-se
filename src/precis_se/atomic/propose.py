@@ -84,11 +84,11 @@ from precis.structure.vsepr import advisories as structure_advisories
 from precis.utils.llm.router import LlmRequest, Tier, route
 from precis.utils.units import format_quantity
 from precis.workers.job_types import JobTypeSpec
-from precis_se import persist
 from precis_se import validate as se_validate
 from precis_se.atomic import render as atomic_render
 from precis_se.atomic import validate as atomic_validate
 from precis_se.atomic.generators.sp2 import VDW_MARGIN_A
+from precis_se.host import host_of
 from precis_se.ops import (
     SeBlock,
     SeTree,
@@ -562,7 +562,7 @@ def _dispatch(ctx: Any, spec: Any) -> None:
     steer = str(steer).strip() if steer else None
 
     try:
-        tree = persist.load_tree(ctx.store, se_ref_id)
+        tree = host_of(ctx.store).designs.load(se_ref_id)
     except Exception as exc:  # design vanished / bad id
         ctx.record_failure(f"se_propose_atomic: cannot load design: {exc}")
         return

@@ -36,7 +36,6 @@ from precis.errors import BadInput
 from precis.mcpd.verbcall import render_verb
 from precis.quest import frontier
 from precis.utils import handle_registry
-from precis_se import persist
 from precis_se.atomic.vocab import role_halves
 from precis_se.host import host_of
 from precis_se.ops import SeBlock, SeTree
@@ -215,7 +214,7 @@ def iter_candidates(store: Any) -> list[_Candidate]:
             break
         for ref in refs:
             try:
-                tree = persist.load_tree(store, ref.id)
+                tree = host_of(store).designs.load(ref.id)
             except Exception:
                 log.warning(
                     "se library search: failed to load design %r",

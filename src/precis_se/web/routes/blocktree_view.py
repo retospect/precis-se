@@ -919,11 +919,16 @@ def _se_has_realized(store: Store, tree: Tree[BlockNode, Any]) -> Callable[[str]
     return has
 
 
+def _se_load_tree(store: Any, ref_id: int) -> Any:
+    """The tree of a design, from wherever the host keeps the designs."""
+    return host_of(store).designs.load(ref_id)
+
+
 _ADAPTERS: dict[str, _Adapter] = {
     "se": _Adapter(
         kind="se",
         label="Structural envelopes",
-        load_tree=se_persist.load_tree,
+        load_tree=_se_load_tree,
         effective_envelope=se_effective_envelope,
         validate=se_validate.validate,
         is_realized=_se_is_realized,
@@ -2998,7 +3003,7 @@ async def se_pick(
     def _resolve() -> tuple[str, list[Any]]:
         from precis_se.handler import pick_levels
 
-        tree = se_persist.load_tree(store, ref.id)
+        tree = host_of(store).designs.load(ref.id)
         return pick_levels(store, tree, block=block, atom=atom, token=token)
 
     try:
@@ -3158,7 +3163,7 @@ async def se_note_save(request: Request, slug: str) -> JSONResponse:
     def _save() -> str:
         from precis_se.handler import SeHandler
 
-        tree = se_persist.load_tree(store, ref.id)
+        tree = host_of(store).designs.load(ref.id)
         name = _note_name(kind, text, {n.name for n in tree.notes})
         body = text
         if verbatim and verbatim != text:
