@@ -1,0 +1,281 @@
+#!/usr/bin/env bash
+# bash 3.2 floor (stock macOS): no declare -A, mapfile, ${x,,}, &>, |&.
+#
+# scripts/test — run the precis-se tests in precis-mcp's dev container.
+#
+# precis-se is a plugin of precis-mcp and its tests need three things this
+# repository does not hold: a precis-mcp checkout without the se kind (the
+# host), the container image `precis-dev` that carries the host's heavy
+# dependencies, and a PostgreSQL with pgvector for the database fixtures. All
+# three come from the precis-mcp checkout named by PRECIS_MCP_DIR; this script
+# only arranges them:
+#
+#   1. takes a slot in the gate queue that precis-mcp's own scripts/test and
+#      scripts/ship use (same lock directory, so the cap on concurrent heavy
+#      containers on this machine holds across both repositories);
+#   2. starts the test database of precis-mcp's compose file under a compose
+#      project of its own;
+#   3. runs one `precis-dev` container with the precis-mcp checkout mounted
+#      read-only at /app and this repository at /plugin, installs both in
+#      editable mode into the container's environment (the image's own
+#      precis-mcp metadata is older than the checkout), and runs pytest in
+#      /plugin.
+#
+# Nothing is written to the precis-mcp checkout. The container is removed at
+# exit, so the installs last for one run.
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+scripts/test — run the precis-se tests in precis-mcp's dev container, against
+this checkout and the precis-mcp checkout named by PRECIS_MCP_DIR.
+
+Usage:
+  scripts/test                          # every test (-n6); needs a gate slot
+  scripts/test tests/test_se_ops.py     # one file
+  scripts/test -k "flow and not nano"   # a -k expression
+  scripts/test --fast | -f              # -m 'not db and not slow': no test
+                                        # database, no gate slot
+  scripts/test --co [args…]             # collection only: no test database,
+                                        # no gate slot
+  scripts/test --serial [args…]         # one process (-n0), for -s and pdb
+  scripts/test --help | -h              # this text; starts nothing
+
+Everything else is passed to pytest. Default parallelism is -n6; a -nN of
+your own wins.
+
+A full run holds one slot of the gate queue shared with every precis-mcp
+worktree on this machine (precis-mcp: scripts/lib/gate-slot.sh). When the
+slots are taken the run waits in arrival order and says who holds them; it
+gives up after PRECIS_GATE_WAIT_MAX_S. Prefer --fast or a named file while
+you iterate, and the full run when the change is ready.
+
+Env:
+  PRECIS_MCP_DIR=<path>     the precis-mcp checkout to test against: one
+        without the se kind. Default: ../precis-mcp beside this repository.
+        Mounted read-only.
+  PRECIS_PCB_DIR=<path>     a precis-pcb checkout, installed as well; the
+        tests that need precis-pcb skip without it.
+  PRECIS_TEST_NPROC=<n>     xdist workers when no -nN is passed (default 6).
+  PRECIS_TEST_KEEP_DB=1     keep the test database up after the run (the next
+        run starts faster). Without it the compose project is removed at
+        exit, unless another run of this checkout is still going.
+  PRECIS_TEST_IMAGE_SERVICE=<name>  compose service to run (default precis-dev).
+  PRECIS_COMPOSE=<path>     compose file (default: docker/dev/compose.yaml of
+        the precis-mcp checkout).
+  PRECIS_GATE_SLOT_ROOT=<dir>   where the gate queue lives (default: the git
+        common directory of the precis-mcp checkout, which is what its own
+        runs use).
+  PRECIS_GATE_SLOTS=<n>, PRECIS_GATE_WAIT_MAX_S=<s>,
+  PRECIS_DOCKER_MIN_FREE_GB=<n>, PRECIS_DOCKER_DISK_CHECK=0
+        read by precis-mcp's helpers, with the meaning its scripts/test
+        --help gives.
+
+Exit code: pytest's; 2 for a refused invocation; 3 for a full docker disk;
+4 when the gate wait ran out; 137 names an out-of-memory kill.
+EOF
+}
+
+# --help first: before any path is resolved or anything is started.
+for _a in "$@"; do
+    case "$_a" in
+        --help | -h)
+            usage
+            exit 0
+            ;;
+    esac
+done
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+
+FAST=0
+COLLECT_ONLY=0
+SERIAL=0
+HAVE_N=0
+PYTEST_ARGS=()
+for _a in "$@"; do
+    case "$_a" in
+        --fast | -f) FAST=1 ;;
+        --co | --collect-only) COLLECT_ONLY=1 ;;
+        --serial) SERIAL=1 ;;
+        -n | -n[0-9]* | --numprocesses*)
+            HAVE_N=1
+            PYTEST_ARGS+=("$_a")
+            ;;
+        *) PYTEST_ARGS+=("$_a") ;;
+    esac
+done
+
+# A positional argument that names a missing path is refused here, before a
+# container starts.
+for _a in "${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"}"; do
+    case "$_a" in
+        -*) continue ;;
+        tests/* | src/* | */*.py | *.py | *.py::*)
+            _p="${_a%%::*}"
+            if [[ ! -e "${REPO}/${_p}" ]]; then
+                echo "scripts/test: no such path in this repository: ${_p}" >&2
+                exit 2
+            fi
+            ;;
+    esac
+done
+
+MCP_DIR="${PRECIS_MCP_DIR:-${REPO}/../precis-mcp}"
+if [[ ! -d "$MCP_DIR" ]]; then
+    echo "scripts/test: no precis-mcp checkout at ${MCP_DIR}; set PRECIS_MCP_DIR to one (scripts/test --help)" >&2
+    exit 2
+fi
+MCP_DIR="$(cd "$MCP_DIR" && pwd -P)"
+for _f in scripts/lib/gate-slot.sh scripts/lib/compose-project.sh scripts/lib/docker-disk.sh pyproject.toml; do
+    if [[ ! -f "${MCP_DIR}/${_f}" ]]; then
+        echo "scripts/test: ${MCP_DIR} is not a precis-mcp checkout this script can use: ${_f} is missing" >&2
+        exit 2
+    fi
+done
+if [[ -d "${MCP_DIR}/src/precis_se" ]]; then
+    echo "scripts/test: the precis-mcp checkout at ${MCP_DIR} still ships its own src/precis_se; point PRECIS_MCP_DIR at one from which the se kind is removed" >&2
+    exit 2
+fi
+
+PCB_DIR=""
+if [[ -n "${PRECIS_PCB_DIR:-}" ]]; then
+    if [[ ! -f "${PRECIS_PCB_DIR}/pyproject.toml" ]]; then
+        echo "scripts/test: PRECIS_PCB_DIR=${PRECIS_PCB_DIR} holds no pyproject.toml" >&2
+        exit 2
+    fi
+    PCB_DIR="$(cd "$PRECIS_PCB_DIR" && pwd -P)"
+fi
+
+COMPOSE_FILE="${PRECIS_COMPOSE:-${MCP_DIR}/docker/dev/compose.yaml}"
+if [[ ! -f "$COMPOSE_FILE" ]]; then
+    echo "scripts/test: compose file not found: ${COMPOSE_FILE}" >&2
+    exit 2
+fi
+SERVICE="${PRECIS_TEST_IMAGE_SERVICE:-precis-dev}"
+
+# The gate queue is the one precis-mcp's runs use: keyed on the git common
+# directory of that checkout, shared by all its worktrees.
+if [[ -z "${PRECIS_GATE_SLOT_ROOT:-}" ]]; then
+    PRECIS_GATE_SLOT_ROOT="$(git -C "$MCP_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+    if [[ -z "$PRECIS_GATE_SLOT_ROOT" || ! -d "$PRECIS_GATE_SLOT_ROOT" ]]; then
+        echo "scripts/test: cannot find the git directory of ${MCP_DIR}, where the gate queue lives; set PRECIS_GATE_SLOT_ROOT" >&2
+        exit 2
+    fi
+fi
+export PRECIS_GATE_SLOT_ROOT
+
+# shellcheck source=/dev/null
+source "${MCP_DIR}/scripts/lib/gate-slot.sh"
+# shellcheck source=/dev/null
+source "${MCP_DIR}/scripts/lib/compose-project.sh"
+# shellcheck source=/dev/null
+source "${MCP_DIR}/scripts/lib/docker-disk.sh"
+
+COMPOSE_PROJECT="$(compose_project_for "$REPO")"
+compose() {
+    env UID="$(id -u)" GID="$(id -g)" COMPOSE_PROGRESS=quiet \
+        docker compose -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" --profile dev "$@"
+}
+
+NEED_DB=1
+if [[ "$FAST" == 1 || "$COLLECT_ONLY" == 1 ]]; then
+    NEED_DB=0
+fi
+
+DB_STARTED=0
+cleanup() {
+    local rc=$?
+    trap - EXIT
+    gate_slot_release || true
+    if [[ "$DB_STARTED" == 1 && "${PRECIS_TEST_KEEP_DB:-0}" != 1 ]]; then
+        # Another run of this checkout may share the project's database.
+        local others
+        others="$(docker ps -q \
+            --filter "label=com.docker.compose.project=${COMPOSE_PROJECT}" \
+            --filter "label=com.docker.compose.service=${SERVICE}" 2>/dev/null || true)"
+        if [[ -z "$others" ]]; then
+            compose down -v --remove-orphans >/dev/null 2>&1 || true
+        fi
+    fi
+    gate_oom_note "$rc" "the test container"
+    exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+docker_disk_preflight "scripts/test" || exit $?
+
+DB_ENV=()
+if [[ "$NEED_DB" == 1 ]]; then
+    gate_slot_acquire
+    DB_STARTED=1
+    if ! compose up -d --wait precis-test-db >/dev/null 2>&1; then
+        echo "scripts/test: the test database did not start (docker compose -p ${COMPOSE_PROJECT} up precis-test-db)" >&2
+        compose logs --tail 20 precis-test-db >&2 2>/dev/null || true
+        exit 2
+    fi
+    DB_ENV=(-e "PRECIS_TEST_PG_URL=postgresql://postgres@precis-test-db:5432/precis_test")
+fi
+
+RUN_ARGS=()
+if [[ "$COLLECT_ONLY" == 1 ]]; then
+    RUN_ARGS+=(--collect-only -q -n0)
+elif [[ "$SERIAL" == 1 ]]; then
+    RUN_ARGS+=(-n0)
+elif [[ "$HAVE_N" == 0 ]]; then
+    RUN_ARGS+=("-n${PRECIS_TEST_NPROC:-6}")
+fi
+if [[ "$FAST" == 1 ]]; then
+    RUN_ARGS+=(-m "not db and not slow")
+fi
+
+PCB_MOUNT=()
+if [[ -n "$PCB_DIR" ]]; then
+    PCB_MOUNT=(-v "${PCB_DIR}:/pcb:ro")
+fi
+
+# One native thread per worker: -n6 times a BLAS pool each is what runs a
+# container out of memory.
+THREAD_CAP_ENV=(
+    -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1
+    -e NUMEXPR_NUM_THREADS=1 -e VECLIB_MAXIMUM_THREADS=1
+)
+
+# The inner script. The image's environment is /opt/venv; its precis-mcp
+# metadata (entry points) dates from the image build, so both checkouts are
+# installed again, editable. Dependencies are resolved against what the image
+# already has: an installed package that satisfies its requirement stays.
+# shellcheck disable=SC2016
+INNER='
+set -euo pipefail
+PY=/opt/venv/bin/python
+PKGS="-e /app -e /plugin"
+if [ -f /pcb/pyproject.toml ]; then PKGS="$PKGS -e /pcb"; fi
+# shellcheck disable=SC2086
+if ! uv pip install --python "$PY" -q $PKGS >&2; then
+    echo "scripts/test: installing with dependencies failed; retrying with --no-deps (a dependency the image lacks will show as an import error)" >&2
+    # shellcheck disable=SC2086
+    uv pip install --python "$PY" -q --no-deps $PKGS >&2
+fi
+cd /plugin
+exec "$PY" -P -m pytest --no-header --tb=short -p no:warnings "$@"
+'
+
+rc=0
+compose run --rm --no-deps -T \
+    -e UV_LINK_MODE=copy \
+    -e PRECIS_TEST_ROOT=/plugin \
+    "${THREAD_CAP_ENV[@]}" \
+    "${DB_ENV[@]+"${DB_ENV[@]}"}" \
+    -v "${MCP_DIR}:/app:ro" \
+    -v "${REPO}:/plugin" \
+    "${PCB_MOUNT[@]+"${PCB_MOUNT[@]}"}" \
+    -w /plugin \
+    "$SERVICE" \
+    bash -lc "$INNER" _ \
+    "${RUN_ARGS[@]+"${RUN_ARGS[@]}"}" \
+    "${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"}" || rc=$?
+exit "$rc"

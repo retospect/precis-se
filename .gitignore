@@ -15,3 +15,10 @@ htmlcov/
 .env.*
 *.pem
 *.key
+
+# test runner (scripts/test): the cached schema of the test database
+.precis-test-schema-*.sql
+
+# the step cache of precis_geom.steps: tests that run from the repository
+# root write it to scratch/cache
+/scratch/
