@@ -1,0 +1,599 @@
+"""The needs of the package (``precis_se.host``) and precis-mcp as the host
+(``precis_se.host_precis``). No database.
+
+Three things are held here:
+
+- the interfaces and the precis-mcp host name the same operations;
+- every operation hands on to the store operation its table names, with
+  exactly the arguments the caller gave, and that operation exists in the
+  installed precis-mcp;
+- a need that is not filled says so.
+"""
+
+from __future__ import annotations
+
+import inspect
+from contextlib import contextmanager
+from typing import Any
+
+import pytest
+
+from precis_se import host, host_precis, persist
+from precis_se.host import Host, NotSetUp, document_path, host_of
+
+NEED_PROTOCOLS = {
+    "designs": host.Designs,
+    "records": host.Records,
+    "structures": host.Structures,
+    "cad": host.Cad,
+    "catalogue": host.Catalogue,
+    "links": host.Links,
+    "text": host.Text,
+}
+
+#: Store operations that precis-pcb adds; the package asks ``fills`` first.
+FROM_PRECIS_PCB = {"pcb_load", "pcb_features_list"}
+
+
+def _operations(cls: type) -> set[str]:
+    return {
+        name
+        for name, member in vars(cls).items()
+        if inspect.isfunction(member) and not name.startswith("_")
+    }
+
+
+class Recorder:
+    """A store double: any operation exists and records its call."""
+
+    def __init__(self, *, without: tuple[str, ...] = ()) -> None:
+        self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+        self._without = without
+        self._prefix = ""
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_") or name in self._without:
+            raise AttributeError(name)
+        if name in ("chunks", "drafts"):
+            part = Recorder()
+            part.calls = self.calls
+            part._prefix = f"{name}."
+            return part
+
+        def operation(*args: Any, **kwargs: Any) -> str:
+            self.calls.append((self._prefix + name, args, kwargs))
+            return f"result of {name}"
+
+        return operation
+
+
+# ── the interfaces and the precis-mcp host agree ─────────────────────────
+
+
+def test_the_host_has_one_attribute_per_need() -> None:
+    assert set(host_precis.NEEDS) == set(NEED_PROTOCOLS)
+    for need in NEED_PROTOCOLS:
+        assert isinstance(
+            getattr(host_precis.PrecisHost(None), need), host_precis.NEEDS[need]
+        )
+
+
+@pytest.mark.parametrize("need", sorted(NEED_PROTOCOLS))
+def test_precis_fills_every_operation_of_the_need(need: str) -> None:
+    declared = _operations(NEED_PROTOCOLS[need])
+    filled = host_precis.NEEDS[need]
+    assert _operations(filled) == declared
+    assert set(filled._OPS) == declared
+    for operation in sorted(declared):
+        want = inspect.signature(getattr(NEED_PROTOCOLS[need], operation))
+        got = inspect.signature(getattr(filled, operation))
+        assert list(got.parameters) == list(want.parameters), (need, operation)
+        assert [p.kind for p in got.parameters.values()] == [
+            p.kind for p in want.parameters.values()
+        ], (need, operation)
+
+
+def test_the_store_of_precis_mcp_has_every_operation_named() -> None:
+    from precis.store import Store
+    from precis.store._chunks_ops import ChunkStore
+    from precis.store._draft_ops import DraftStore
+
+    parts = {"chunks": ChunkStore, "drafts": DraftStore}
+    missing = []
+    for need, filled in host_precis.NEEDS.items():
+        for operation, target in filled._OPS.items():
+            head, _, tail = target.partition(".")
+            if head in FROM_PRECIS_PCB:
+                continue
+            if not hasattr(Store, head) or (tail and not hasattr(parts[head], tail)):
+                missing.append(f"{need}.{operation} -> {target}")
+    assert not missing
+
+
+# ── each operation hands on what it was given ────────────────────────────
+
+TX = object()
+
+#: need, operation, positional, keywords -> store operation, positional, keywords
+HANDED_ON = [
+    ("designs", "find", ("d",), {}, "get_ref", (), {"kind": "se", "id": "d"}),
+    (
+        "designs",
+        "find",
+        (7,),
+        {"include_retired": True, "tx": TX},
+        "get_ref",
+        (),
+        {"kind": "se", "id": 7, "include_deleted": True, "conn": TX},
+    ),
+    (
+        "designs",
+        "newest",
+        (),
+        {"limit": 50},
+        "list_refs",
+        (),
+        {"kind": "se", "order_by": "id_desc", "limit": 50},
+    ),
+    (
+        "designs",
+        "newest",
+        (),
+        {"limit": 5, "offset": 10},
+        "list_refs",
+        (),
+        {"kind": "se", "order_by": "id_desc", "limit": 5, "offset": 10},
+    ),
+    (
+        "designs",
+        "create",
+        (),
+        {"slug": "d", "title": "D", "meta": {}},
+        "insert_ref",
+        (),
+        {"kind": "se", "slug": "d", "title": "D", "meta": {}},
+    ),
+    (
+        "designs",
+        "create",
+        (),
+        {"slug": "d", "title": "D", "meta": {}, "tx": TX},
+        "insert_ref",
+        (),
+        {"kind": "se", "slug": "d", "title": "D", "meta": {}, "conn": TX},
+    ),
+    (
+        "designs",
+        "stamp_meta",
+        (3, {"k": 1}),
+        {"tx": TX},
+        "stamp_ref_meta",
+        (3, {"k": 1}),
+        {"conn": TX},
+    ),
+    ("records", "get", ("cad", "p"), {}, "get_ref", (), {"kind": "cad", "id": "p"}),
+    (
+        "records",
+        "get",
+        ("structure", 4),
+        {"tx": TX, "include_retired": True},
+        "get_ref",
+        (),
+        {"kind": "structure", "id": 4, "include_deleted": True, "conn": TX},
+    ),
+    ("records", "by_ids", ([1, 2],), {}, "fetch_refs_by_ids", ([1, 2],), {}),
+    (
+        "records",
+        "newest",
+        ("structure",),
+        {"limit": 8},
+        "list_refs",
+        (),
+        {"kind": "structure", "order_by": "id_desc", "limit": 8},
+    ),
+    (
+        "records",
+        "create",
+        ("folder",),
+        {"slug": None, "title": "t", "meta": {}, "tx": TX},
+        "insert_ref",
+        (),
+        {"kind": "folder", "slug": None, "title": "t", "meta": {}, "conn": TX},
+    ),
+    (
+        "records",
+        "create",
+        ("plaintext",),
+        {"slug": "s", "title": "t", "meta": {}, "parent_id": 9, "tx": TX},
+        "insert_ref",
+        (),
+        {
+            "kind": "plaintext",
+            "slug": "s",
+            "title": "t",
+            "meta": {},
+            "parent_id": 9,
+            "conn": TX,
+        },
+    ),
+    ("records", "stamp_meta", (3, {"k": 1}), {}, "stamp_ref_meta", (3, {"k": 1}), {}),
+    (
+        "records",
+        "patch_meta",
+        (3, {"k": 1}),
+        {"tx": TX},
+        "update_ref",
+        (3,),
+        {"meta_patch": {"k": 1}, "conn": TX},
+    ),
+    ("records", "retire", (3,), {}, "retire_ref", (3,), {}),
+    ("records", "retire", (3,), {"tx": TX}, "retire_ref", (3,), {"conn": TX}),
+    ("records", "restore", (3,), {"tx": TX}, "restore_ref", (3,), {"conn": TX}),
+    ("structures", "load", (3,), {}, "structure_load", (3,), {}),
+    (
+        "structures",
+        "load",
+        (3,),
+        {"version": 2},
+        "structure_load",
+        (3,),
+        {"version": 2},
+    ),
+    (
+        "structures",
+        "save",
+        (),
+        {"slug": "s", "scene": 1, "tx": TX},
+        "structure_save",
+        (),
+        {"slug": "s", "scene": 1, "conn": TX},
+    ),
+    ("structures", "save", (), {"slug": "s"}, "structure_save", (), {"slug": "s"}),
+    ("structures", "version", (3,), {}, "structure_version", (3,), {}),
+    (
+        "structures",
+        "record_run",
+        (3,),
+        {"fidelity": "f", "n_steps": 1},
+        "structure_record_run",
+        (3,),
+        {"fidelity": "f", "n_steps": 1},
+    ),
+    (
+        "structures",
+        "positions_snapshot",
+        (3,),
+        {},
+        "structure_positions_snapshot",
+        (3,),
+        {},
+    ),
+    (
+        "structures",
+        "positions_snapshot",
+        (3,),
+        {"tx": TX},
+        "structure_positions_snapshot",
+        (3,),
+        {"conn": TX},
+    ),
+    ("structures", "delete", (3,), {}, "structure_delete", (3,), {}),
+    ("cad", "load", (3,), {}, "cad_load", (3,), {}),
+    (
+        "cad",
+        "save",
+        (),
+        {"slug": "s", "title": "t", "spec": 1, "card_text": "c"},
+        "cad_save",
+        (),
+        {"slug": "s", "title": "t", "spec": 1, "card_text": "c"},
+    ),
+    (
+        "cad",
+        "save",
+        (),
+        {"slug": "s", "title": "t", "spec": 1, "card_text": "c", "tx": TX},
+        "cad_save",
+        (),
+        {"slug": "s", "title": "t", "spec": 1, "card_text": "c", "conn": TX},
+    ),
+    ("cad", "delete", (3,), {}, "cad_delete", (3,), {}),
+    (
+        "cad",
+        "put_field",
+        (3, "fld"),
+        {"provenance": {"a": 1}},
+        "put_field",
+        (3, "fld"),
+        {"provenance": {"a": 1}},
+    ),
+    ("cad", "field_loader", (), {}, "field_loader", (), {}),
+    (
+        "catalogue",
+        "component_values",
+        (3,),
+        {},
+        "component_current_spec_values",
+        (3,),
+        {},
+    ),
+    (
+        "catalogue",
+        "component_value",
+        (3, "mass"),
+        {},
+        "component_current_spec_value",
+        (3, "mass"),
+        {},
+    ),
+    ("catalogue", "component_spec", ("mass",), {}, "component_spec_get", ("mass",), {}),
+    ("catalogue", "material_values", (3,), {}, "material_values_for_ref", (3,), {}),
+    ("catalogue", "material_property", ("e",), {}, "material_property_get", ("e",), {}),
+    ("catalogue", "board", (3,), {}, "pcb_load", (3,), {}),
+    ("catalogue", "board_features", (3,), {}, "pcb_features_list", (3,), {}),
+    ("catalogue", "reaction_precedents", ("c",), {}, "rxn_precedent_count", ("c",), {}),
+    (
+        "catalogue",
+        "taxon_start_nodes_reached",
+        (3,),
+        {},
+        "taxon_start_nodes_reached",
+        (3,),
+        {},
+    ),
+    (
+        "links",
+        "of",
+        (3,),
+        {"direction": "in"},
+        "links_for",
+        (3,),
+        {"direction": "in"},
+    ),
+    (
+        "links",
+        "of",
+        (3,),
+        {"direction": "out", "relation": "made-of"},
+        "links_for",
+        (3,),
+        {"direction": "out", "relation": "made-of"},
+    ),
+    (
+        "links",
+        "add",
+        (),
+        {"src_ref_id": 1, "dst_ref_id": 2, "relation": "r", "meta": {}},
+        "add_link",
+        (),
+        {"src_ref_id": 1, "dst_ref_id": 2, "relation": "r", "meta": {}},
+    ),
+    (
+        "links",
+        "add",
+        (),
+        {"src_ref_id": 1, "dst_ref_id": 2, "relation": "r", "set_by": "x", "tx": TX},
+        "add_link",
+        (),
+        {"src_ref_id": 1, "dst_ref_id": 2, "relation": "r", "set_by": "x", "conn": TX},
+    ),
+    (
+        "links",
+        "remove",
+        (),
+        {"src_ref_id": 1, "dst_ref_id": 2, "relation": "r"},
+        "remove_link",
+        (),
+        {"src_ref_id": 1, "dst_ref_id": 2, "relation": "r"},
+    ),
+    ("links", "neighbourhood", ("se", 3), {}, "neighbourhood", ("se", 3), {}),
+    ("links", "tags", (3,), {}, "tags_for", (3,), {}),
+    (
+        "links",
+        "add_tag",
+        (3, "tag"),
+        {"set_by": "system", "tx": TX},
+        "add_tag",
+        (3, "tag"),
+        {"set_by": "system", "conn": TX},
+    ),
+    (
+        "text",
+        "search",
+        (),
+        {"q": "x", "kind": "se"},
+        "chunks.search_chunks",
+        (),
+        {"q": "x", "kind": "se"},
+    ),
+    ("text", "bump_salience", ([1],), {}, "chunks.bump_salience", ([1],), {}),
+    ("text", "chunks_of", (3,), {}, "chunks.list_chunks_for_ref", (3,), {}),
+    (
+        "text",
+        "chunks_of",
+        (3,),
+        {"tx": TX},
+        "chunks.list_chunks_for_ref",
+        (3,),
+        {"conn": TX},
+    ),
+    (
+        "text",
+        "insert_chunks",
+        (3, ["c"]),
+        {"replace": True, "tx": TX},
+        "chunks.insert_chunks",
+        (3, ["c"]),
+        {"replace": True, "conn": TX},
+    ),
+    (
+        "text",
+        "create_draft",
+        (),
+        {"name": "n", "title": "t", "kind": "make"},
+        "drafts.create_draft",
+        (),
+        {"name": "n", "title": "t", "kind": "make"},
+    ),
+    (
+        "text",
+        "add_draft_chunks",
+        (),
+        {"ref_id": 3, "text": "t"},
+        "drafts.add_chunks",
+        (),
+        {"ref_id": 3, "text": "t"},
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("need", "operation", "args", "kwargs", "target", "t_args", "t_kwargs"),
+    HANDED_ON,
+    ids=[f"{row[0]}.{row[1]}-{i}" for i, row in enumerate(HANDED_ON)],
+)
+def test_an_operation_hands_on_what_it_was_given(
+    need: str,
+    operation: str,
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    target: str,
+    t_args: tuple[Any, ...],
+    t_kwargs: dict[str, Any],
+) -> None:
+    store = Recorder()
+    result = getattr(getattr(host_of(store), need), operation)(*args, **kwargs)
+    assert store.calls == [(target, t_args, t_kwargs)]
+    if operation not in ("stamp_meta", "retire", "add_tag", "bump_salience"):
+        assert result == f"result of {target.rpartition('.')[2]}"
+
+
+def test_every_store_operation_of_the_tables_is_exercised() -> None:
+    tree_operations = {"mutation", "load", "save", "retire", "provenance"}
+    covered = {(row[0], row[1]) for row in HANDED_ON}
+    want = {
+        (need, operation)
+        for need, filled in host_precis.NEEDS.items()
+        for operation in filled._OPS
+        if not (need == "designs" and operation in tree_operations)
+    }
+    assert covered == want
+
+
+def test_units_of_work_are_the_store_s() -> None:
+    store = Recorder()
+    assert host_of(store).transaction() == "result of tx"
+    assert host_of(store).atomic() == "result of atomic"
+    assert store.calls == [("tx", (), {}), ("atomic", (), {})]
+
+
+def test_the_tree_operations_are_persist_s_looked_up_when_called(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A test that replaces ``persist.load_tree`` must reach every reader of
+    a tree, so the host looks the function up at the call. A replacement is
+    often written to take the store and the id only: ``tx`` is handed on
+    only when it was given."""
+    store = object()
+    seen: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+
+    def note(name: str) -> Any:
+        def replacement(*args: Any, **kwargs: Any) -> str:
+            seen.append((name, args, kwargs))
+            return name
+
+        return replacement
+
+    for name in ("load_tree", "save_tree", "retire_design", "provenance_rows"):
+        monkeypatch.setattr(persist, name, note(name))
+
+    @contextmanager
+    def mutation(*args: Any) -> Any:
+        seen.append(("tree_mutation", args, {}))
+        yield TX
+
+    monkeypatch.setattr(persist, "tree_mutation", mutation)
+
+    designs = host_of(store).designs
+    assert designs.load(3) == "load_tree"
+    designs.load(3, tx=TX)
+    with designs.mutation(3) as tx:
+        assert tx is TX
+    designs.save(ref_id=3, tree="tree", card_text="card")
+    designs.save(ref_id=3, tree="tree", card_text="card", tx=TX)
+    assert designs.retire(3) == "retire_design"
+    designs.provenance()
+    designs.provenance(ref_id=3, margin_only=True)
+    assert seen == [
+        ("load_tree", (store, 3), {}),
+        ("load_tree", (store, 3), {"conn": TX}),
+        ("tree_mutation", (store, 3), {}),
+        ("save_tree", (store,), {"ref_id": 3, "tree": "tree", "card_text": "card"}),
+        (
+            "save_tree",
+            (store,),
+            {"ref_id": 3, "tree": "tree", "card_text": "card", "conn": TX},
+        ),
+        ("retire_design", (store, 3), {}),
+        ("provenance_rows", (store,), {}),
+        ("provenance_rows", (store,), {"ref_id": 3, "margin_only": True}),
+    ]
+
+
+# ── what a host fills ────────────────────────────────────────────────────
+
+
+def test_fills_asks_the_store_for_the_operation_behind_the_name() -> None:
+    whole = host_of(Recorder())
+    assert whole.catalogue.fills("board", "board_features")
+    assert whole.text.fills("search", "create_draft")
+    part = host_of(Recorder(without=("pcb_load", "chunks")))
+    assert not part.catalogue.fills("board")
+    assert part.catalogue.fills("component_values")
+    assert not part.text.fills("search")
+    assert part.text.fills("create_draft")
+    with pytest.raises(KeyError):
+        whole.catalogue.fills("no-such-operation")
+
+
+def test_a_host_passes_through_and_anything_else_is_a_precis_store() -> None:
+    class Mine(Host):
+        pass
+
+    mine = Mine()
+    assert host_of(mine) is mine
+    store = Recorder()
+    wrapped = host_of(store)
+    assert isinstance(wrapped, host_precis.PrecisHost)
+    assert wrapped.store is store
+
+
+def test_a_need_that_is_not_filled_says_which() -> None:
+    bare = Host()
+    for need in NEED_PROTOCOLS:
+        assert not getattr(bare, need).fills("anything")
+    with pytest.raises(NotSetUp, match=r"keeps no structures: structures\.load"):
+        bare.structures.load(3)
+    with pytest.raises(NotSetUp, match="units of work"):
+        bare.transaction()
+    with pytest.raises(NotSetUp, match="units of work"):
+        bare.atomic()
+
+
+# ── document names ───────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "path", ["design.json", "designs/box-3/design.json", "a/b.c/d_e-f", "0/1"]
+)
+def test_a_document_name_is_a_relative_path(path: str) -> None:
+    assert document_path(path) == path
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["", "/a", "a/", "a//b", "../a", "a/../b", "a\\b", ".hidden", "a/.b", "a b", "ä"],
+)
+def test_what_is_not_a_document_name_is_refused(path: str) -> None:
+    with pytest.raises(ValueError, match="not a document name"):
+        document_path(path)

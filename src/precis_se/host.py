@@ -1,0 +1,453 @@
+"""What precis-se needs from outside itself, named in one place.
+
+precis-se keeps designs and works on them. Everything else it is given: a
+place to keep the designs, the things of other kinds that a design points
+at, the links between them, text to search. This module names those needs
+as interfaces. The code of the package reaches them through
+:func:`host_of` and calls no store of its own accord
+(``tests/test_se_host_routing.py`` holds it to that).
+
+Two hosts are meant:
+
+* **precis-mcp** (:mod:`precis_se.host_precis`). Every need is filled from
+  precis-mcp's store, and the designs are rows of the ``se_*`` tables
+  (:mod:`precis_se.persist`).
+* **a host that keeps designs as documents**
+  (:mod:`precis_se.design_documents`). Its design store is written against
+  :class:`Documents`: named documents, each a relative path to JSON or to
+  bytes, with a revision. A directory on disk can implement that, and so
+  can records of a file type in a database. Neither exists yet. A need
+  such a host does not fill answers :class:`NotSetUp`.
+
+The needs, by the attribute of :class:`Host` that fills them:
+
+==============  ===================  =========================================
+``designs``     :class:`Designs`     the package's own designs: the record of
+                                     each and its block tree
+``records``     :class:`Records`     things of any kind, by kind and slug or
+                                     by id
+``structures``  :class:`Structures`  atomistic structures a block binds or
+                                     the package generates
+``cad``         :class:`Cad`         cad designs and the fields they refer to
+``catalogue``   :class:`Catalogue`   components, materials, boards, reactions,
+                                     taxa
+``links``       :class:`Links`       links between records, and their tags
+``text``        :class:`Text`        search text, transcripts, drafts
+==============  ===================  =========================================
+
+A unit of work spans them: :meth:`Host.transaction` yields a token that the
+operations take as ``tx=``, and :meth:`Host.atomic` makes every operation
+in its scope part of one unit without the token.
+
+The code still names its handle ``store``: a function is handed whatever
+its caller holds (precis-mcp's store today) and asks ``host_of(store)`` for
+the need. A :class:`Host` passes through :func:`host_of` unchanged, so the
+same code runs on a host that is not a precis-mcp store.
+
+Not behind this module, and imported from precis-mcp where they are used:
+the job types and their context (``precis.workers``), the model router
+(``precis.utils.llm``), the states, history and scenarios of a design
+(``precis.design``), the web app (``precis_web``), and the handlers of
+other kinds that a few modules call directly. Where the package hands its
+handle to a function of precis-mcp, that function needs a precis-mcp store.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterable
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final, Protocol
+
+from precis.errors import Unsupported
+
+if TYPE_CHECKING:
+    from precis_se.ops import SeTree
+
+#: A unit of work of the host, as :meth:`Host.transaction` yields it. Under
+#: precis-mcp it is a database connection; the package only hands it on.
+Tx = Any
+
+
+class NotSetUp(Unsupported):
+    """A need this host does not fill. The message names the need."""
+
+
+class Record(Protocol):
+    """A thing the host keeps: a design, or something of another kind."""
+
+    id: int
+    slug: str | None
+    title: str | None
+    meta: dict[str, Any] | None
+    retired_at: Any
+
+
+class Need(Protocol):
+    """What every need answers besides its operations."""
+
+    def fills(self, *operations: str) -> bool:
+        """Whether this host can carry out every named operation of the
+        need. Code that degrades without one asks first; code that cannot
+        go on without it calls the operation and lets it raise."""
+        ...
+
+
+# ── the package's own designs ────────────────────────────────────────────
+
+
+class Designs(Need, Protocol):
+    """The designs: the record of each (slug, title, meta) and its block
+    tree. :mod:`precis_se.persist` is one implementation (rows of the
+    ``se_*`` tables), :mod:`precis_se.design_documents` another (named
+    documents)."""
+
+    def find(
+        self, design: int | str, *, include_retired: bool = False, tx: Tx | None = None
+    ) -> Record | None:
+        """The record of a design by slug or id, or ``None``."""
+        ...
+
+    def newest(self, *, limit: int, offset: int = 0) -> list[Record]:
+        """Live designs, newest first."""
+        ...
+
+    def create(
+        self, *, slug: str, title: str, meta: dict[str, Any], tx: Tx | None = None
+    ) -> Record:
+        """A new design with no blocks."""
+        ...
+
+    def stamp_meta(
+        self, ref_id: int, updates: dict[str, Any], *, tx: Tx | None = None
+    ) -> None:
+        """Set top-level keys of a design's meta; the others stay."""
+        ...
+
+    def mutation(self, ref_id: int) -> AbstractContextManager[Tx]:
+        """A unit of work that holds the design against other writers. Load
+        the tree after entering, save it with the yielded token."""
+        ...
+
+    def load(self, ref_id: int, *, tx: Tx | None = None) -> SeTree:
+        """The live block tree of a design, wired to the other needs."""
+        ...
+
+    def save(
+        self, *, ref_id: int, tree: SeTree, card_text: str, tx: Tx | None = None
+    ) -> None:
+        """Store the whole tree. Every block of ``tree`` comes out with the
+        uid it was saved under."""
+        ...
+
+    def retire(self, ref_id: int) -> tuple[int, list[str], dict[str, str]]:
+        """Retire a design and the structures only it binds. Returns the
+        number of blocks retired, the slugs of the structures retired with
+        it, and for each structure that was kept the reason."""
+        ...
+
+    def provenance(
+        self, *, ref_id: int | None = None, margin_only: bool = False
+    ) -> list[dict[str, Any]]:
+        """The stored provenance claims, of one design or of all."""
+        ...
+
+
+# ── things of any kind ───────────────────────────────────────────────────
+
+
+class Records(Need, Protocol):
+    """Things the host keeps, of any kind: looked up by kind and slug or id,
+    and kept up by id."""
+
+    def get(
+        self,
+        kind: str,
+        id: int | str,
+        *,
+        include_retired: bool = False,
+        tx: Tx | None = None,
+    ) -> Record | None: ...
+
+    def by_ids(self, ids: Iterable[int]) -> dict[int, Record]: ...
+
+    def newest(self, kind: str, *, limit: int, offset: int = 0) -> list[Record]: ...
+
+    def create(
+        self,
+        kind: str,
+        *,
+        slug: str | None,
+        title: str,
+        meta: dict[str, Any],
+        parent_id: int | None = None,
+        tx: Tx | None = None,
+    ) -> Record: ...
+
+    def stamp_meta(
+        self, ref_id: int, updates: dict[str, Any], *, tx: Tx | None = None
+    ) -> None:
+        """Set top-level keys of the meta; the others stay."""
+        ...
+
+    def patch_meta(
+        self, ref_id: int, patch: dict[str, Any], *, tx: Tx | None = None
+    ) -> Record:
+        """Merge ``patch`` into the meta and return the record."""
+        ...
+
+    def retire(self, ref_id: int, *, tx: Tx | None = None) -> None: ...
+
+    def restore(self, ref_id: int, *, tx: Tx | None = None) -> bool: ...
+
+
+class Structures(Need, Protocol):
+    """Atomistic structures: what a block binds, and what the atomic mode
+    generates, relaxes and joins."""
+
+    def load(self, ref_id: int, *, version: int | None = None) -> tuple[Any, Any]:
+        """The scene of a structure and its handles."""
+        ...
+
+    def save(self, *, tx: Tx | None = None, **fields: Any) -> tuple[Any, bool]:
+        """Store a scene as the next version of a structure (``slug``,
+        ``title``, ``scene``, ``version``, ``card_text`` and what else the
+        host takes)."""
+        ...
+
+    def version(self, ref_id: int) -> int: ...
+
+    def record_run(self, ref_id: int, **run: Any) -> Any:
+        """Record one relax run on a structure."""
+        ...
+
+    def positions_snapshot(self, ref_id: int, *, tx: Tx | None = None) -> Any: ...
+
+    def delete(self, ref_id: int) -> int: ...
+
+
+class Cad(Need, Protocol):
+    """Cad designs: the parts a block binds and the parts the package
+    generates (enclosure, flat pack, mould, print)."""
+
+    def load(self, ref_id: int) -> tuple[Any, Any]:
+        """The scene spec of a cad design and its handles."""
+        ...
+
+    def save(
+        self, *, slug: str, title: str, spec: Any, card_text: str, tx: Tx | None = None
+    ) -> tuple[Any, bool, int]: ...
+
+    def delete(self, ref_id: int) -> int: ...
+
+    def put_field(
+        self, ref_id: int, field: Any, *, provenance: dict[str, Any] | None = None
+    ) -> str:
+        """Store a sampled field with a cad design; returns its address."""
+        ...
+
+    def field_loader(self) -> Callable[..., Any]:
+        """What resolves a ``field:<sha>`` envelope to its samples."""
+        ...
+
+
+class Catalogue(Need, Protocol):
+    """What a design looks up and does not own: component values, material
+    properties, boards, reaction precedents, taxa."""
+
+    def component_values(self, ref_id: int) -> dict[str, Any]: ...
+
+    def component_value(self, ref_id: int, spec_id: str) -> Any: ...
+
+    def component_spec(self, spec_id: str) -> Any: ...
+
+    def material_values(self, ref_id: int) -> list[dict[str, Any]]: ...
+
+    def material_property(self, prop_id: str) -> dict[str, Any] | None: ...
+
+    def board(self, ref_id: int) -> dict[str, Any]:
+        """A pcb design as loaded: its instances and what else it holds."""
+        ...
+
+    def board_features(self, ref_id: int) -> list[Any]: ...
+
+    def reaction_precedents(self, reaction_class: str) -> tuple[int, int]: ...
+
+    def taxon_start_nodes_reached(self, ref_id: int) -> list[int]: ...
+
+
+class Links(Need, Protocol):
+    """Links between records, and the tags on a record."""
+
+    def of(
+        self, ref_id: int, *, direction: str = "both", relation: Any = None
+    ) -> list[Any]: ...
+
+    def add(self, *, tx: Tx | None = None, **link: Any) -> Any:
+        """Add a link (``src_ref_id``, ``dst_ref_id``, ``relation`` and
+        what else the host takes: ``meta``, ``set_by``)."""
+        ...
+
+    def remove(self, *, src_ref_id: int, dst_ref_id: int, relation: Any) -> int: ...
+
+    def neighbourhood(self, kind: str, ref_id: int) -> Any: ...
+
+    def tags(self, ref_id: int) -> list[Any]: ...
+
+    def add_tag(
+        self, ref_id: int, tag: Any, *, set_by: str, tx: Tx | None = None
+    ) -> None: ...
+
+
+class Text(Need, Protocol):
+    """Text the host keeps with a record: what search finds, the turns of a
+    transcript, the files of a workspace, drafts."""
+
+    def search(self, **query: Any) -> list[Any]: ...
+
+    def bump_salience(self, chunk_ids: list[int]) -> None: ...
+
+    def chunks_of(self, ref_id: int, *, tx: Tx | None = None) -> list[Any]: ...
+
+    def insert_chunks(
+        self, ref_id: int, chunks: list[Any], *, tx: Tx | None = None, **how: Any
+    ) -> Any: ...
+
+    def create_draft(self, **draft: Any) -> tuple[Any, Any]: ...
+
+    def add_draft_chunks(self, **chunk: Any) -> Any: ...
+
+
+# ── the host ─────────────────────────────────────────────────────────────
+
+
+class _Unfilled:
+    """A need the host does not fill: every operation raises
+    :class:`NotSetUp`, and :meth:`fills` answers no."""
+
+    __slots__ = ("_need",)
+
+    def __init__(self, need: str) -> None:
+        self._need = need
+
+    def fills(self, *operations: str) -> bool:
+        return False
+
+    def __getattr__(self, operation: str) -> Any:
+        raise NotSetUp(
+            f"this host keeps no {self._need}: {self._need}.{operation} is not set up"
+        )
+
+
+class Host:
+    """What the package is given. A host sets the needs it fills; the
+    others answer :class:`NotSetUp`."""
+
+    __slots__ = ()
+
+    designs: Designs = _Unfilled("designs")  # type: ignore[assignment]
+    records: Records = _Unfilled("records")  # type: ignore[assignment]
+    structures: Structures = _Unfilled("structures")  # type: ignore[assignment]
+    cad: Cad = _Unfilled("cad")  # type: ignore[assignment]
+    catalogue: Catalogue = _Unfilled("catalogue")  # type: ignore[assignment]
+    links: Links = _Unfilled("links")  # type: ignore[assignment]
+    text: Text = _Unfilled("text")  # type: ignore[assignment]
+
+    def transaction(self) -> AbstractContextManager[Tx]:
+        """A unit of work. The operations that are to be part of it take
+        the yielded token as ``tx=``; the others are not."""
+        raise NotSetUp("this host has no units of work")
+
+    def atomic(self) -> AbstractContextManager[Any]:
+        """A unit of work that every operation in its scope joins."""
+        raise NotSetUp("this host has no units of work")
+
+
+_wrap: Callable[[Any], Host] | None = None
+
+
+def host_of(handle: Any) -> Host:
+    """The host behind ``handle``: the handle itself when it is a
+    :class:`Host`, otherwise precis-mcp's store wrapped as one."""
+    if isinstance(handle, Host):
+        return handle
+    global _wrap
+    if _wrap is None:
+        from precis_se.host_precis import PrecisHost
+
+        _wrap = PrecisHost
+    return _wrap(handle)
+
+
+# ── named documents ──────────────────────────────────────────────────────
+
+#: ``expect=`` of a write that does not look at the stored revision.
+ANY_REVISION: Final = "*"
+
+_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def document_path(path: str) -> str:
+    """``path`` as a document name, or ``ValueError``.
+
+    A name is relative and written with ``/``. Every segment starts with a
+    letter or a digit and holds only letters, digits, ``.``, ``_`` and
+    ``-``. That leaves out ``..``, an empty segment, a leading ``/`` and a
+    backslash, so the same name is valid in a directory and as a key.
+    """
+    segments = path.split("/")
+    if not path or not all(_SEGMENT.fullmatch(s) for s in segments):
+        raise ValueError(f"not a document name: {path!r}")
+    return path
+
+
+class RevisionConflict(Exception):
+    """A write expected a revision that the document no longer has."""
+
+
+@dataclass(frozen=True)
+class Document:
+    """One document as read: its content and the revision it had.
+
+    Exactly one of ``json`` and ``data`` is set. ``revision`` is text that
+    only its store interprets; two reads that return the same revision
+    returned the same content.
+    """
+
+    path: str
+    revision: str
+    json: Any = None
+    data: bytes | None = None
+
+
+class Documents(Protocol):
+    """Named documents: a relative path to JSON or to bytes, with a revision.
+
+    The whole of what :mod:`precis_se.design_documents` asks of the place
+    where designs are kept. A write names the revision it expects:
+    ``None`` when the document must not exist yet, a revision from
+    :meth:`read` when it must still be that one, :data:`ANY_REVISION` when
+    it does not matter. A write whose expectation fails raises
+    :class:`RevisionConflict` and changes nothing.
+    """
+
+    def read(self, path: str) -> Document | None:
+        """The document at ``path``, or ``None`` when there is none."""
+        ...
+
+    def write_json(self, path: str, value: Any, *, expect: str | None) -> str:
+        """Store ``value`` (JSON) at ``path``; returns the new revision."""
+        ...
+
+    def write_bytes(self, path: str, data: bytes, *, expect: str | None) -> str:
+        """Store ``data`` at ``path``; returns the new revision."""
+        ...
+
+    def delete(self, path: str, *, expect: str | None) -> None:
+        """Remove the document at ``path``."""
+        ...
+
+    def names(self, prefix: str = "") -> list[str]:
+        """The paths that start with ``prefix``, sorted."""
+        ...
