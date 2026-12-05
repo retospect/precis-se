@@ -56,6 +56,7 @@ from precis_se.flatpack.generator import Flatpack, flatpack_box
 from precis_se.flatpack.materials import material
 from precis_se.flatpack.mating import Mate, mated_pairs, rect_decompose
 from precis_se.flatpack.panels import FlatpackError, Panel, box_panels, inside_corners
+from precis_se.host import host_of
 from precis_se.ops import OpError, SeTree, apply_ops
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -98,7 +99,7 @@ def _prior_panel_ids(store: Store, design_slug: str) -> set[str]:
     half. Empty when there is no prior run; a stored param set that no
     longer builds can't be recomputed, so it yields no ids (nothing is
     retired that can't be named)."""
-    ref = store.get_ref(kind="se", id=design_slug)
+    ref = host_of(store).designs.find(design_slug)
     old = (ref.meta or {}).get("flatpack") if ref is not None else None
     if not isinstance(old, dict):
         return set()
@@ -437,7 +438,7 @@ def finish_flatpack_box(store: Store, tree: SeTree, pending: PendingFlatpack) ->
         node = tree.blocks.get(panel.block_name)
         if node is None or node.bound != panel.cad_slug:
             continue
-        store.cad_save(
+        host_of(store).cad.save(
             slug=panel.cad_slug,
             title=panel.title,
             spec=panel.spec,
@@ -446,6 +447,6 @@ def finish_flatpack_box(store: Store, tree: SeTree, pending: PendingFlatpack) ->
     for slug in pending.retire_slugs:
         if any(b.bound_kind == "cad" and b.bound == slug for b in tree.blocks.values()):
             continue
-        ref = store.get_ref(kind="cad", id=slug)
+        ref = host_of(store).records.get("cad", slug)
         if ref is not None:
-            store.retire_ref(int(ref.id))
+            host_of(store).records.retire(int(ref.id))

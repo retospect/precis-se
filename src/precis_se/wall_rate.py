@@ -37,6 +37,7 @@ import math
 from typing import Any
 
 from precis.errors import BadInput
+from precis_se.host import host_of
 from precis_se.measures import SCOPE_SEP
 from precis_se.ops import OpError, apply_ops
 
@@ -168,7 +169,7 @@ def _trusted_solve(store: Any, source: str, species: str) -> dict[str, Any]:
     # cite_key — get_ref picks the path on the argument's type.
     ref_id: int | str = int(sid) if sid.isdigit() else sid
     if kind == "structure":
-        ref = store.get_ref(kind="structure", id=ref_id)
+        ref = host_of(store).records.get("structure", ref_id)
         if ref is None:
             raise BadInput(f"wall_rate: no structure {sid!r}")
         return _record_from_meta(ref)
@@ -176,17 +177,17 @@ def _trusted_solve(store: Any, source: str, species: str) -> dict[str, Any]:
         raise BadInput(
             f"wall_rate: source is 'quest:<id>' (or 'structure:<id>'), got {source!r}"
         )
-    qref = store.get_ref(kind="quest", id=ref_id)
+    qref = host_of(store).records.get("quest", ref_id)
     if qref is None:
         raise BadInput(f"wall_rate: no quest {sid!r}")
     try:
-        links = store.links_for(qref.id, direction="in", relation="serves")
+        links = host_of(store).links.of(qref.id, direction="in", relation="serves")
     except TypeError:
-        links = store.links_for(qref.id, direction="in")
+        links = host_of(store).links.of(qref.id, direction="in")
     src_ids = {
         l.src_ref_id for l in links if getattr(l, "relation", "serves") == "serves"
     }
-    cands = list(store.fetch_refs_by_ids(src_ids).values())
+    cands = list(host_of(store).records.by_ids(src_ids).values())
     records = [
         (r["log_tof"], r)
         for s in cands

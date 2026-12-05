@@ -56,6 +56,7 @@ from precis.errors import BadInput
 from precis.utils.units import parse_quantity
 from precis_se import compose as se_compose
 from precis_se import library as se_library
+from precis_se.host import host_of
 from precis_se.validate import ValidationIssue
 
 __all__ = [
@@ -235,7 +236,7 @@ def band_resolver(store: Any, tree: Any) -> Callable[[Channel], Band]:
     the centre, its ``fwhm`` row the width; each missing number falls back
     to the pump / the coded default and the band's ``source`` says which."""
     slug = getattr(tree, "own_slug", None)
-    ref = store.get_ref(kind="se", id=slug) if slug and store is not None else None
+    ref = host_of(store).designs.find(slug) if slug and store is not None else None
     cache = se_library._ReadCache(store) if ref is not None else None
 
     def row_nm(block: str, key: str) -> float | None:

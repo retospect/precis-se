@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 
 from precis.blocktree.types import parse_template_ref
 from precis.cad.scene import NodeSpec, SceneSpec
+from precis_se.host import host_of
 from precis_se.modes import ModeError, parse_mode
 from precis_se.ops import OpError, SeBlock, SeTree, apply_ops, effective_envelope
 
@@ -64,10 +65,10 @@ def _unique_cad_slug(store: Store, base: str) -> tuple[str, str | None]:
     implementer.md: "a name collision takes a numeric suffix, reported").
     Returns ``(slug, note)`` — ``note`` is ``None`` when ``base`` itself
     was free."""
-    if store.get_ref(kind="cad", id=base) is None:
+    if host_of(store).records.get("cad", base) is None:
         return base, None
     n = 2
-    while store.get_ref(kind="cad", id=f"{base}-{n}") is not None:
+    while host_of(store).records.get("cad", f"{base}-{n}") is not None:
         n += 1
     slug = f"{base}-{n}"
     return slug, f"{base!r} was already taken — minted {slug!r} instead"
@@ -178,7 +179,7 @@ def finish_realize(store: Store, tree: SeTree, pending: PendingRealize) -> None:
     node = tree.blocks.get(pending.block_name)
     if node is None or node.bound != pending.cad_slug:
         return
-    store.cad_save(
+    host_of(store).cad.save(
         slug=pending.cad_slug,
         title=pending.title,
         spec=pending.spec,

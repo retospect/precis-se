@@ -122,6 +122,7 @@ from precis_se.board import NEEDS_PCB, BoardDerived, derive_board, pcb_export_mo
 from precis_se.bom import BomLine
 from precis_se.catalog import Derived
 from precis_se.chain.vocab import DomainSpec
+from precis_se.host import host_of
 from precis_se.measures import MeasureSpec
 from precis_se.notes import NoteSpec
 from precis_se.ops import (
@@ -638,8 +639,8 @@ def load_tree(store: Any, ref_id: int, *, conn: Connection | None = None) -> SeT
     # Same door for the store-free geometry paths that must resolve a
     # ``field:<sha>`` envelope (the flow COMPUTERS' chamber builder,
     # gr503066); a store without the cad ops (a read fake) leaves it off.
-    loader_of = getattr(store, "field_loader", None)
-    tree.field_loader = loader_of() if loader_of is not None else None
+    cad = host_of(store).cad
+    tree.field_loader = cad.field_loader() if cad.fills("field_loader") else None
     tree.materials = material_resolver(store)
     return tree
 
@@ -824,12 +825,12 @@ def material_resolver(store: Any) -> Callable[[str], dict[str, float] | None]:
 
     def props_of(slug: str) -> dict[str, float] | None:
         if slug not in cache:
-            ref = store.get_ref(kind="material", id=slug)
+            ref = host_of(store).records.get("material", slug)
             out: dict[str, float] | None = None
             if ref is not None:
                 out = {
                     str(v["property_id"]): float(v["value_num"])
-                    for v in store.material_values_for_ref(ref.id)
+                    for v in host_of(store).catalogue.material_values(ref.id)
                     if v.get("property_id") and v.get("value_num") is not None
                 }
             cache[slug] = out
@@ -849,7 +850,7 @@ def structure_version_resolver(store: Any) -> Callable[[str], int | None]:
 
     def version_of(slug: str) -> int | None:
         if slug not in cache:
-            ref = store.get_ref(kind="structure", id=slug)
+            ref = host_of(store).records.get("structure", slug)
             meta = (ref.meta or {}) if ref is not None else {}
             cache[slug] = int(meta.get("version", 0)) if ref is not None else None
         return cache[slug]
@@ -873,9 +874,9 @@ def structure_scene_resolver(store: Any) -> Callable[[str], BoundScene | None]:
         if slug not in cache:
             out: BoundScene | None = None
             try:
-                ref = store.get_ref(kind="structure", id=slug)
+                ref = host_of(store).records.get("structure", slug)
                 if ref is not None:
-                    scene, _handles = store.structure_load(ref.id)
+                    scene, _handles = host_of(store).structures.load(ref.id)
                     out = BoundScene(
                         scene=scene, meta=dict(ref.meta or {}), ref_id=int(ref.id)
                     )
@@ -902,9 +903,9 @@ def cad_design_resolver(
         if slug not in cache:
             out = None
             try:
-                ref = store.get_ref(kind="cad", id=slug)
+                ref = host_of(store).records.get("cad", slug)
                 if ref is not None:
-                    spec, _handles = store.cad_load(ref.id)
+                    spec, _handles = host_of(store).cad.load(ref.id)
                     out = (build_design(spec), dict(ref.meta or {}))
             except Exception:
                 out = None
@@ -1044,7 +1045,7 @@ def foreign_resolver(store: Any) -> Callable[[str], SeTree | None]:
 
     def resolve(slug: str) -> SeTree | None:
         if slug not in cache:
-            ref = store.get_ref(kind="se", id=slug)
+            ref = host_of(store).designs.find(slug)
             cache[slug] = load_tree(store, ref.id) if ref is not None else None
         return cache[slug]
 
@@ -1079,7 +1080,7 @@ def attach_catalog(store: Any, tree: SeTree) -> None:
         for node in tree.blocks.values()
         if node.bound_kind == "component" and node.bound
     }
-    if not slugs or not hasattr(store, "component_current_spec_values"):
+    if not slugs or not host_of(store).catalogue.fills("component_values"):
         return
     by_slug: dict[str, Derived] = {}
     for slug in sorted(slugs):
@@ -1123,7 +1124,7 @@ def attach_boards(store: Any, tree: SeTree) -> None:
     if pcb_export is None:
         for slug in slugs:
             by_slug[slug] = BoardDerived(why_not=f"pcb {slug!r}: {NEEDS_PCB}")
-    elif not hasattr(store, "pcb_load"):
+    elif not host_of(store).catalogue.fills("board"):
         return
     else:
         for slug in sorted(slugs):
@@ -1136,14 +1137,14 @@ def attach_boards(store: Any, tree: SeTree) -> None:
 def _derive_board_one(store: Any, slug: str, pcb_export: Any) -> BoardDerived:
     """One pcb slug → its board derivation, in metres. ``pcb_export`` is
     ``precis_pcb.export`` (:func:`precis_se.board.pcb_export_module`)."""
-    ref = store.get_ref(kind="pcb", id=slug)
+    ref = host_of(store).records.get("pcb", slug)
     if ref is None:
         return BoardDerived(why_not=f"pcb {slug!r} not found")
     try:
-        load = store.pcb_load(ref.id)
+        load = host_of(store).catalogue.board(ref.id)
         features = (
-            store.pcb_features_list(ref.id)
-            if hasattr(store, "pcb_features_list")
+            host_of(store).catalogue.board_features(ref.id)
+            if host_of(store).catalogue.fills("board_features")
             else []
         )
         profile = pcb_export.mechanical_profile(
@@ -1230,9 +1231,7 @@ def sync_realized_by(store: Any, ref_id: int, tree: SeTree) -> None:
     all leave the design saved and the projection incomplete. A design
     must never fail to save because a derived index could not be
     updated."""
-    if not all(
-        hasattr(store, name) for name in ("links_for", "add_link", "remove_link")
-    ):
+    if not host_of(store).links.fills("of", "add", "remove"):
         return
     try:
         want: set[int] = set()
@@ -1243,15 +1242,17 @@ def sync_realized_by(store: Any, ref_id: int, tree: SeTree) -> None:
                 if node.bound_kind == "component" and node.bound
             }
         ):
-            comp = store.get_ref(kind="component", id=slug)
+            comp = host_of(store).records.get("component", slug)
             if comp is not None:
                 want.add(int(comp.id))
         have = {
             int(lk.dst_ref_id): lk
-            for lk in store.links_for(ref_id, direction="out", relation="realized-by")
+            for lk in host_of(store).links.of(
+                ref_id, direction="out", relation="realized-by"
+            )
         }
         for dst in sorted(want - set(have)):
-            store.add_link(
+            host_of(store).links.add(
                 src_ref_id=ref_id,
                 dst_ref_id=dst,
                 relation="realized-by",
@@ -1259,7 +1260,7 @@ def sync_realized_by(store: Any, ref_id: int, tree: SeTree) -> None:
             )
         for dst, lk in sorted(have.items()):
             if dst not in want and (lk.meta or {}).get(_SE_MANAGED):
-                store.remove_link(
+                host_of(store).links.remove(
                     src_ref_id=ref_id, dst_ref_id=dst, relation="realized-by"
                 )
     except Exception:  # pragma: no cover — defensive, mirrors cad's sync
@@ -1268,13 +1269,13 @@ def sync_realized_by(store: Any, ref_id: int, tree: SeTree) -> None:
 
 def _derive_one(store: Any, slug: str) -> Derived:
     """One component slug → its catalog derivation, in metres."""
-    ref = store.get_ref(kind="component", id=slug)
+    ref = host_of(store).records.get("component", slug)
     if ref is None:
         return Derived(why_not=f"component {slug!r} not found")
     category = (ref.meta or {}).get("category")
     specs: dict[str, Any] = {}
-    for spec_id, row in store.component_current_spec_values(ref.id).items():
-        spec_row = store.component_spec_get(spec_id)
+    for spec_id, row in host_of(store).catalogue.component_values(ref.id).items():
+        spec_row = host_of(store).catalogue.component_spec(spec_id)
         if spec_row is None:  # pragma: no cover — FK makes this unreachable
             continue
         if row.get("value_num") is None:
@@ -2007,7 +2008,7 @@ def _flush_op_trace(store: Any, c: Any, ref_id: int, tree: SeTree) -> None:
         if node.bound_kind not in ("structure", "cad") or not node.bound:
             continue
         try:
-            bref = store.get_ref(kind=node.bound_kind, id=node.bound)
+            bref = host_of(store).records.get(node.bound_kind, node.bound)
         except Exception:
             continue
         if bref is None:
@@ -2017,10 +2018,8 @@ def _flush_op_trace(store: Any, c: Any, ref_id: int, tree: SeTree) -> None:
         frames_map[node.name] = fid
         gen = dict(meta.get("generated") or {})
         gen["trace"] = dict(trace_ref)
-        store.update_ref(
-            int(bref.id),
-            meta_patch={"frames": frames_map, "generated": gen},
-            conn=c,
+        host_of(store).records.patch_meta(
+            int(bref.id), {"frames": frames_map, "generated": gen}, tx=c
         )
     tree.op_frames.clear()
 
@@ -2062,7 +2061,7 @@ def reobserve_rays(
             (structure_slug,),
         ).fetchall()
     for (ref_id,) in rows:
-        ref = store.get_ref(kind="se", id=int(ref_id))
+        ref = host_of(store).designs.find(int(ref_id))
         if ref is None:
             continue
         with tree_mutation(store, int(ref_id)) as conn:
@@ -2100,7 +2099,7 @@ def observe_all_rays(store: Any, ref_id: int) -> dict[str, Any]:
     from precis_se import rays as se_rays
 
     tree = load_tree(store, int(ref_id))
-    ref = store.get_ref(kind="se", id=int(ref_id))
+    ref = host_of(store).designs.find(int(ref_id))
     slug = str(ref.slug) if ref is not None else ""
     out: dict[str, Any] = {}
     for block, spec in se_rays.all_rays(tree):
@@ -2133,7 +2132,7 @@ def reobserve_after_rebuild(
                 return lines
     with tree_mutation(store, int(ref_id)) as conn:
         tree = load_tree(store, int(ref_id), conn=conn)
-        ref = store.get_ref(kind="se", id=int(ref_id), conn=conn)
+        ref = host_of(store).designs.find(int(ref_id), tx=conn)
         slug = str(ref.slug) if ref is not None else ""
         for block, spec in se_rays.all_rays(tree):
             try:
@@ -2216,7 +2215,7 @@ def retire_design(store: Any, ref_id: int) -> tuple[int, list[str], dict[str, st
             elif _is_protected_structure(store, sid):
                 kept[slug] = "protected"
         to_retire = {s: i for s, i in bound.items() if s not in kept}
-        store.retire_ref(ref_id, conn=conn)
+        host_of(store).records.retire(ref_id, tx=conn)
         conn.execute(
             "UPDATE se_ports SET retired_at = now() "
             "WHERE retired_at IS NULL AND block_id IN "
@@ -2275,7 +2274,7 @@ def retire_design(store: Any, ref_id: int) -> tuple[int, list[str], dict[str, st
             (ref_id,),
         ).fetchall()
     for sid in to_retire.values():
-        store.structure_delete(sid)
+        host_of(store).structures.delete(sid)
     return len(rows), sorted(to_retire), kept
 
 
@@ -2302,9 +2301,7 @@ def design_not_found(store: Any, slug: Any, *, next: Any = None) -> NotFound:
     slugs: list[str] = []
     offset = 0
     while True:
-        refs = store.list_refs(
-            kind="se", order_by="id_desc", limit=_SLUG_PAGE, offset=offset
-        )
+        refs = host_of(store).designs.newest(limit=_SLUG_PAGE, offset=offset)
         if not refs:
             break
         slugs.extend(str(r.slug) for r in refs)

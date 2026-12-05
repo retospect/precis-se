@@ -38,6 +38,7 @@ from precis.errors import BadInput, NotFound
 from precis.handlers._slug_ref_shared import resolve_live_slug_ref
 from precis_se import flow as se_flow
 from precis_se import persist as se_persist
+from precis_se.host import host_of
 from precis_web.deps import get_store, templates
 
 if TYPE_CHECKING:
@@ -148,7 +149,7 @@ def _bound_version(store: Store, tree: Any, block: str) -> str:
     node = tree.blocks[block]
     if node.bound_kind != "cad" or not node.bound:
         return ""
-    bound = store.get_ref(kind="cad", id=node.bound)
+    bound = host_of(store).records.get("cad", node.bound)
     return str(getattr(bound, "updated_at", "") or "")
 
 

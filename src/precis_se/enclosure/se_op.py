@@ -23,6 +23,7 @@ from precis.cad.tessellate import design_aabb
 from precis.errors import BadInput
 from precis.utils.units import format_dsl_number
 from precis_se.enclosure.generator import enclosure_box
+from precis_se.host import host_of
 from precis_se.ops import OpError, SeTree, apply_ops
 
 if TYPE_CHECKING:
@@ -101,7 +102,10 @@ def prepare_enclosure_box(
                 "is not this op's owned root part",
                 next='create {"path": "se/put", "title": "New enclosure", "ops": [{"op": "enclosure_box", "params": {"x": 80, "y": 50, "z": 25}}]}',
             )
-        if node is None and store.get_ref(kind="cad", id=part.cad_slug) is not None:
+        if (
+            node is None
+            and host_of(store).records.get("cad", part.cad_slug) is not None
+        ):
             raise BadInput(
                 f"enclosure_box: CAD slug {part.cad_slug!r} already exists "
                 "without this op's owning block",
@@ -151,7 +155,7 @@ def finish_enclosure_box(store: Store, tree: SeTree, pending: PendingEnclosure) 
         if node is None or node.bound_kind != "cad" or node.bound != part.cad_slug:
             continue
         title = f"Enclosure {part.block_name} ({part.cad_slug})"
-        store.cad_save(
+        host_of(store).cad.save(
             slug=part.cad_slug,
             title=title,
             spec=part.spec,

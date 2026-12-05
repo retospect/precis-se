@@ -28,6 +28,7 @@ from precis.response import Response
 from precis.structure import Scene as StructScene
 from precis_se.atomic import mechanics as se_mechanics
 from precis_se.atomic import validate as se_atomic_validate
+from precis_se.host import host_of
 from precis_se.ops import SeTree, effective_envelope, effective_ports
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -100,11 +101,11 @@ def hydrate_bound_scenes(
     bound_scenes: dict[str, dict[str, str] | None] = {}
     bound_full_scenes: dict[str, StructScene] = {}
     for slug in slugs:
-        ref = store.get_ref(kind="structure", id=slug)
+        ref = host_of(store).records.get("structure", slug)
         if ref is None:
             bound_scenes[slug] = None
             continue
-        scene, _handles = store.structure_load(ref.id)
+        scene, _handles = host_of(store).structures.load(ref.id)
         bound_scenes[slug] = {
             label: atom.element for label, atom in scene.atoms.items()
         }
@@ -127,7 +128,7 @@ def bound_generated_records(store: Store, tree: SeTree) -> dict[str, dict[str, A
     for n in tree.blocks.values():
         if n.bound_kind != "structure" or not n.bound or n.bound in out:
             continue
-        ref = store.get_ref(kind="structure", id=n.bound)
+        ref = host_of(store).records.get("structure", n.bound)
         generated = (ref.meta or {}).get("generated") if ref is not None else None
         if isinstance(generated, dict):
             out[n.bound] = generated
@@ -173,7 +174,7 @@ def bound_relax_states(store: Store, tree: SeTree) -> dict[str, dict[str, Any] |
     for n in tree.blocks.values():
         if n.bound_kind != "structure" or not n.bound or n.bound in out:
             continue
-        ref = store.get_ref(kind="structure", id=n.bound)
+        ref = host_of(store).records.get("structure", n.bound)
         lr = (ref.meta or {}).get("last_relax") if ref is not None else None
         out[n.bound] = lr if isinstance(lr, dict) else None
     return out
@@ -188,7 +189,7 @@ def bound_chain_records(store: Store, tree: SeTree) -> dict[str, dict[str, Any]]
     for n in tree.blocks.values():
         if n.bound_kind != "structure" or not n.bound or n.bound in out:
             continue
-        ref = store.get_ref(kind="structure", id=n.bound)
+        ref = host_of(store).records.get("structure", n.bound)
         record = (ref.meta or {}).get("chain_atoms") if ref is not None else None
         if isinstance(record, dict):
             out[n.bound] = record
@@ -221,8 +222,8 @@ def cached_validator_summary(store: Store, ref: Any) -> dict[str, Any] | None:
     ``view='validate'`` rollup never re-runs the kernel either."""
     if ref is None:
         return None
-    load = getattr(store, "structure_load", None)
-    if load is None:
+    structures = host_of(store).structures
+    if not structures.fills("load"):
         # A store with no geometry access at all (read-only/fake surfaces,
         # e.g. test_se_report's ReadOnlyStore) still renders, degraded —
         # report "unavailable", never "clean".
@@ -240,7 +241,7 @@ def cached_validator_summary(store: Store, ref: Any) -> dict[str, Any] | None:
         _validator_summary_cache.move_to_end(key)
         return _validator_summary_cache[key]
     try:
-        scene, _handles = load(ref.id)
+        scene, _handles = structures.load(ref.id)
     except NotFound:
         summary = None
     else:
@@ -263,7 +264,7 @@ def bound_structure_summaries(store: Store, tree: SeTree) -> dict[str, dict[str,
     for n in tree.blocks.values():
         if n.bound_kind != "structure" or not n.bound or n.bound in out:
             continue
-        ref = store.get_ref(kind="structure", id=n.bound)
+        ref = host_of(store).records.get("structure", n.bound)
         generated = (ref.meta or {}).get("generated") if ref is not None else None
         out[n.bound] = {
             "build": se_atomic_validate.generated_report_rows(
@@ -306,10 +307,10 @@ def bound_pick_inputs(
     structure ``realize_chain`` did not mint."""
     if node.bound_kind != "structure" or not node.bound:
         return None, None
-    ref = store.get_ref(kind="structure", id=node.bound)
+    ref = host_of(store).records.get("structure", node.bound)
     if ref is None:
         return None, None
-    scene, _handles = store.structure_load(ref.id)
+    scene, _handles = host_of(store).structures.load(ref.id)
     record = (ref.meta or {}).get("chain_atoms")
     return list(scene.atoms), record if isinstance(record, dict) else None
 
@@ -520,10 +521,10 @@ def literature_query(
         node = tree.blocks.get(name)
         if node is None or node.bound_kind != "structure" or not node.bound:
             continue
-        struct_ref = store.get_ref(kind="structure", id=node.bound)
+        struct_ref = host_of(store).records.get("structure", node.bound)
         if struct_ref is None:
             continue
-        scene, _handles = store.structure_load(struct_ref.id)
+        scene, _handles = host_of(store).structures.load(struct_ref.id)
         comp = scene.composition()
         if comp and " ".join(sorted(comp)) not in comp_bits:
             comp_bits.append(" ".join(sorted(comp)))

@@ -101,6 +101,7 @@ from precis_se.atomic.generators._types import fmt_length_A
 from precis_se.atomic.generators.hexfold_spec import _se_port_name
 from precis_se.atomic.generators.sp2 import VDW_MARGIN_A
 from precis_se.atomic.validate import A_to_m
+from precis_se.host import host_of
 from precis_se.ops import OpError, PortSpec, SeTree, apply_ops, compose_world_pose
 from precis_se.ops import effective_ports as _effective_ports
 
@@ -330,7 +331,7 @@ def _join_generated_record(
             return rec if rec.get("generator") == "join" else None
     if node.bound_kind != "structure" or not node.bound:
         return None
-    ref = store.get_ref(kind="structure", id=node.bound)
+    ref = host_of(store).records.get("structure", node.bound)
     if ref is None:
         return None
     generated = (ref.meta or {}).get("generated") or {}
@@ -409,10 +410,10 @@ def _rebuild_block(store: Store, struct_slug: str) -> tuple[Block, list[str], An
     (structure_load's ``id ASC`` contract), ``ref`` the loaded
     :class:`~precis.store.types.Ref` (its ``meta['version']`` feeds the
     join record's ``parts`` provenance)."""
-    ref = store.get_ref(kind="structure", id=struct_slug)
+    ref = host_of(store).records.get("structure", struct_slug)
     if ref is None:
         raise _JoinStale(f"structure design {struct_slug!r} does not exist")
-    scene, _handles = store.structure_load(ref.id)
+    scene, _handles = host_of(store).structures.load(ref.id)
     labels = list(scene.atoms)
     elements = [scene.atoms[lbl].element for lbl in labels]
     coords = np.array(
@@ -735,7 +736,7 @@ def _hexfold_join(
         )
 
     struct_slug = f"{design_slug}-{block_name}"
-    if store.get_ref(kind="structure", id=struct_slug) is not None:
+    if host_of(store).records.get("structure", struct_slug) is not None:
         raise BadInput(
             f"join: a structure design already exists at {struct_slug!r} — "
             f"pick a different 'name', or {render_verb('delete', 'structure', id=struct_slug)}"
@@ -1144,7 +1145,7 @@ def finish_join(store: Store, tree: SeTree, pending: PendingJoin) -> None:
     node = tree.blocks.get(pending.block_name)
     if node is None:
         return
-    store.structure_save(
+    host_of(store).structures.save(
         slug=pending.struct_slug,
         title=pending.title,
         scene=pending.scene,

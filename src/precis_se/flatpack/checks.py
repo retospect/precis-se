@@ -45,6 +45,7 @@ from shapely.ops import unary_union
 from precis_se.flatpack.generator import Flatpack, flatpack_box, placed_polygon
 from precis_se.flatpack.mating import _box_in_uv, mated_pairs, material_in_mate
 from precis_se.flatpack.panels import FlatpackError, _fmt
+from precis_se.host import host_of
 from precis_se.validate import ValidationIssue
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -79,7 +80,7 @@ def _regen(params: dict[str, Any]) -> Flatpack:
 def findings(store: Store, tree: SeTree, ref_id: int) -> list[ValidationIssue]:
     """The flat-pack rows for ``view='drc'`` — empty for a design with no
     ``meta['flatpack']`` (the op never ran on it)."""
-    ref = store.get_ref(kind="se", id=ref_id)
+    ref = host_of(store).designs.find(ref_id)
     params = (ref.meta or {}).get("flatpack") if ref is not None else None
     if not isinstance(params, dict):
         return []

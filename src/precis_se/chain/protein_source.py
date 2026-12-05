@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
+from precis_se.host import host_of
 from precis_se.ops import OpError
 
 if TYPE_CHECKING:
@@ -17,11 +18,11 @@ def resolve_trace_source(store: Store, op: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(source, str) or not source.lstrip().startswith("structure:"):
         return op
     slug = source.partition(":")[2].strip()
-    structure = store.get_ref(kind="structure", id=slug)
+    structure = host_of(store).records.get("structure", slug)
     if structure is None:
         raise OpError(f"import_trace: unknown structure {slug!r}")
     models: list[str] = []
-    links = store.links_for(
+    links = host_of(store).links.of(
         structure.id, direction="in", relation=cast("Relation", "has-fold-structure")
     )
     protein_ids = {
@@ -29,7 +30,7 @@ def resolve_trace_source(store: Store, op: dict[str, Any]) -> dict[str, Any]:
         for link in links
     }
     for protein_id in protein_ids:
-        protein = store.get_ref(kind="protein", id=protein_id)
+        protein = host_of(store).records.get("protein", protein_id)
         fold = (protein.meta or {}).get("fold") if protein is not None else None
         cif = fold.get("cif") if isinstance(fold, dict) else None
         if isinstance(cif, str) and cif.strip():

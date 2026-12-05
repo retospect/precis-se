@@ -34,6 +34,7 @@ from precis.cad.primitives import CylRelief
 from precis.cad.scene import SceneError, SceneSpec, build_design, expand_instances
 from precis.cad_resolve import design_resolver
 from precis.mcpd.verbcall import render_verb
+from precis_se.host import host_of
 from precis_se.modes import ModeError, parse_mode
 from precis_se.ops import OpError, SeBlock, SeTree, apply_ops
 from precis_se.realize import _unique_cad_slug
@@ -60,11 +61,11 @@ def findings(store: Any, tree: SeTree, ref_id: int) -> list[ValidationIssue]:
     for name, node in sorted(tree.blocks.items()):
         if node.template or node.bound_kind != "cad" or not node.bound:
             continue
-        ref = store.get_ref(kind="cad", id=node.bound)
+        ref = host_of(store).records.get("cad", node.bound)
         if ref is None:
             continue  # dangling binding is its own finding elsewhere
         try:
-            spec, _handles = store.cad_load(ref.id)
+            spec, _handles = host_of(store).cad.load(ref.id)
             design = build_design(expand_instances(spec, design_resolver(store)))
         except (SceneError, ValueError):
             continue
@@ -179,14 +180,14 @@ def prepare_mold(
             f"(bound_kind={node.bound_kind!r}) — a mold is cut from the part's "
             "geometry, so realize/bind it to a cad design first"
         )
-    ref = store.get_ref(kind="cad", id=node.bound)
+    ref = host_of(store).records.get("cad", node.bound)
     if ref is None:
         raise OpError(
             f"mold: block {key!r} binds cad design {node.bound!r}, which does "
             "not exist — fix the binding first"
         )
     try:
-        spec, _handles = store.cad_load(ref.id)
+        spec, _handles = host_of(store).cad.load(ref.id)
         part_nodes = expand_instances(spec, design_resolver(store)).nodes
         design = build_design(spec, resolve=design_resolver(store))
     except (SceneError, ValueError, DslError) as exc:
@@ -251,7 +252,7 @@ def finish_mold(store: Store, tree: SeTree, pending: PendingMold) -> None:
         node = tree.blocks.get(block_name)
         if node is None or node.bound != slug:
             continue
-        store.cad_save(
+        host_of(store).cad.save(
             slug=slug, title=card.split(":", 1)[0], spec=spec, card_text=card
         )
 

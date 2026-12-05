@@ -42,6 +42,7 @@ from precis.cad.scene import NodeSpec, SceneSpec
 from precis.cad.vec import Transform, identity
 from precis.cad.vec import pose as vec_pose
 from precis.utils.units import parse_quantity
+from precis_se.host import host_of
 
 #: Ruling C's live budget: projected cost above this serves the stored
 #: report instead.
@@ -107,10 +108,10 @@ def _cad_spec_of(store: Any) -> SpecOf:
             return None, None
         if owner.bound not in memo:
             got: tuple[Any, dict[str, Any] | None] | None = None
-            ref = store.get_ref(kind="cad", id=owner.bound)
+            ref = host_of(store).records.get("cad", owner.bound)
             if ref is not None:
                 try:
-                    spec, _handles = store.cad_load(ref.id)
+                    spec, _handles = host_of(store).cad.load(ref.id)
                     got = (spec, dict(ref.meta or {}))
                 except Exception:
                     got = (None, dict(ref.meta or {}))
@@ -219,10 +220,10 @@ def _densities(store: Any, slugs: set[str]) -> dict[str, float] | None:
     out: dict[str, float] = {}
     for slug in sorted(slugs):
         try:
-            ref = store.get_ref(kind="material", id=slug)
+            ref = host_of(store).records.get("material", slug)
             if ref is None:
                 continue
-            for v in store.material_values_for_ref(ref.id):
+            for v in host_of(store).catalogue.material_values(ref.id):
                 if v.get("property_id") == "density" and v.get("value_num") is not None:
                     out[slug] = float(v["value_num"])
                     break

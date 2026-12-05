@@ -65,6 +65,7 @@ from typing import Any
 
 from precis.blocktree.types import parse_template_ref
 from precis_se import bom as se_bom
+from precis_se.host import host_of
 from precis_se.ops import SeTree, resolve_template
 
 #: Realization bindings that name something bought rather than made
@@ -143,7 +144,7 @@ def _spec_number(store: Any, ref_id: int, spec_id: str) -> float | None:
     single "current value" authority :meth:`precis_se.handler.SeHandler.
     _spec_number` reads, called directly here since a plain store is all
     this module gets (module docstring: no handler import, no cycle)."""
-    row = store.component_current_spec_value(ref_id, spec_id)
+    row = host_of(store).catalogue.component_value(ref_id, spec_id)
     if row is None:
         return None
     value = row.get("value_num")
@@ -288,7 +289,7 @@ def rollup(store: Any, tree: SeTree, ref_id: int) -> OrderReport:
     for line in by_item.values():
         if line.item_kind != "component":
             continue  # a `part` C-number has no store record to resolve
-        ref = store.get_ref(kind="component", id=line.item)
+        ref = host_of(store).records.get("component", line.item)
         if ref is None:
             line.in_store = False
             continue

@@ -133,6 +133,7 @@ from precis.structsolve.simp import (
 from precis.utils.units import parse_quantity
 from precis_se import capabilities as se_caps
 from precis_se import persist
+from precis_se.host import host_of
 from precis_se.modes import ModeError, parse_mode
 from precis_se.ops import (
     OpError,
@@ -1488,7 +1489,7 @@ def _record_failure(
                 "reason": reason[:500],
                 "at": datetime.now(UTC).isoformat(timespec="seconds"),
             }
-            store.stamp_ref_meta(ref_id, {META_KEY: existing}, conn=conn)
+            host_of(store).designs.stamp_meta(ref_id, {META_KEY: existing}, tx=conn)
     except Exception:  # pragma: no cover — defensive
         log.warning("se_simp: could not record the failed run on ref %s", ref_id)
 
@@ -1516,7 +1517,7 @@ def realize_simp(
     # the handler's and is not duplicated here.
     from precis_se.handler import _card_text
 
-    ref = store.get_ref(kind="se", id=ref_id)
+    ref = host_of(store).designs.find(ref_id)
     if ref is None:
         raise SimpBridgeError(f"realize(simp): se design ref {ref_id} not found")
     design_slug = str(ref.slug)
@@ -1525,10 +1526,10 @@ def realize_simp(
     # orphan at all. The authoritative check is the locked one below.
     _require_fresh(_load_live(store, ref_id, design_slug), req, solve, "pre-mint check")
 
-    density_sha = store.put_field(
+    density_sha = host_of(store).cad.put_field(
         ref_id, solve.density_field, provenance={"source": "se_simp_density"}
     )
-    sha = store.put_field(
+    sha = host_of(store).cad.put_field(
         ref_id,
         solve.field,
         provenance={
@@ -1554,7 +1555,7 @@ def realize_simp(
         f"{title}: SIMP density field at {req.pitch:g} m pitch, volfrac "
         f"{req.volfrac:g}, build_dir {req.build_dir}"
     )
-    cad_ref, _created, _n = store.cad_save(
+    cad_ref, _created, _n = host_of(store).cad.save(
         slug=slug, title=title, spec=spec, card_text=card_text
     )
 
@@ -1624,11 +1625,11 @@ def realize_simp(
             runs.append(summary)
             existing.pop("failed", None)
             existing.update({"last": summary, "runs": runs})
-            store.stamp_ref_meta(ref_id, {META_KEY: existing}, conn=conn)
+            host_of(store).designs.stamp_meta(ref_id, {META_KEY: existing}, tx=conn)
     except Exception as exc:
         retired = False
         try:
-            store.cad_delete(int(cad_ref.id))
+            host_of(store).cad.delete(int(cad_ref.id))
             retired = True
         except Exception:  # pragma: no cover — defensive
             log.warning("se_simp: could not retire orphaned cad design %s", slug)
@@ -1639,7 +1640,7 @@ def realize_simp(
     # roll back a saved bind.
     persist.sync_realized_by(store, ref_id, tree)
     try:
-        store.add_link(
+        host_of(store).links.add(
             src_ref_id=int(cad_ref.id),
             dst_ref_id=int(ref_id),
             relation="derived-from",
@@ -1686,7 +1687,7 @@ def run_simp(
     top of it; an edit to the solve's inputs makes the job fail with
     :class:`SimpStale` and bind nothing. ``progress`` (gr495400) rides to
     the engine's per-iteration hook."""
-    ref = store.get_ref(kind="se", id=ref_id)
+    ref = host_of(store).designs.find(ref_id)
     if ref is None:
         raise SimpBridgeError(f"realize(simp): se design ref {ref_id} not found")
     tree = _load_live(store, ref_id, str(ref.slug))

@@ -82,6 +82,7 @@ from precis.utils.units import format_dsl_number
 from precis_se import fasten as se_fasten
 from precis_se import modes as se_modes
 from precis_se.fasten import Hole
+from precis_se.host import host_of
 from precis_se.ops import SeTree
 from precis_se.validate import ValidationIssue
 
@@ -697,10 +698,10 @@ def printed_solid(
     if node.bound_kind != "cad" or not node.bound:
         return None
 
-    ref = cad_store_reader.get_ref(kind="cad", id=node.bound)
+    ref = host_of(cad_store_reader).records.get("cad", node.bound)
     if ref is None:
         return None  # a dangling binding is DRC's finding, not this one's
-    base_spec, _handles = cad_store_reader.cad_load(ref.id)
+    base_spec, _handles = host_of(cad_store_reader).cad.load(ref.id)
     resolver = design_resolver(cad_store_reader)
     try:
         expanded = expand_instances(base_spec, resolver)

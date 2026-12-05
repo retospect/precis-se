@@ -75,6 +75,7 @@ from precis.structure import Scene as StructScene
 from precis.structure import sites as _core
 from precis_se.atomic import clearance as se_atomic_clearance
 from precis_se.atomic.clearance import AtomCloud, SweepAxis
+from precis_se.host import host_of
 from precis_se.ops import SeTree
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -350,7 +351,7 @@ def _stored_generated_lines(
     the measured seam/junction angles carried in ``seam.geometry`` /
     ``junction.strain`` / ``seam.strain`` finding ``data``, one row per
     ``junctions``/``seam_atoms`` chain where the record keeps them."""
-    ref = store.get_ref(kind="structure", id=node.bound)
+    ref = host_of(store).records.get("structure", node.bound)
     rec = (getattr(ref, "meta", None) or {}).get("generated") if ref else None
     if not isinstance(rec, dict):
         return []

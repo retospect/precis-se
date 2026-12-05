@@ -53,6 +53,7 @@ from typing import TYPE_CHECKING, Any
 
 from precis.workers.job_types import JobTypeSpec
 from precis.workers.job_types.struct_relax import _relax_timeout_s
+from precis_se.host import host_of
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from precis.workers.executors._context import DispatchContext
@@ -111,7 +112,7 @@ def _validate_submit(
             "se_pocket_realize needs params.se_ref_id — the ref id of "
             "the se design the pocket lives on"
         )
-    if store.get_ref(kind="se", id=ref_id) is None:
+    if host_of(store).designs.find(ref_id) is None:
         return f"se_pocket_realize: no se ref {ref_id}"
     if not isinstance(params.get("wall"), str) or not params["wall"].strip():
         return "se_pocket_realize needs params.wall — the block the pocket lives on"

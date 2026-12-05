@@ -81,6 +81,7 @@ from precis_geom.flow import (
 )
 from precis_geom.physics import card_dict as _card_dict
 from precis_se.flow_registry import subscribe_computers
+from precis_se.host import host_of
 from precis_se.measures import SCOPE_SEP
 
 #: ``Chamber`` is the pre-4a name of :class:`precis_geom.flow.GapDomain`
@@ -390,7 +391,7 @@ def _chamber_placed(
     if env is None:
         return None
     loader = (
-        store.field_loader()
+        host_of(store).cad.field_loader()
         if store is not None
         else getattr(tree, "field_loader", None)
     )

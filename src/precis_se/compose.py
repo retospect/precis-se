@@ -91,6 +91,7 @@ from precis_se import kinematics as se_kinematics
 from precis_se import library, persist
 from precis_se.atomic.validate import _M_TO_A
 from precis_se.atomic.vocab import _complementary_pair, _joining_name
+from precis_se.host import host_of
 from precis_se.library import (
     AttrResult,
     WantSpec,
@@ -381,7 +382,7 @@ def resolve_compose(store: Any, compose: str) -> tuple[ComposeBox, dict[str, Any
                 next=example,
             )
         from_state, to_state = from_part.strip(), to_part.strip()
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     if ref is None:
         raise persist.design_not_found(store, slug)
     tree = persist.load_tree(store, ref.id)

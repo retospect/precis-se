@@ -47,6 +47,7 @@ from precis_se.flatpack.se_op import (
     finish_flatpack_box,
     prepare_flatpack_box,
 )
+from precis_se.host import host_of
 from precis_se.manufacture import ManufactureRequest, prepare_manufacture
 from precis_se.mold import PendingMold, finish_mold, prepare_mold
 from precis_se.ops import OpError, SeTree, apply_ops, known_ops
@@ -308,7 +309,7 @@ def apply_ops_with_atomic(
                 # handler's ``args.state`` uses, so both refuse alike.
                 resolved = None
                 if op.get("state") is not None:
-                    ref = store.get_ref(kind="se", id=design_slug)
+                    ref = host_of(store).designs.find(design_slug)
                     if ref is None:
                         raise BadInput(
                             "relax_chain: state={...} needs a SAVED design with "

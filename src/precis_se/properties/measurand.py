@@ -32,6 +32,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from precis_se.host import host_of
 from precis_se.measures import MeasureError
 
 #: The start node every measurand must reach (core migration 0174).
@@ -131,12 +132,12 @@ def measurand_resolver(store: Any) -> MeasurandResolver:
             raise MeasureError(
                 f"measurand {key!r}: {exc}" + (f" ({hint})" if hint else "")
             ) from exc
-        node = store.get_ref(kind="taxon", id=ref_id)
+        node = host_of(store).records.get("taxon", ref_id)
         if node is None:
             raise MeasureError(f"measurand {key!r}: no live taxon tn{ref_id}")
         starts: set[str] = set()
-        for start_id in store.taxon_start_nodes_reached(ref_id):
-            start = store.get_ref(kind="taxon", id=start_id)
+        for start_id in host_of(store).catalogue.taxon_start_nodes_reached(ref_id):
+            start = host_of(store).records.get("taxon", start_id)
             if start is not None:
                 starts.add(str((start.meta or {}).get("slug")))
         if MEASURAND_ROOT not in starts:

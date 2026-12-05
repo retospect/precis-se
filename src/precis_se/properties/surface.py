@@ -58,6 +58,7 @@ from precis.structure.relax import (
 )
 from precis_se.atomic.clearance import VDW_DEFAULT_A, VDW_RADII_A
 from precis_se.atomic.validate import _A_TO_M, _M_TO_A
+from precis_se.host import host_of
 
 #: Coulomb's constant in eV·Å/e², so q (e) / r (Å) sums to volts.
 COULOMB_EV_A = 14.399645
@@ -380,13 +381,13 @@ def render_surface(store: Any, node: Any, args: dict[str, Any]) -> str:
             f"view='surface': block {node.name!r} binds no structure design",
             next="bind_structure or generate a molecule onto the block first",
         )
-    ref = store.get_ref(kind="structure", id=node.bound)
+    ref = host_of(store).records.get("structure", node.bound)
     if ref is None:
         raise BadInput(
             f"view='surface': bound structure {node.bound!r} is missing",
             next="re-bind the block (bind_structure)",
         )
-    scene, _handles = store.structure_load(ref.id)
+    scene, _handles = host_of(store).structures.load(ref.id)
     labels = list(scene.atoms)
     if not labels:
         raise BadInput(f"view='surface': structure {node.bound!r} has no atoms")

@@ -32,6 +32,7 @@ from precis.mcpd.verbcall import render_verb
 from precis.store import Store
 from precis.workers._mint import mint_background_job
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.workspace_import import ImportResult, import_workspace_run
 
 
@@ -45,8 +46,8 @@ def import_scratch_run(
     """Import ``out_dir`` into the ``se`` design ``design`` (created when
     absent — an existing design takes the replace/retire path) under a
     fresh ``job`` ref, and return the import's echo data."""
-    if store.get_ref(kind="se", id=design) is None:
-        store.insert_ref(kind="se", slug=design, title=design, meta={})
+    if host_of(store).designs.find(design) is None:
+        host_of(store).designs.create(slug=design, title=design, meta={})
     # The run record is a terminal ``succeeded`` job (never claimed):
     # minted through the origin door so the job-origin contract holds.
     with store.atomic() as conn:

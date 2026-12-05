@@ -128,6 +128,7 @@ from precis_se.handler import (
     _render_topology,
     _render_tree,
 )
+from precis_se.host import host_of
 from precis_se.mold import prepare_mold
 from precis_se.ops import OpError as SeOpError
 from precis_se.ops import SeTree, effective_ports
@@ -300,12 +301,12 @@ def _owned_conv(
     a metadata-owned empty conversation while holding its ordered parent locks.
     """
     with nullcontext(conn) if conn is not None else store.pool.connection() as c:
-        conv = store.get_ref(
-            kind="conv", id=conv_slug(slug, kind=kind), include_deleted=True, conn=c
+        conv = host_of(store).records.get(
+            "conv", conv_slug(slug, kind=kind), include_retired=True, tx=c
         )
         if conv is None:
             return None
-        parent = store.get_ref(kind=kind, id=slug, conn=c)
+        parent = host_of(store).records.get(kind, slug, tx=c)
         links = c.execute(
             "SELECT dst_ref_id FROM links WHERE src_ref_id=%s AND relation='related-to' "
             "ORDER BY dst_ref_id" + (" FOR UPDATE" if allow_empty else ""),
@@ -325,7 +326,7 @@ def _owned_conv(
             and parent_ok
             and not links
             and exact_meta
-            and not store.chunks.list_chunks_for_ref(conv.id, conn=c)
+            and not host_of(store).text.chunks_of(conv.id, tx=c)
         )
         if conv.retired_at is None and (
             (linked and (exact_meta or legacy_meta)) or empty
@@ -355,7 +356,7 @@ def _require_se(kind: str) -> None:
 
 def _design_ref(store: Any, kind: DesignKind, slug: str) -> Any:
     _require_se(kind)
-    ref = store.get_ref(kind=kind, id=slug)
+    ref = host_of(store).records.get(kind, slug)
     if ref is None:
         raise NotFound(f"{kind} design {slug!r} not found")
     return ref
@@ -693,10 +694,10 @@ def _next_turn_handle(store: Any, slug: str) -> str:
     """The handle the NEXT transcript block will get — fixed before the
     edit so the revision row can carry it (module docstring)."""
     cslug = conv_slug(slug)
-    ref = store.get_ref(kind="conv", id=cslug)
+    ref = host_of(store).records.get("conv", cslug)
     if ref is None:
         return f"{cslug}~0"
-    existing = store.chunks.list_chunks_for_ref(ref.id)
+    existing = host_of(store).text.chunks_of(ref.id)
     return f"{cslug}~{(existing[-1].ord + 1) if existing else 0}"
 
 
@@ -919,17 +920,17 @@ def transcript(
         _owned_conv(store, slug, kind, conn=conn)
         if kind is not None
         else (
-            store.get_ref(kind="conv", id=cslug, conn=conn)
+            host_of(store).records.get("conv", cslug, tx=conn)
             if conn is not None
-            else store.get_ref(kind="conv", id=cslug)
+            else host_of(store).records.get("conv", cslug)
         )
     )
     if ref is None:
         return []
     blocks = (
-        store.chunks.list_chunks_for_ref(ref.id, conn=conn)
+        host_of(store).text.chunks_of(ref.id, tx=conn)
         if conn is not None
-        else store.chunks.list_chunks_for_ref(ref.id)
+        else host_of(store).text.chunks_of(ref.id)
     )
     if kind is not None:
         blocks = [
@@ -962,9 +963,9 @@ def pending_proposal(
     if last is None or not last.proposal:
         return None
     ref = (
-        store.get_ref(kind=kind, id=slug, conn=conn)
+        host_of(store).records.get(kind, slug, tx=conn)
         if conn is not None
-        else store.get_ref(kind=kind, id=slug)
+        else host_of(store).records.get(kind, slug)
     )
     if ref is None:
         return None

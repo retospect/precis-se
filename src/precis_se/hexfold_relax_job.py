@@ -94,6 +94,7 @@ from precis.workers.executors._common import (
 )
 from precis.workers.job_types import JobTypeSpec
 from precis.workers.job_types.struct_relax import _relax_timeout_s
+from precis_se.host import host_of
 
 log = logging.getLogger(__name__)
 
@@ -259,7 +260,7 @@ def _validate_submit(
             f"hexfold_relax fragment must be one of {list(_FRAGMENT_RUNGS)}; "
             f"got {fragment!r}"
         )
-    ref = store.get_ref(kind="structure", id=ref_id)
+    ref = host_of(store).records.get("structure", ref_id)
     if ref is None:
         return f"hexfold_relax: no structure ref {ref_id}"
     generated = (ref.meta or {}).get("generated") or {}
@@ -633,11 +634,13 @@ def _write_checkpoint_version(
     positions = checkpoint.get("positions")
     if not isinstance(positions, dict) or not positions:
         return None
-    ref = ctx.store.get_ref(kind="structure", id=structure_ref_id)
+    ref = host_of(ctx.store).records.get("structure", structure_ref_id)
     if ref is None:
         return None
     generated = (ref.meta or {}).get("generated") or {}
-    scene, _handles = ctx.store.structure_load(structure_ref_id, version=version_loaded)
+    scene, _handles = host_of(ctx.store).structures.load(
+        structure_ref_id, version=version_loaded
+    )
     applied = 0
     for label, frac in positions.items():
         atom = scene.atoms.get(label)
@@ -647,7 +650,7 @@ def _write_checkpoint_version(
         applied += 1
     if not applied:
         return None
-    version = int(ctx.store.structure_version(structure_ref_id)) + 1
+    version = int(host_of(ctx.store).structures.version(structure_ref_id)) + 1
     polish_rec = (
         dict(checkpoint["polish"])
         if isinstance(checkpoint.get("polish"), dict)
@@ -717,16 +720,14 @@ def _write_checkpoint_version(
     generated_next = dict(generated)
     generated_next["relax"] = relax_record
     title = str(ref.title or ref.slug)
-    ctx.store.structure_save(
+    host_of(ctx.store).structures.save(
         slug=str(ref.slug),
         title=title,
         scene=scene,
         version=version,
-        card_text=(
-            f"{title} (atomistic structure). hexfold_relax checkpoint "
-            f"({reason}, stopped at step {total_steps}): "
-            f"{len(scene.atoms)} atoms, {len(scene.bonds)} bonds."
-        ),
+        card_text=f"{title} (atomistic structure). hexfold_relax checkpoint "
+        f"({reason}, stopped at step {total_steps}): "
+        f"{len(scene.atoms)} atoms, {len(scene.bonds)} bonds.",
         description=str((ref.meta or {}).get("description") or ""),
         relax_summary={
             "rung": f"hexfold:{polish}+{fragment}",
@@ -743,7 +744,7 @@ def _write_checkpoint_version(
     # The checkpointed steps cost real compute — record the passes like
     # any other relax run ('interrupted' for the in-flight stage).
     if polish_steps:
-        ctx.store.structure_record_run(
+        host_of(ctx.store).structures.record_run(
             structure_ref_id,
             fidelity=polish,
             on_version=version_loaded,
@@ -760,7 +761,7 @@ def _write_checkpoint_version(
             params={"job": int(ctx.ref_id), "part": "hexfold_relax:polish"},
         )
     for f in fragments:
-        ctx.store.structure_record_run(
+        host_of(ctx.store).structures.record_run(
             structure_ref_id,
             fidelity=str(f.get("rung") or fragment),
             on_version=version_loaded,
@@ -781,7 +782,7 @@ def _write_checkpoint_version(
             },
         )
     if stage == "fragment" and stage_steps:
-        ctx.store.structure_record_run(
+        host_of(ctx.store).structures.record_run(
             structure_ref_id,
             fidelity=fragment,
             on_version=version_loaded,
@@ -993,7 +994,7 @@ def _dispatch(ctx: Any, spec: Any) -> None:
     steps = int(params.get("steps") or 200)
     on_version = params.get("on_version")
 
-    ref = ctx.store.get_ref(kind="structure", id=structure_ref_id)
+    ref = host_of(ctx.store).records.get("structure", structure_ref_id)
     if ref is None:
         ctx.record_failure(
             f"hexfold_relax: no structure ref {structure_ref_id}",
@@ -1002,7 +1003,7 @@ def _dispatch(ctx: Any, spec: Any) -> None:
         return
     generated = (ref.meta or {}).get("generated") or {}
     try:
-        scene, _handles = ctx.store.structure_load(
+        scene, _handles = host_of(ctx.store).structures.load(
             structure_ref_id,
             version=int(on_version) if on_version is not None else None,
         )
@@ -1212,7 +1213,7 @@ def _dispatch(ctx: Any, spec: Any) -> None:
     # pass is a struct_runs row like any other relax. The new version
     # is live+1 — an on_version job relaxing an older design appends
     # above everything saved since, never colliding (gr508967).
-    version = int(ctx.store.structure_version(structure_ref_id)) + 1
+    version = int(host_of(ctx.store).structures.version(structure_ref_id)) + 1
     relax_record = {
         "job_id": int(ctx.ref_id),
         "polish": {
@@ -1242,16 +1243,14 @@ def _dispatch(ctx: Any, spec: Any) -> None:
     generated_next = dict(generated)
     generated_next["relax"] = relax_record
     title = str(ref.title or ref.slug)
-    ctx.store.structure_save(
+    host_of(ctx.store).structures.save(
         slug=str(ref.slug),
         title=title,
         scene=scene,
         version=version,
-        card_text=(
-            f"{title} (atomistic structure). hexfold_relax "
-            f"polish={polish} fragment={fragment}: {len(scene.atoms)} "
-            f"atoms, {len(scene.bonds)} bonds."
-        ),
+        card_text=f"{title} (atomistic structure). hexfold_relax "
+        f"polish={polish} fragment={fragment}: {len(scene.atoms)} "
+        f"atoms, {len(scene.bonds)} bonds.",
         description=str((ref.meta or {}).get("description") or ""),
         relax_summary={
             "rung": f"hexfold:{polish}+{fragment}",
@@ -1267,7 +1266,7 @@ def _dispatch(ctx: Any, spec: Any) -> None:
         meta_extra={"generated": generated_next},
     )
     _reobserve_rays(ctx, str(ref.slug), version, f"hexfold:{polish}+{fragment}")
-    ctx.store.structure_record_run(
+    host_of(ctx.store).structures.record_run(
         structure_ref_id,
         fidelity=polish,
         on_version=version_loaded,
@@ -1281,7 +1280,7 @@ def _dispatch(ctx: Any, spec: Any) -> None:
         params={"job": int(ctx.ref_id), "part": "hexfold_relax:polish"},
     )
     for f in report.fragments:
-        ctx.store.structure_record_run(
+        host_of(ctx.store).structures.record_run(
             structure_ref_id,
             fidelity=f.result.rung,
             on_version=version_loaded,

@@ -38,6 +38,7 @@ from precis.quest import frontier
 from precis.utils import handle_registry
 from precis_se import persist
 from precis_se.atomic.vocab import role_halves
+from precis_se.host import host_of
 from precis_se.ops import SeBlock, SeTree
 
 log = logging.getLogger(__name__)
@@ -209,9 +210,7 @@ def iter_candidates(store: Any) -> list[_Candidate]:
     out: list[_Candidate] = []
     offset = 0
     while True:
-        refs = store.list_refs(
-            kind="se", order_by="id_desc", limit=_LIST_PAGE, offset=offset
-        )
+        refs = host_of(store).designs.newest(limit=_LIST_PAGE, offset=offset)
         if not refs:
             break
         for ref in refs:
@@ -276,14 +275,16 @@ class _ReadCache:
     def component(self, slug: str) -> tuple[Any, dict[str, Any], list[Any]] | None:
         """``(ref, current spec values, made-of links)`` or ``None``."""
         if slug not in self._components:
-            ref = self.store.get_ref(kind="component", id=slug)
+            ref = host_of(self.store).records.get("component", slug)
             self._components[slug] = (
                 None
                 if ref is None
                 else (
                     ref,
-                    self.store.component_current_spec_values(ref.id),
-                    self.store.links_for(ref.id, direction="out", relation="made-of"),
+                    host_of(self.store).catalogue.component_values(ref.id),
+                    host_of(self.store).links.of(
+                        ref.id, direction="out", relation="made-of"
+                    ),
                 )
             )
         return self._components[slug]
@@ -291,29 +292,29 @@ class _ReadCache:
     def material(self, mat_ref_id: int) -> tuple[Any, list[dict[str, Any]]] | None:
         """``(ref, value rows)`` or ``None`` for a missing material."""
         if mat_ref_id not in self._materials:
-            ref = self.store.get_ref(kind="material", id=mat_ref_id)
+            ref = host_of(self.store).records.get("material", mat_ref_id)
             self._materials[mat_ref_id] = (
                 None
                 if ref is None
-                else (ref, self.store.material_values_for_ref(ref.id))
+                else (ref, host_of(self.store).catalogue.material_values(ref.id))
             )
         return self._materials[mat_ref_id]
 
     def design_links(self, ref_id: int) -> list[Any]:
         if ref_id not in self._design_links:
-            self._design_links[ref_id] = self.store.links_for(
+            self._design_links[ref_id] = host_of(self.store).links.of(
                 ref_id, direction="out", relation="made-of"
             )
         return self._design_links[ref_id]
 
     def spec_row(self, key: str) -> Any:
         if key not in self._spec_rows:
-            self._spec_rows[key] = self.store.component_spec_get(key)
+            self._spec_rows[key] = host_of(self.store).catalogue.component_spec(key)
         return self._spec_rows[key]
 
     def prop_row(self, key: str) -> Any:
         if key not in self._prop_rows:
-            self._prop_rows[key] = self.store.material_property_get(key)
+            self._prop_rows[key] = host_of(self.store).catalogue.material_property(key)
         return self._prop_rows[key]
 
 

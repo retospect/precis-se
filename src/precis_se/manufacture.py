@@ -217,6 +217,7 @@ from precis_se import capabilities as se_caps
 from precis_se import fasten as se_fasten
 from precis_se import persist
 from precis_se.drc import _MOVING_CLASSES
+from precis_se.host import host_of
 from precis_se.joints import AXIS_CLASSES, KINEMATIC_CLASSES
 from precis_se.ops import (
     ConnectSpec,
@@ -1325,7 +1326,7 @@ def _fused_spec(
     if ref is None:
         return None
     try:
-        spec, _handles = cad_store_reader.cad_load(ref.id)
+        spec, _handles = host_of(cad_store_reader).cad.load(ref.id)
     except Exception:
         return None
     if not spec.nodes:
@@ -2092,7 +2093,7 @@ def _record_failure(
                 "reason": reason[:500],
                 "at": datetime.now(UTC).isoformat(timespec="seconds"),
             }
-            store.stamp_ref_meta(ref_id, {META_KEY: existing}, conn=conn)
+            host_of(store).designs.stamp_meta(ref_id, {META_KEY: existing}, tx=conn)
     except Exception:  # pragma: no cover — defensive
         log.warning("se_manufacture: could not record the failed run on ref %s", ref_id)
 
@@ -2110,7 +2111,7 @@ def realize_manufacture(
     records it under ``meta.manufacture.failed``."""
     from precis_se.handler import _card_text  # cycle: handler -> apply -> here
 
-    ref = store.get_ref(kind="se", id=ref_id)
+    ref = host_of(store).designs.find(ref_id)
     if ref is None:
         raise ManufactureError(
             f"realize(manufacture): se design ref {ref_id} not found"
@@ -2121,7 +2122,7 @@ def realize_manufacture(
     field_shas: dict[str, str] = {}
     for part in solve.fields:
         assert part.fld is not None and part.sha is not None
-        sha = store.put_field(ref_id, part.fld, provenance=part.provenance)
+        sha = host_of(store).cad.put_field(ref_id, part.fld, provenance=part.provenance)
         if sha != part.sha:  # pragma: no cover — the payload codec is deterministic
             raise ManufactureError(
                 f"realize(manufacture): stored field for {part.block!r} came back as "
@@ -2150,7 +2151,7 @@ def realize_manufacture(
         f"{len(s['objects'])} object(s), {len(s['cavities'])} cavity(ies), "
         f"{len(s['elided'])} fastener(s) elided"
     )
-    cad_ref, _created, _n = store.cad_save(
+    cad_ref, _created, _n = host_of(store).cad.save(
         slug=slug, title=title, spec=spec, card_text=card_text
     )
     summary = dict(solve.summary)
@@ -2192,11 +2193,11 @@ def realize_manufacture(
             runs.append(summary)
             existing.pop("failed", None)
             existing.update({"last": summary, "runs": runs})
-            store.stamp_ref_meta(ref_id, {META_KEY: existing}, conn=conn)
+            host_of(store).designs.stamp_meta(ref_id, {META_KEY: existing}, tx=conn)
     except Exception as exc:
         retired = False
         try:
-            store.cad_delete(int(cad_ref.id))
+            host_of(store).cad.delete(int(cad_ref.id))
             retired = True
         except Exception:  # pragma: no cover — defensive
             log.warning("se_manufacture: could not retire orphaned cad design %s", slug)
@@ -2205,7 +2206,7 @@ def realize_manufacture(
 
     persist.sync_realized_by(store, ref_id, tree)
     try:
-        store.add_link(
+        host_of(store).links.add(
             src_ref_id=int(cad_ref.id),
             dst_ref_id=int(ref_id),
             relation="derived-from",
@@ -2252,7 +2253,7 @@ def run_manufacture(
     """The whole run, callable in-process (the handler's synchronous path
     and the job body alike): snapshot the live tree, fuse OUTSIDE any
     lock, then bind under the per-ref lock after re-checking the inputs."""
-    ref = store.get_ref(kind="se", id=ref_id)
+    ref = host_of(store).designs.find(ref_id)
     if ref is None:
         raise ManufactureError(
             f"realize(manufacture): se design ref {ref_id} not found"

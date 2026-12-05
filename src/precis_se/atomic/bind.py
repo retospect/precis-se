@@ -59,6 +59,7 @@ from precis_se.atomic.validate import (
     measured_port_frame,
     rot_mismatch_rad,
 )
+from precis_se.host import host_of
 from precis_se.ops import SeBlock, SeTree, effective_envelope
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -304,11 +305,11 @@ def bind_structure(store: Store, tree: SeTree, op: dict[str, Any]) -> str:
     if not design or not str(design).strip():
         raise BadInput("bind_structure needs 'design' (the structure slug)")
     design_slug = str(design).strip()
-    src_ref = store.get_ref(kind="structure", id=design_slug)
+    src_ref = host_of(store).records.get("structure", design_slug)
     if src_ref is None:
         roster = ", ".join(
             r.slug
-            for r in store.list_refs(kind="structure", order_by="id_desc", limit=8)
+            for r in host_of(store).records.newest("structure", limit=8)
             if r.slug
         )
         raise NotFound(
@@ -319,7 +320,7 @@ def bind_structure(store: Store, tree: SeTree, op: dict[str, Any]) -> str:
                 else 'create {"path": "structure/put", "id": "<id>"} to create one first'
             ),
         )
-    scene, _handles = store.structure_load(src_ref.id)
+    scene, _handles = host_of(store).structures.load(src_ref.id)
     ports_raw = op.get("ports")
     if ports_raw is None:
         ports_raw = {}

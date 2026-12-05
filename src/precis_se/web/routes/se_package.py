@@ -28,6 +28,7 @@ from precis.errors import NotFound
 from precis.handlers._slug_ref_shared import resolve_live_slug_ref
 from precis.utils import handle_registry
 from precis_se import persist as se_persist
+from precis_se.host import host_of
 from precis_web import relax_provenance
 from precis_web import structure_package as pkg
 from precis_web.deps import get_store
@@ -53,7 +54,7 @@ def _render(
     fmt: str,
 ) -> bytes:
     """Blocking: load the stored atoms, build the caption, render."""
-    scene, _handles = store.structure_load(struct_ref.id)
+    scene, _handles = host_of(store).structures.load(struct_ref.id)
     if not scene.atoms:
         raise NotFound(f"structure {struct_ref.slug!r} has no atoms to draw")
     relax = relax_provenance.structure_relax(store, struct_ref)

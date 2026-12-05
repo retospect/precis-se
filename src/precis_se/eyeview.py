@@ -42,6 +42,7 @@ from precis_se import (
     persist,  # noqa: F401  (referenced by callers' trees)
 )
 from precis_se import traceview as tv
+from precis_se.host import host_of
 from precis_se.ops import effective_ports
 
 #: ``next=`` every focus-parse refusal carries — the eye's own forms.
@@ -588,12 +589,12 @@ def _hop2_lines(
     groups: dict[tuple[str, str], list[str]] = {}
     targets = [("se", ref_id)] if ref_id else []
     if foc.bt is not None and getattr(foc.bt, "bound", None):
-        ref = store.get_ref(kind="structure", id=foc.bt.bound)
+        ref = host_of(store).records.get("structure", foc.bt.bound)
         if ref is not None:
             targets.append(("structure", int(ref.id)))
     for kind, rid in targets:
         try:
-            nbh = store.neighbourhood(kind, rid)
+            nbh = host_of(store).links.neighbourhood(kind, rid)
         except Exception:
             continue
         kinds_of = {(n["kind"], n["id"]): n["kind"] for n in nbh.get("nodes", [])}
@@ -688,7 +689,7 @@ def render(
         tree.structure_pi(bt.bound) if bt is not None and tree.structure_pi else None
     )
     pi_prefix = f"{slug}~pi:{foc.block}#"
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
 
     # ── kwd / summary ──
     if foc.kind == "atom":

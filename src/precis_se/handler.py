@@ -203,6 +203,7 @@ from precis_se.chain.vocab import (
     group_domains,
 )
 from precis_se.flatpack import checks as se_flatpack_checks
+from precis_se.host import host_of
 from precis_se.identity import AmbiguousLabel, block_by_uid, resolve_block
 from precis_se.measures import LEGACY_MEASURANDS, measurand_name
 from precis_se.measures import stackup as se_stackup
@@ -964,7 +965,7 @@ class SeHandler(Handler):
         through ``Hub.sibling``). Instances are skipped: they never own a
         binding (bind via the template). Raises ``NotFound`` for an unknown
         design."""
-        ref = self.store.get_ref(kind="se", id=str(design).strip())
+        ref = host_of(self.store).designs.find(str(design).strip())
         if ref is None:
             raise persist.design_not_found(self.store, design)
         tree = persist.load_tree(self.store, ref.id)
@@ -1026,7 +1027,7 @@ class SeHandler(Handler):
                         next='create {"path": "se/put", "id": "<slug>", "title": "<title>"} with '
                         "an explicit design slug",
                     )
-                if self.store.get_ref(kind="se", id=slug) is not None:
+                if host_of(self.store).designs.find(slug) is not None:
                     raise BadInput(
                         f'create {{"path": "se/put"}}: the slug {slug!r} derived from '
                         f"title={title!r} already names a design — put is a "
@@ -1076,7 +1077,7 @@ class SeHandler(Handler):
         # THIS call's own render — put is a full replace, so an absent key
         # drops a prior sticky pref just like ``description`` does.
         call_pref = parse_prefunits(payload.get("prefunits"), arg_name="prefunits")
-        existing = self.store.get_ref(kind="se", id=slug)
+        existing = host_of(self.store).designs.find(slug)
         if not ops and existing is not None:
             _refuse_empty_replace(self.store, existing, slug)
         tree = SeTree()
@@ -1118,8 +1119,8 @@ class SeHandler(Handler):
         envelopes_before: dict[int, tuple[str, str | None]] = {}
         with lock as conn:
             if existing is None:
-                ref = self.store.insert_ref(
-                    kind="se", slug=slug, title=ttl, meta=meta, conn=conn
+                ref = host_of(self.store).designs.create(
+                    slug=slug, title=ttl, meta=meta, tx=conn
                 )
                 created = True
             else:
@@ -1229,7 +1230,7 @@ class SeHandler(Handler):
         op_list = ops
         if op_list is None:
             op_list = payload.get("ops", payload if isinstance(payload, list) else [])
-        ref = self.store.get_ref(kind="se", id=str(id).strip())
+        ref = host_of(self.store).designs.find(str(id).strip())
         if ref is None:
             nxt = (
                 f"{render_verb('put', 'se', id=str(id).strip())} first — "
@@ -1658,7 +1659,7 @@ class SeHandler(Handler):
                 f"pin's 'ops' cannot carry a {door_hit} op — run it "
                 "on the branch design after the pin lands"
             )
-        if self.store.get_ref(kind="se", id=new_slug) is not None:
+        if host_of(self.store).designs.find(new_slug) is not None:
             raise BadInput(
                 f"se design {new_slug!r} already exists — a pin never overwrites; "
                 "choose a new 'as' slug"
@@ -1694,8 +1695,8 @@ class SeHandler(Handler):
         parent_branch = design_history.get_branch(self.store, ref.id)
         parent_branch_id = parent_branch.id if parent_branch else None
         with self.store.tx() as conn:
-            new_ref = self.store.insert_ref(
-                kind="se", slug=new_slug, title=title, meta=meta, conn=conn
+            new_ref = host_of(self.store).designs.create(
+                slug=new_slug, title=title, meta=meta, tx=conn
             )
             persist.save_tree(
                 self.store,
@@ -1822,7 +1823,7 @@ class SeHandler(Handler):
                 'view=\'diff\' needs "against": "<other se design>"',
                 next=f"{render_verb('get', 'se', id=slug, view='diff', against='<parent or branch slug>')}",
             )
-        other = self.store.get_ref(kind="se", id=other_slug)
+        other = host_of(self.store).designs.find(other_slug)
         if other is None:
             raise persist.design_not_found(self.store, other_slug)
         mine = _blocks_by_uid(persist.load_tree(self.store, ref.id))
@@ -2039,7 +2040,7 @@ class SeHandler(Handler):
             and str(id).strip() not in ("", "/")
             and (view or "").strip().lower() not in ("completion", "completion_digest")
         ):
-            ref = self.store.get_ref(kind="se", id=str(id).strip())
+            ref = host_of(self.store).designs.find(str(id).strip())
             if ref is not None:
                 meta_pref = _meta_prefunits(ref.meta)
         with (
@@ -2081,9 +2082,8 @@ class SeHandler(Handler):
         if _prefetched_ref is not _MISSING:
             ref = _prefetched_ref
         else:
-            ref = self.store.get_ref(
-                kind="se",
-                id=id if completion_read and isinstance(id, int) else str(id).strip(),
+            ref = host_of(self.store).designs.find(
+                id if completion_read and isinstance(id, int) else str(id).strip()
             )
         if ref is None:
             raise persist.design_not_found(self.store, str(id).strip())
@@ -2113,7 +2113,7 @@ class SeHandler(Handler):
         if v in ("", "tree"):
             description = str((ref.meta or {}).get("description") or "").strip()
             tag_line = ""
-            ref_tags = self.store.tags_for(ref.id)
+            ref_tags = host_of(self.store).links.tags(ref.id)
             if ref_tags:
                 tag_line = "\ntags: " + " ".join(str(t) for t in ref_tags)
             return Response(
@@ -2193,10 +2193,10 @@ class SeHandler(Handler):
             from precis_se.chain.export import render_export
 
             def _load_structure(slug: str) -> tuple[Any, dict[str, Any]] | None:
-                src = self.store.get_ref(kind="structure", id=slug)
+                src = host_of(self.store).records.get("structure", slug)
                 if src is None:
                     return None
-                scene, _handles = self.store.structure_load(src.id)
+                scene, _handles = host_of(self.store).structures.load(src.id)
                 return scene, dict(src.meta or {})
 
             return Response(
@@ -2406,7 +2406,7 @@ class SeHandler(Handler):
             raise BadInput(str(exc), next=EYE_NEXT) from exc
         s = str(id or "").strip()
         slug, sep, focus = s.partition("~")
-        ref = self.store.get_ref(kind="se", id=slug)
+        ref = host_of(self.store).designs.find(slug)
         if ref is None:
             raise NotFound(
                 f"se design {slug!r} not found",
@@ -2530,10 +2530,10 @@ class SeHandler(Handler):
                     )
                 scenes = {}
                 for sslug, ver in (dg.get("structures") or {}).items():
-                    sref = self.store.get_ref(kind="structure", id=sslug)
+                    sref = host_of(self.store).records.get("structure", sslug)
                     if sref is None or ver is None:
                         continue
-                    scenes[sslug], _h = self.store.structure_load(
+                    scenes[sslug], _h = host_of(self.store).structures.load(
                         sref.id, version=int(ver)
                     )
                 old = se_rays.observe(tree, block, spec, slug=slug, scenes=scenes)
@@ -3334,7 +3334,7 @@ class SeHandler(Handler):
         the component store's own single "current value" authority
         (``component_current_spec_value``) — so an se BOM and a
         ``component`` BOM can never disagree about a price."""
-        row = self.store.component_current_spec_value(ref_id, spec_id)
+        row = host_of(self.store).catalogue.component_value(ref_id, spec_id)
         if row is None:
             return None
         value = row.get("value_num")
@@ -3345,7 +3345,7 @@ class SeHandler(Handler):
         store has no such row. Never raises — an unresolvable item is a
         *report*, not a failed read."""
         try:
-            ref = self.store.get_ref(kind=item_kind, id=item)
+            ref = host_of(self.store).records.get(item_kind, item)
         except Exception:  # pragma: no cover — defensive: a kind may be dark
             return None
         if ref is None:
@@ -3878,7 +3878,7 @@ class SeHandler(Handler):
             raise BadInput(
                 'destroy {"path": "se/delete"} requires id= (the design slug)'
             )
-        ref = self.store.get_ref(kind="se", id=str(id).strip())
+        ref = host_of(self.store).designs.find(str(id).strip())
         if ref is None:
             raise persist.design_not_found(self.store, str(id).strip())
         # gr459058: the retire cascades to the structures this design's
@@ -4066,7 +4066,7 @@ class SeHandler(Handler):
             return []
         if (mode or "").strip().lower() == "lexical":
             query_vec = None
-        return self.store.chunks.search_chunks(
+        return host_of(self.store).text.search(
             q=q,
             query_vec=query_vec,
             mode=mode,
@@ -4095,7 +4095,7 @@ class SeHandler(Handler):
             q, query_vec=query_vec, mode=mode, page_size=page_size
         )
         is_distance = scores_are_distances(mode, query_vec)
-        self.store.chunks.bump_salience([b.id for b, _r, _s in triples])
+        host_of(self.store).text.bump_salience([b.id for b, _r, _s in triples])
         out: list[SearchHit] = []
         for block, ref, score in triples:
             text = (getattr(block, "text", "") or "").strip()
@@ -4117,7 +4117,7 @@ class SeHandler(Handler):
 
     # ── helpers ──────────────────────────────────────────────────────
     def _render_list(self) -> Response:
-        refs = self.store.list_refs(kind="se", order_by="id_desc", limit=50)
+        refs = host_of(self.store).designs.newest(limit=50)
         if not refs:
             return Response(
                 body='no se designs yet\n\nNext: create {"path": "se/put", "id": "caster1", "text": "{\\"ops\\":[{\\"op\\":\\"add_block\\",\\"name\\":\\"fork\\"}]}"}'
@@ -4513,7 +4513,7 @@ def _materialize_states(
                         "transition needs driver_ref=<rxn slug> — "
                         'create {"path": "rxn/put", "id": "<slug>", "rxn_smiles": "<rxn_smiles>"} first'
                     )
-                if store.get_ref(kind="rxn", id=slug) is None:
+                if host_of(store).records.get("rxn", slug) is None:
                     raise BadInput(
                         f"declare_transitions: driver_ref {slug!r} does not "
                         f"resolve to an rxn — {render_verb('put', 'rxn', id=slug, rxn_smiles='<rxn_smiles>')}"
@@ -4803,7 +4803,7 @@ def _bound_last_relax(store: Any, node: SeBlock) -> dict[str, Any] | None:
     if node.bound_kind != "structure" or not node.bound or store is None:
         return None
     try:
-        ref = store.get_ref(kind="structure", id=node.bound)
+        ref = host_of(store).records.get("structure", node.bound)
     except Exception:
         return None
     lr = (getattr(ref, "meta", None) or {}).get("last_relax") if ref else None
@@ -5069,7 +5069,7 @@ def _render_report(store: Any, tree: SeTree, args: dict[str, Any] | None) -> str
             lines.append("Stored report unavailable: no bound structure.")
             continue
         lines.append(f"structure: {node.bound}")
-        ref = store.get_ref(kind="structure", id=node.bound)
+        ref = host_of(store).records.get("structure", node.bound)
         # The bound structure's CURRENT validator read next to the stored
         # build report (gr486404): the rows below are build-time evidence,
         # this line is what the geometry checks out as now.
@@ -5274,7 +5274,7 @@ def _render_catalogue(store: Any, tree: SeTree, args: dict[str, Any] | None) -> 
     for node in nodes:
         rec: Any = None
         if node.bound_kind == "structure" and node.bound:
-            ref = store.get_ref(kind="structure", id=node.bound)
+            ref = host_of(store).records.get("structure", node.bound)
             rec = (getattr(ref, "meta", None) or {}).get("generated") if ref else None
         if not isinstance(rec, dict) or rec.get("generator") != "join":
             if selector is not None:
@@ -5308,7 +5308,7 @@ def _generated_section(store: Any, node: SeBlock) -> list[str]:
     if node.bound_kind != "structure" or not node.bound or store is None:
         return []
     try:
-        ref = store.get_ref(kind="structure", id=node.bound)
+        ref = host_of(store).records.get("structure", node.bound)
     except Exception:
         return []
     rec = (getattr(ref, "meta", None) or {}).get("generated") if ref else None
@@ -5396,7 +5396,7 @@ def _made_by_line(
     if owner.bound_kind not in ("structure", "cad") or not owner.bound or store is None:
         return None
     try:
-        bref = store.get_ref(kind=owner.bound_kind, id=owner.bound)
+        bref = host_of(store).records.get(owner.bound_kind, owner.bound)
     except Exception:
         return None
     if bref is None:
@@ -5646,7 +5646,7 @@ def _render_block(tree: SeTree, node: SeBlock, store: Any, ref_id: int) -> str:
     # validates (gr486404). Degrades to nothing like ``_generated_section``.
     if node.bound_kind == "structure" and node.bound:
         try:
-            bound_ref = store.get_ref(kind="structure", id=node.bound)
+            bound_ref = host_of(store).records.get("structure", node.bound)
         except Exception:
             bound_ref = None
         if bound_ref is not None:

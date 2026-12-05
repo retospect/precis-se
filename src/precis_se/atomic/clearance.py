@@ -72,6 +72,7 @@ from precis.structure import probe as st_probe
 from precis.structure.sites import axis_basis as _axis_basis
 from precis.utils.units import parse_angle_deg
 from precis_se.atomic import validate as se_atomic_validate
+from precis_se.host import host_of
 from precis_se.ops import SeBlock, SeTree, effective_envelope
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -695,10 +696,10 @@ def run_sweep(
 
 
 def _load_scene(store: Store, slug: str) -> StructScene | None:
-    ref = store.get_ref(kind="structure", id=slug)
+    ref = host_of(store).records.get("structure", slug)
     if ref is None:
         return None
-    scene, _handles = store.structure_load(ref.id)
+    scene, _handles = host_of(store).structures.load(ref.id)
     return scene
 
 
@@ -708,7 +709,7 @@ def _rung_of(store: Store, node: SeBlock) -> str:
     never relaxed past generator preview geometry."""
     if node.bound_kind != "structure" or not node.bound:
         return "—"
-    ref = store.get_ref(kind="structure", id=node.bound)
+    ref = host_of(store).records.get("structure", node.bound)
     if ref is None:
         return "missing"
     return str(((ref.meta or {}).get("last_relax") or {}).get("rung") or "stick")

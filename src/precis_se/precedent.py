@@ -37,6 +37,7 @@ from precis.blocktree.types import parse_template_ref
 from precis.design import states as design_states
 from precis.mcpd.verbcall import render_verb
 from precis_se.atomic.vocab import _complementary_pair, _joining_name
+from precis_se.host import host_of
 from precis_se.ops import SeTree, effective_ports, resolve_template
 from precis_se.validate import ValidationIssue
 
@@ -83,7 +84,7 @@ def _endpoint_reaction_slugs(
             return set()
         design_slug, _ = parse_template_ref(node.template)
         if design_slug is not None:
-            foreign_ref = store.get_ref(kind="se", id=design_slug)
+            foreign_ref = host_of(store).designs.find(design_slug)
             if foreign_ref is None:
                 return set()
             owner_ref_id = foreign_ref.id
@@ -139,7 +140,7 @@ def findings(store: Any, tree: SeTree, ref_id: int) -> list[ValidationIssue]:
                 )
             continue
         for slug in sorted(slugs):
-            ref = store.get_ref(kind="rxn", id=slug)
+            ref = host_of(store).records.get("rxn", slug)
             reaction_class = (
                 None if ref is None else (ref.meta or {}).get("reaction_class")
             )
@@ -156,7 +157,9 @@ def findings(store: Any, tree: SeTree, ref_id: int) -> list[ValidationIssue]:
                     )
                 )
                 continue
-            n_yield, n_rxn = store.rxn_precedent_count(reaction_class)
+            n_yield, n_rxn = host_of(store).catalogue.reaction_precedents(
+                reaction_class
+            )
             if n_yield == 0:
                 out.append(
                     ValidationIssue(

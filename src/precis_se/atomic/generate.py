@@ -47,6 +47,7 @@ from precis.structure.cell import Cell as StructCell
 from precis_se.atomic.generators import GENERATORS, GeneratorError
 from precis_se.atomic.validate import A_to_m
 from precis_se.chain.layout import LAYOUT_PORT_MARKER
+from precis_se.host import host_of
 from precis_se.ops import OpError, SeTree, apply_ops
 
 #: ``realize_chain``'s ``relax_loops`` default — on: a realized loop is a
@@ -168,7 +169,7 @@ def _tag_structure(
     from precis.store.types import Tag
 
     for text in tags:
-        store.add_tag(ref_id, Tag.parse(text), set_by="system", conn=conn)
+        host_of(store).links.add_tag(ref_id, Tag.parse(text), set_by="system", tx=conn)
 
 
 def prepare_generate(
@@ -250,7 +251,7 @@ def prepare_generate(
     # nothing here can safely tell a genuine re-generate apart from a name
     # clash against someone else's design, so don't guess).
     struct_slug = f"{design_slug}-{block_name}"
-    if store.get_ref(kind="structure", id=struct_slug) is not None:
+    if host_of(store).records.get("structure", struct_slug) is not None:
         raise BadInput(
             f"generate: a structure design already exists at "
             f"{struct_slug!r} — generate never overwrites an existing "
@@ -556,18 +557,18 @@ def finish_generate(
         # Ref/cell/rows/receipt commit together. The separate SE-tree save
         # still has its documented possible orphan boundary (above).
         with nullcontext(conn) if conn is not None else store.tx() as conn:
-            ref, _created = store.structure_save(**save_args, conn=conn)
-            snapshot = store.structure_positions_snapshot(ref.id, conn=conn)
+            ref, _created = host_of(store).structures.save(**save_args, tx=conn)
+            snapshot = host_of(store).structures.positions_snapshot(ref.id, tx=conn)
             if snapshot is None:
                 raise ValueError("generated structure snapshot unavailable during save")
             generated = dict(pending.generated)
             generated["surface_target"] = bind_target(
                 generated["surface_target"], snapshot
             )
-            store.stamp_ref_meta(ref.id, {"generated": generated}, conn=conn)
+            host_of(store).records.stamp_meta(ref.id, {"generated": generated}, tx=conn)
             _tag_structure(store, ref.id, pending.tags, conn=conn)
     else:
-        ref, _created = store.structure_save(**save_args, conn=conn)
+        ref, _created = host_of(store).structures.save(**save_args, tx=conn)
         _tag_structure(store, ref.id, pending.tags, conn=conn)
     node.bound_kind = "structure"
     node.bound = pending.struct_slug
@@ -872,7 +873,7 @@ def prepare_realize_chain(
     struct_slug = f"{design_slug}-{seg_name}"
     if (
         store is not None
-        and store.get_ref(kind="structure", id=struct_slug) is not None
+        and host_of(store).records.get("structure", struct_slug) is not None
     ):
         raise BadInput(
             f"realize_chain: a structure design already exists at "
@@ -1209,7 +1210,7 @@ def finish_realize_chain(
     node = tree.blocks.get(pending.block_name)
     if node is None:
         return
-    store.structure_save(
+    host_of(store).structures.save(
         slug=pending.struct_slug,
         title=pending.title,
         scene=pending.scene,

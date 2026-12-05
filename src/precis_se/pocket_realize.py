@@ -73,6 +73,7 @@ from numpy.typing import NDArray
 from precis.cad.vec import as_vec3
 from precis.cad.vec import pose as cad_pose
 from precis.errors import BadInput, Unsupported
+from precis_se.host import host_of
 from precis_se.pockets import region_measures
 
 #: Wall atoms within this of the pocket surface join the relax cluster,
@@ -711,11 +712,11 @@ def _candidate_from_structure(
     """Load a ``structure`` design as a candidate cloud, posed by the
     wall block's transform (the same placement
     :func:`precis_se.datums.posed_structure_atoms` applies)."""
-    ref = store.get_ref(kind="structure", id=slug)
+    ref = host_of(store).records.get("structure", slug)
     if ref is None:
         return f"no structure {slug!r}"
     try:
-        scene, _handles = store.structure_load(ref.id)
+        scene, _handles = host_of(store).structures.load(ref.id)
     except Exception as exc:
         return f"structure {slug!r} failed to load: {exc}"
     labels = list(scene.atoms)

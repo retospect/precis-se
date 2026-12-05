@@ -37,6 +37,7 @@ from precis.design import states as design_states
 from precis.errors import BadInput
 from precis.mcpd.verbcall import render_verb
 from precis_se.chain.spectral import parse_wavelength_nm
+from precis_se.host import host_of
 
 __all__ = ["op_make_steps"]
 
@@ -54,7 +55,7 @@ def op_make_steps(store: Any, tree: Any, op: dict[str, Any], design_slug: str) -
     node = tree.blocks.get(block)
     if node is None:
         raise BadInput(f"make_steps: no block {block!r} in this design")
-    ref = store.get_ref(kind="se", id=design_slug)
+    ref = host_of(store).designs.find(design_slug)
     uid = getattr(node, "uid", None)
     if ref is None or uid is None:
         raise BadInput(
@@ -100,13 +101,13 @@ def op_make_steps(store: Any, tree: Any, op: dict[str, Any], design_slug: str) -
             "state — pass start= a state with an outgoing edge"
         )
     make_slug = str(op.get("make") or f"{design_slug}-{block}-protocol").strip()
-    if store.get_ref(kind="make", id=make_slug) is not None:
+    if host_of(store).records.get("make", make_slug) is not None:
         raise BadInput(
             f"make_steps: make tree {make_slug!r} already exists — re-running "
             'would duplicate its steps; destroy {"path": "make/delete", "id": "<id>"} it, or pass '
             "make='<new slug>'"
         )
-    make_ref, _root = store.drafts.create_draft(
+    make_ref, _root = host_of(store).text.create_draft(
         name=make_slug, title=f"{design_slug}: {block} protocol", kind="make"
     )
     for i, t in enumerate(order, 1):
@@ -138,7 +139,7 @@ def op_make_steps(store: Any, tree: Any, op: dict[str, Any], design_slug: str) -
             text = f"step {i}: react ({t.driver_ref or 'no rxn named'}) — {reach}"
         else:
             text = f"step {i}: {t.driver_kind}{' ' + t.driver_ref if t.driver_ref else ''} — {reach}"
-        store.drafts.add_chunks(
+        host_of(store).text.add_draft_chunks(
             ref_id=make_ref.id,
             chunk_kind="step",
             text=text,
@@ -146,7 +147,7 @@ def op_make_steps(store: Any, tree: Any, op: dict[str, Any], design_slug: str) -
             kind="make",
             split=False,
         )
-    store.add_link(
+    host_of(store).links.add(
         src_ref_id=ref.id,
         dst_ref_id=make_ref.id,
         relation="made-by",

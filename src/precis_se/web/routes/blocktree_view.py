@@ -172,6 +172,7 @@ from precis_se.atomic.validate import bound_port_origin
 from precis_se.flow import flow_pockets as se_flow_pockets
 from precis_se.handler import validate_digest as se_validate_digest
 from precis_se.handler import validate_findings as se_validate_findings
+from precis_se.host import host_of
 from precis_se.ops import effective_envelope as se_effective_envelope
 from precis_se.ops import effective_ports as se_effective_ports
 from precis_se.pick import atom_hover_names
@@ -491,7 +492,7 @@ def _validation_targets(
                     binding = _validation_binding(struct_ref)
                     if binding is not None:
                         try:
-                            scene, _handles = store.structure_load(
+                            scene, _handles = host_of(store).structures.load(
                                 struct_ref.id, version=binding["version"]
                             )
                         except NotFound:
@@ -756,7 +757,7 @@ def _se_realized_component_meshes(
     line when the design resolved but its realized geometry could not be
     drawn (the caller's list, when it passes one). Cached by content hash
     (:data:`_MESH_CACHE`)."""
-    ref = store.get_ref(kind="cad", id=str(node.bound))
+    ref = host_of(store).records.get("cad", str(node.bound))
     if ref is None:
         return None, 0, None  # a dangling binding is the validator's finding
     load_note = (
@@ -771,7 +772,7 @@ def _se_realized_component_meshes(
     # fault heals itself; the cached entry just dedups the log and
     # replays the degrade note.
     try:
-        spec, _handles = store.cad_load(ref.id)
+        spec, _handles = host_of(store).cad.load(ref.id)
     except Exception:
         key = (REALIZED_MESH_PAYLOAD_VERSION, ref.id, f"load:{ref.updated_at}")
         hit = _mesh_cache_get(key)
@@ -898,7 +899,7 @@ def _se_has_realized(store: Store, tree: Tree[BlockNode, Any]) -> Callable[[str]
         slug = str(owner.bound)
         ok = ref_ok.get(slug)
         if ok is None:
-            ok = store.get_ref(kind="cad", id=slug) is not None
+            ok = host_of(store).records.get("cad", slug) is not None
             ref_ok[slug] = ok
         return ok
 
@@ -2261,15 +2262,15 @@ def _build_atomic_block_payload(
     """The uncached builder behind :func:`_atomic_block_payload`."""
     binding = _validation_binding(struct_ref)
     scene, _handles = (
-        store.structure_load(struct_ref.id, version=binding["version"])
+        host_of(store).structures.load(struct_ref.id, version=binding["version"])
         if binding is not None
-        else store.structure_load(struct_ref.id)
+        else host_of(store).structures.load(struct_ref.id)
     )
     if binding is not None:
         # structure_load pins atom rows but the lattice remains live. A
         # concurrent cell/save change must not cache mixed geometry under
         # the earlier binding identity.
-        after_ref = store.get_ref(kind="structure", id=struct_ref.id)
+        after_ref = host_of(store).records.get("structure", struct_ref.id)
         if after_ref is None or _validation_binding(after_ref) != binding:
             return None
     labels = list(scene.atoms)
@@ -2534,7 +2535,7 @@ def _bound_structure_atoms(
             struct_ref = resolve_live_slug_ref(store, kind="structure", id=bound)
         except NotFound:
             continue
-        scene, _handles = store.structure_load(struct_ref.id)
+        scene, _handles = host_of(store).structures.load(struct_ref.id)
         atoms = list(scene.atoms.values())
         if not atoms:
             continue
@@ -2681,11 +2682,11 @@ def _bound_cad_sha(store: Store, slug: str) -> tuple[str | None, bool]:
     is addressed by. ``sha`` is ``None`` when the binding does not
     resolve (stable, ``transient`` False) or fails to expand (``transient``
     True: the key must not be cached on)."""
-    ref = store.get_ref(kind="cad", id=slug)
+    ref = host_of(store).records.get("cad", slug)
     if ref is None:
         return None, False
     try:
-        spec, _handles = store.cad_load(ref.id)
+        spec, _handles = host_of(store).cad.load(ref.id)
         expanded = expand_instances(spec, design_resolver(store))
     except Exception:
         return None, True

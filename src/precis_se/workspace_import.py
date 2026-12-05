@@ -157,6 +157,7 @@ from precis_se.atomic.generate import (
     finish_generate,
     generated_record,
 )
+from precis_se.host import host_of
 from precis_se.measures import MeasureError
 from precis_se.ops import OpError, SeTree, _find_measure, apply_ops
 from precis_se.pockets import stamp_class_hashes
@@ -1763,18 +1764,15 @@ def _foreign_blocks(
     caller's lock so the record is the committed-latest, not a stale
     pre-lock snapshot."""
     live = (
-        store.get_ref(kind="se", id=int(ref.id), conn=conn) if conn is not None else ref
+        host_of(store).designs.find(int(ref.id), tx=conn) if conn is not None else ref
     )
     record = (((live or ref).meta or {}).get("workspaces") or {}).get(workspace) or {}
     owned_names = set(record.get("blocks") or []) | set(record.get("instances") or [])
     foreign = []
     for name, node in tree.blocks.items():
         if node.bound_kind in ("structure", "cad") and node.bound:
-            bref = store.get_ref(
-                kind=node.bound_kind,
-                id=node.bound,
-                include_deleted=True,
-                conn=conn,
+            bref = host_of(store).records.get(
+                node.bound_kind, node.bound, include_retired=True, tx=conn
             )
             if (
                 bref is not None
@@ -2028,7 +2026,7 @@ def import_workspace_run(
     findings, verified = run.findings, run.verified
     scenario_id = manifest["scenario"]
 
-    ref = store.get_ref(kind="se", id=design)
+    ref = host_of(store).designs.find(design)
     if ref is None:
         raise persist.design_not_found(store, design)
     # A fork's ref carries no workspace record, but its tree is a copy of
@@ -2038,12 +2036,11 @@ def import_workspace_run(
     if target == "fork":
         fork_slug = f"{design}--{run_job if run_job is not None else workspace}"
         with store.tx() as conn:
-            fork_ref = store.insert_ref(
-                kind="se",
+            fork_ref = host_of(store).designs.create(
                 slug=fork_slug,
                 title=f"{ref.title or design} (workspace {workspace} fork)",
                 meta={"description": f"workspace fork of {design}"},
-                conn=conn,
+                tx=conn,
             )
             persist.save_tree(
                 store,
@@ -2055,12 +2052,12 @@ def import_workspace_run(
                 card_text=f"workspace fork of {design}",
                 conn=conn,
             )
-            store.add_link(
+            host_of(store).links.add(
                 src_ref_id=fork_ref.id,
                 dst_ref_id=ref.id,
                 relation="derived-from",
                 set_by="workspace_import",
-                conn=conn,
+                tx=conn,
             )
         ref = fork_ref
         design = fork_slug
@@ -2122,8 +2119,8 @@ def import_workspace_run(
             if node.bound_kind in ("structure", "cad") and node.bound:
                 key = (node.bound_kind, node.bound)
                 if key not in bound_meta:
-                    bref = store.get_ref(
-                        kind=key[0], id=key[1], include_deleted=True, conn=conn
+                    bref = host_of(store).records.get(
+                        key[0], key[1], include_retired=True, tx=conn
                     )
                     bound_meta[key] = dict(bref.meta) if bref is not None else None
         owned = {
@@ -2177,9 +2174,11 @@ def import_workspace_run(
             for n in subtree:
                 gone = tree.blocks.pop(n)
                 if gone.bound and gone.bound_kind in ("structure", "cad"):
-                    bref = store.get_ref(kind=gone.bound_kind, id=gone.bound, conn=conn)
+                    bref = host_of(store).records.get(
+                        gone.bound_kind, gone.bound, tx=conn
+                    )
                     if bref is not None:
-                        store.retire_ref(bref.id, conn=conn)
+                        host_of(store).records.retire(bref.id, tx=conn)
                         result.retired.append(
                             {
                                 "name": n,
@@ -2468,11 +2467,8 @@ def import_workspace_run(
                                 f"{p['name']!r} expects {exp!r}, atom "
                                 f"{p['atom']!r} is {got!r}{bsite}"
                             )
-                prior = store.get_ref(
-                    kind="structure",
-                    id=struct_slug,
-                    include_deleted=True,
-                    conn=conn,
+                prior = host_of(store).records.get(
+                    "structure", struct_slug, include_retired=True, tx=conn
                 )
                 if prior is not None:
                     prior_ws = ((prior.meta or {}).get("generated") or {}).get(
@@ -2485,7 +2481,7 @@ def import_workspace_run(
                             f"make{bsite}",
                             next="rename the block",
                         )
-                    store.restore_ref(prior.id, conn=conn)
+                    host_of(store).records.restore(prior.id, tx=conn)
                 pendings.append(
                     PendingGenerate(
                         block_name=entry.name,
@@ -2504,8 +2500,8 @@ def import_workspace_run(
             else:
                 spec = payload
                 cad_slug = f"{design}-{entry.name}"
-                prior = store.get_ref(
-                    kind="cad", id=cad_slug, include_deleted=True, conn=conn
+                prior = host_of(store).records.get(
+                    "cad", cad_slug, include_retired=True, tx=conn
                 )
                 if prior is not None:
                     prior_ws = ((prior.meta or {}).get("generated") or {}).get(
@@ -2519,7 +2515,7 @@ def import_workspace_run(
                             next="rename the block",
                         )
                     if prior.retired_at is not None:
-                        store.restore_ref(prior.id, conn=conn)
+                        host_of(store).records.restore(prior.id, tx=conn)
                 spec.meta["generated"] = generated_record(
                     "workspace", {}, extra=gen_ctx
                 )
@@ -2794,7 +2790,9 @@ def import_workspace_run(
             finish_generate(store, tree, pending, conn=conn)
             result.imported.append(pending.block_name)
         for slug, title, spec, card in cad_saves:
-            store.cad_save(slug=slug, title=title, spec=spec, card_text=card, conn=conn)
+            host_of(store).cad.save(
+                slug=slug, title=title, spec=spec, card_text=card, tx=conn
+            )
             result.imported.append(slug.rsplit("-", 1)[-1])
 
         # gr514245: a declared scenario governs the design (vet ran
@@ -2933,7 +2931,7 @@ def import_workspace_run(
                     },
                 )
             )
-        store.chunks.insert_chunks(home, chunks, conn=conn)
+        host_of(store).text.insert_chunks(home, chunks, tx=conn)
 
     persist.sync_realized_by(store, ref.id, tree)
     # Every import re-observes; the comparison needs the committed
@@ -3254,8 +3252,8 @@ def _sync_workspace_files(
             folder_id, folder_meta = int(ref_id), dict(ws)
             break
     if folder_id is None:
-        folder = store.insert_ref(
-            kind="folder",
+        folder = host_of(store).records.create(
+            "folder",
             slug=None,
             title=f"workspace {workspace}",
             meta={
@@ -3265,7 +3263,7 @@ def _sync_workspace_files(
                     "created_by": requested_by or "import_workspace",
                 }
             },
-            conn=conn,
+            tx=conn,
         )
         folder_id = int(folder.id)
     else:
@@ -3278,12 +3276,12 @@ def _sync_workspace_files(
                 next=f"pick another 'workspace' slug, or import into "
                 f"{str(other).split(':')[-1]!r}",
             )
-    store.add_link(
+    host_of(store).links.add(
         src_ref_id=folder_id,
         dst_ref_id=design_ref_id,
         relation="part-of",
         set_by="workspace_import",
-        conn=conn,
+        tx=conn,
     )
     existing: dict[str, int] = {}
     for ref_id, rel in conn.execute(_WS_FILES_SQL, (folder_id,)).fetchall():
@@ -3299,8 +3297,8 @@ def _sync_workspace_files(
         if child_id is None:
             state = "new"
             slug = f"ws-{workspace}--{_file_slug(rel)}"
-            prior = store.get_ref(
-                kind="plaintext", id=slug, include_deleted=True, conn=conn
+            prior = host_of(store).records.get(
+                "plaintext", slug, include_retired=True, tx=conn
             )
             if prior is not None:
                 # A child this folder already owns that an earlier import
@@ -3323,32 +3321,27 @@ def _sync_workspace_files(
                         "and punctuation — 'Main.py' collides with "
                         "'main.py'), or pick another 'workspace' slug",
                     )
-                store.restore_ref(int(prior.id), conn=conn)
+                host_of(store).records.restore(int(prior.id), tx=conn)
                 child_id = int(prior.id)
                 state = "restored"
             else:
-                child = store.insert_ref(
-                    kind="plaintext",
+                child = host_of(store).records.create(
+                    "plaintext",
                     slug=slug,
                     title=rel,
                     parent_id=folder_id,
                     meta={"workspace_path": rel, "harvest_orig_path": rel},
-                    conn=conn,
+                    tx=conn,
                 )
                 child_id = int(child.id)
         prev = (
-            "".join(
-                c.text for c in store.chunks.list_chunks_for_ref(child_id, conn=conn)
-            )
+            "".join(c.text for c in host_of(store).text.chunks_of(child_id, tx=conn))
             if state == "live"
             else None
         )
         if prev != files[rel]:
-            store.chunks.insert_chunks(
-                child_id,
-                [ChunkInsert(ord=0, text=files[rel])],
-                replace=True,
-                conn=conn,
+            host_of(store).text.insert_chunks(
+                child_id, [ChunkInsert(ord=0, text=files[rel])], replace=True, tx=conn
             )
         if state != "live":
             created.append(rel)
@@ -3358,7 +3351,7 @@ def _sync_workspace_files(
             unchanged += 1
     for rel, ref_id in sorted(existing.items()):
         if rel not in files:
-            store.retire_ref(ref_id, conn=conn)
+            host_of(store).records.retire(ref_id, tx=conn)
             retired.append(rel)
     bits = []
     if created:
@@ -3395,7 +3388,7 @@ def import_workspace_op(store: Any, *, design: str, op: dict[str, Any]) -> str:
             next='create {"path": "se/edit", "id": "<id>", "ops": [{"op": "import_workspace", "workspace": "hexfold", "run": {"manifest.json": "{...}"}}]}',
         )
     _vet_workspace_slug(workspace)
-    ref = store.get_ref(kind="se", id=design)
+    ref = host_of(store).designs.find(design)
     if ref is None:
         raise NotFound(
             f"se design {design!r} not found",
@@ -3489,7 +3482,7 @@ def import_workspace_op(store: Any, *, design: str, op: dict[str, Any]) -> str:
                 f"import_workspace 'run_job' must be a job ref id, "
                 f"got {op.get('run_job')!r}"
             ) from exc
-        if store.get_ref(kind="job", id=run_job) is None:
+        if host_of(store).records.get("job", run_job) is None:
             raise BadInput(
                 f"import_workspace: run_job {run_job} is not a job ref",
                 next="omit 'run_job' — the trace then stores on the design ref itself",
@@ -3633,7 +3626,7 @@ def workspace_upload_link_op(store: Any, *, design: str, op: dict[str, Any]) -> 
     from precis import secrets as vault
     from precis.ingest import pdf_upload
 
-    ref = store.get_ref(kind="se", id=design)
+    ref = host_of(store).designs.find(design)
     if ref is None:
         raise NotFound(
             f"se design {design!r} not found",

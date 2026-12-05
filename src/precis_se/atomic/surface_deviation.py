@@ -20,6 +20,7 @@ import numpy as np
 from precis.errors import BadInput
 from precis.format import render_agent_table
 from precis.structure.cell import Cell
+from precis_se.host import host_of
 from precis_surface.deviation import Feature, summary, surface_distance
 from precis_surface.revolution import authored_meridian
 
@@ -119,13 +120,13 @@ def render_surface_deviation(
         )
     if node.bound_kind != "structure" or not node.bound:
         return header + "\n\nunknown: no bound structure coordinates"
-    ref = store.get_ref(kind="structure", id=node.bound)
+    ref = host_of(store).records.get("structure", node.bound)
     if ref is None:
         return header + "\n\nunknown: bound structure is missing"
     # Same-version imports defeat version brackets. Label and coordinates
     # must come from the same statement snapshot, never structure_load.
     ref_id = ref.id
-    snapshot = store.structure_positions_snapshot(ref_id)
+    snapshot = host_of(store).structures.positions_snapshot(ref_id)
     if snapshot is None or snapshot["ref_id"] != ref_id:
         return (
             header

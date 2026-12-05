@@ -98,6 +98,7 @@ from precis_se.chain.vocab import (
     chain_role,
     group_domains,
 )
+from precis_se.host import host_of
 from precis_se.ops import (
     OpError,
     SeTree,
@@ -324,7 +325,7 @@ def material_lp_m(
     slug = getattr(tree, "own_slug", None)
     if not slug or store is None:
         return out
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     if ref is None:
         return out
     cache = se_library._ReadCache(store)
