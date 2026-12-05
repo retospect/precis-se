@@ -12,7 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from tests._needs_table import TABLE, defined_in, file_and_name, marks_of, needs_of
+from tests._needs_table import (
+    TABLE,
+    defined_in,
+    file_and_name,
+    marks_of,
+    merged,
+    needs_of,
+)
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -47,6 +54,23 @@ def test_a_test_is_named_without_its_parameters() -> None:
     assert marks_of("tests/test_x.py::TestA::test_b[case-1]", table) == {"kernel"}
     assert marks_of("tests/test_x.py::test_c", table) == {"host"}
     assert marks_of("tests/test_y.py::test_c", table) == set()
+
+
+def test_a_measurement_adds_marks_and_takes_none_away() -> None:
+    """A report of the cases without a database says nothing of the case
+    with one: the mark that case needs stays."""
+    old = {"tests/test_x.py": {"host": ["test_b"], "kernel": ["test_c"]}}
+    measured = {
+        "tests/test_x.py::test_b[documents]": {"kernel"},
+        "tests/test_x.py::test_c": set(),
+        "tests/test_y.py::test_d": {"host", "kernel"},
+        "tests/test_y.py::test_e": set(),
+    }
+    assert merged(old, measured) == {
+        "tests/test_x.py": {"host": {"test_b"}, "kernel": {"test_b", "test_c"}},
+        "tests/test_y.py": {"host": {"test_d"}, "kernel": {"test_d"}},
+    }
+    assert merged({}, {}) == {}
 
 
 def test_the_table_names_tests_that_exist() -> None:

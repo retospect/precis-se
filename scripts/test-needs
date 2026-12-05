@@ -12,10 +12,12 @@ Usage:
   scripts/test-needs --prune                   # drop the tests that are gone
 
 A test gets a mark when any of the reports shows the need, in any of its
-parameter cases. A test that is in none of the reports (it was deselected
-or skipped) keeps the marks it has in the table; the report of one full
-run (scripts/test with --needs-report) covers every test that the dev
-container can run. A test that its file no longer defines is dropped.
+parameter cases. A mark that the table has stays: a report of a run that
+left tests or cases out (the ones with a database, the skipped ones) says
+nothing of what those need. To take marks away, remove tests/needs.json
+and write it from the report of one full run (scripts/test with
+--needs-report), which covers every test that the dev container can run.
+A test that its file no longer defines is dropped.
 """
 
 from __future__ import annotations
@@ -30,8 +32,8 @@ sys.path.insert(0, str(REPO))
 from tests._needs_table import (  # noqa: E402
     TABLE,
     defined_in,
-    file_and_name,
     marks_of,
+    merged,
     needs_of,
 )
 
@@ -67,17 +69,7 @@ def main(argv: list[str]) -> int:
         return 0
 
     old = json.loads(TABLE.read_text(encoding="utf-8")) if TABLE.exists() else {}
-    seen = {file_and_name(nodeid) for nodeid in measured}
-    table: dict[str, dict[str, set[str]]] = {}
-    for file, by_need in old.items():
-        for need, names in by_need.items():
-            for name in names:
-                if (file, name) not in seen:
-                    table.setdefault(file, {}).setdefault(need, set()).add(name)
-    for nodeid, needs in measured.items():
-        file, name = file_and_name(nodeid)
-        for need in needs:
-            table.setdefault(file, {}).setdefault(need, set()).add(name)
+    table = merged(old, measured)
     for file in list(table):
         defined = defined_in(REPO / file) if (REPO / file).exists() else set()
         table[file] = {

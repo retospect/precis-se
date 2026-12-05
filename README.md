@@ -117,6 +117,11 @@ scripts/test --needs-report=build/needs.json   # per test, the modules of precis
 scripts/test-needs build/needs.json            # writes tests/needs.json, prints the numbers
 ```
 
+`scripts/test-needs` adds marks to the table and takes none away, because a
+run that left cases out says nothing of what those need. To drop marks that
+no test needs any more, remove `tests/needs.json` first and write it from
+the report of a full run.
+
 `--needs-check` measures too and fails a run in which a test ran a kernel or
 the service without the mark. `scripts/ci test` passes it, so a new test
 without a database is held to its marks on every push; pass it to

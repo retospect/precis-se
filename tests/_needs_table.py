@@ -91,6 +91,26 @@ def marks_of(nodeid: str, table: dict[str, dict[str, list[str]]]) -> set[str]:
     return {need for need, names in table.get(file, {}).items() if name in names}
 
 
+def merged(
+    old: dict[str, dict[str, list[str]]], measured: dict[str, set[str]]
+) -> dict[str, dict[str, set[str]]]:
+    """The table ``old`` with what a measurement shows added. ``measured``
+    is test, with the parameters of the case, to the needs it showed.
+
+    A mark is added and never taken away. The table keeps a mark per test,
+    a report has an entry per case, and a run that left cases out (the
+    ones with a database, say) says nothing of what those need."""
+    table: dict[str, dict[str, set[str]]] = {}
+    for file, by_need in old.items():
+        for need, names in by_need.items():
+            table.setdefault(file, {}).setdefault(need, set()).update(names)
+    for nodeid, needs in measured.items():
+        file, name = file_and_name(nodeid)
+        for need in needs:
+            table.setdefault(file, {}).setdefault(need, set()).add(name)
+    return table
+
+
 def defined_in(path: Path) -> set[str]:
     """The tests a file defines, named as the table names them, found by
     reading the file."""
