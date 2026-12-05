@@ -1,173 +1,322 @@
-# SPLIT-NOTES — precis-se, phase 1 (move)
+# SPLIT-NOTES: precis-se after phase 4
 
-Source: precis-mcp commit `018eb3def9d1ef60c29140c8bcb7a80f8566a448` (origin/main at the time, 5 Dec 2026).
-The files on this branch (`import/from-precis-mcp`) are that commit's se files,
-copied unchanged, each at its original relative path (`src/precis_se/**`
-including its 28 migrations, `src/precis/mcpd/kinds/se.py`,
-`src/precis_web/routes/...`). `main` is the placeholder commit; `pyproject.toml`,
-`LICENSE`, the workflows and `.gitignore` are the placeholder's and untouched.
-git filter-repo was refused in the agent's sandbox, so file history was not
-carried over: use `git log <path>` in precis-mcp at the commit above.
-precis-mcp side: branch `split/pcb-se-out`, worktree a checkout of that branch.
+The `se` kind left precis-mcp on 5 Dec 2026. This file says where the code
+came from, how it is arranged now, how it meets precis-mcp, what was changed
+to make it run, and what is still open. The readme says how to install and
+test.
 
-**Nothing here imports or runs yet.** That is the next agent's job.
+## Where the code came from
 
-## What moved
+precis-mcp commit `018eb3def9d1ef60c29140c8bcb7a80f8566a448`. The first
+commit after `main` on this branch (`import/from-precis-mcp`, subject
+"import: the se files of precis-mcp 018eb3def, unchanged") holds that
+commit's se files unchanged, each at its old path. File history was not
+carried over: read it in precis-mcp with `git log <path>` at the commit
+above. `main` is the placeholder commit and holds no code.
 
-- `src/precis_se/**`: 143 Python files before the split plus the migrations;
-  `src/precis/mcpd/kinds/se.py` (wrapper); web: `precis_web/routes/blocktree_view.py`,
-  `routes/se_flow.py`, `routes/se_print.py`, `blocktree_svg.py`, `blocktree_3d.py`,
-  templates `templates/blocktree/`, static `se-*.js`, `blocktree-3d*`.
-- Skills: `precis-se-*-help.md`, `se-design.md`, the `se-design` Claude skill, the
-  skill eval. Docs: four se backlog files. Scripts: two `se_*_smoke.mjs`.
-- 204 test files (all that import `precis_se` or a moved module, plus the ones
-  named for se), the data files only they reference.
-- `src/precis_web/design_turn.py` and `src/precis_web/routes/structure_package.py`:
-  the PRE-SPLIT originals. precis-mcp keeps both in reduced form (`design_turn`
-  serves `structure` only; `structure_package` lost its `/se/{slug}/package/...`
-  route). The se chat engine and the se package route must come from these
-  copies, as part of this package.
+precis-mcp's side of the split is its branch `split/pcb-se-out`. This package
+was made to run against that branch while it was still being written (the
+last full run began at its commit `8d91358f9` and ended at `2848631df`, each
+with uncommitted work on top); nothing of it is released.
 
-## Deviations from the contract
+## How the files are arranged now
 
-- `design_turn.py` did not move: `structure` (a core kind) uses it. The se (and pcb)
-  branches were cut out of the core copy; here is the original.
-- `precis_web/blocktree_svg.py`, `blocktree_3d.py`, the blocktree templates and static
-  files moved too (only `blocktree_view` used them).
-- `se_capabilities.json` and `se_profiles.json` STAY in the core (`design_tree.py`,
-  `cad/printability.py` read them).
-- `packaging/geom/precis_se/` (the precis-geom wheel's stub of this package) and
-  `tests/workspaces/test_geom_wheel_imports.py` (stays, names `precis_se`) are
-  untouched; the wheel still wants `precis_se.atomic.generators` and
-  `surface_target`.
+Everything ships in one import package. What moved after the import:
 
-## Do first (known breakage)
-
-1. `precis_se` imports `precis_geom.pcb_shape` (`board.py`) and `precis.pcb.export`
-   (`persist.py`): optional dependency on `precis-pcb` (guard with a clear refusal
-   when it is absent).
-2. `precis_geom.mol.generate/library/decorator` used to import
-   `precis_se.atomic.generators` directly. They now go through
-   `precis_geom.mol._generators`, which this package must feed: call
-   `precis_geom.mol._generators.register(GENERATORS, GeneratorError, terminate_open_edges)`
-   at the end of `precis_se/atomic/generators/__init__.py` (the registry loads the
-   `se` handler entry point lazily when nothing is registered, so importing it is
-   enough).
-3. Register in `pyproject.toml` (placeholder today): `precis.handlers` (`se`),
-   `precis.job_types` (`se_propose_atomic`, `se_simp`, `se_manufacture`,
-   `hexfold_relax`, `se_pocket_realize`: the exact module paths are in precis-mcp's
-   `pyproject.toml` at the source commit), `precis.migrations` (`precis_se`: keep this
-   namespace, 28 files applied in production), `precis.handle_codes` (`se`),
-   `precis.skills`, `precis.mcpd_kinds` (`se`), `precis.web` (the routes above, with
-   `add_template_dir` and `add_static_dir`; the templates and `se-*.js` expect
-   `/static/...`, now `/ext/<name>/...`).
-4. `precis_web.routes.blocktree_view` imports `design_chat` and `design_turn`: the
-   chat for se needs the original `design_turn` kept here.
-5. The `chain` extra (`ViennaRNA`) belongs to this package now; the core
-   `pyproject.toml` still lists it (not touched).
-6. `scripts/viewer_check.py` and `scripts/_gr514251_rebuild_unicycle_c1.py` in
-   precis-mcp import `precis_se`; not moved, not edited.
-
-## Which way this goes (read first)
-
-The core's seams below were built on the assumption that this package would be an
-in-process precis plugin (entry points, `Store.attach_ops`, handler hooks). After the
-branch was cut the owner said he is happy to use just the mcp-dispatch interface, with
-state in files, even as a separate server: the likelier shape is a stand-alone
-mcp-dispatch plugin package on the pattern of precis-static (entry-point group
-`mcp_dispatch.plugins`, no import of `precis`). The core therefore does NOT carry
-a hook for anything that was cut after that message: those branches were simply removed
-(see the list in precis-mcp's report: design_turn's se and pcb branches, the se
-package route, ...). Treat the "seams" table as what exists in precis-mcp today, not
-as a recommendation; which of them stay is decided in precis-mcp phase 2. Seams that
-nothing in precis-mcp uses: `precis.mcpd_kinds`, `precis.web`, `Store.attach_ops`.
-Seams that only this package would use: `kind_hook`/`iter_kind_hooks` and the hooks
-in `hooks.py`, `precis_geom._board`, `precis_geom.mol._generators`.
-
-## The seams the core now offers (as built, phase 1)
-
-All are in the precis-mcp branch `split/pcb-se-out` (worktree a checkout of that branch, head `ed08f35d358d59fd838b262d19c48ab4ee987aac`).
-Install it beside this package with `uv pip install -e <checkout of that branch>` (or
-`uv add --editable`); nothing is published.
-
-| Seam | Group / API | Signature | Example entry |
-|---|---|---|---|
-| kind handler | entry-point group `precis.handlers` | name = `pkg.mod:HandlerClass` (a `precis.protocol.Handler` with `spec: KindSpec`, `__init__(self, *, hub)`) | `pathway = "precis_pathway.handler:PathwayHandler"` |
-| job types | `precis.job_types` | name = `pkg.mod:SPEC` (a `JobTypeSpec`, or a factory returning one) | `autocatpath_seed = "precis_pathway.seed_job:SPEC"` |
-| migrations | `precis.migrations` | name (the ledger namespace) = `pkg.migrations` (a package of `NNNN_name.sql`, forward-only) | `autocatpath = "precis_pathway.migrations"` |
-| skills | `precis.skills` | name = `pkg.skills` (a package holding `*.md`; core slugs win a clash) | `precis_pathway = "precis_pathway.skills"` |
-| CLI | `precis.cli` | name = `pkg.cli:COMMANDS` (a sequence of `precis.cli.registry.Command`) | `pathway = "precis_pathway.cli:COMMANDS"` |
-| handle codes | `precis.handle_codes` | name = `pkg.handles` (module) | `pathway = "precis_pathway.handles"` |
-| call-form wrapper | **new** `precis.mcpd_kinds` | name (the kind) = `pkg.mod:WrapperClass` (an `mcp_dispatch.Plugin`, like the classes in `precis/mcpd/kinds/`); built-in `KINDS` wins a clash; read by `precis.mcpd.kinds.plugin_kinds()` / `all_kinds()` | `se = "precis_se.mcpd:Se"` |
-| web routes | **new** `precis.web` | name = `pkg.web:register`, `register(app: FastAPI) -> None`, called once after the core routers by `precis_web.app.create_app` through `precis_web.plugins.load_web_plugins`. Helpers in `precis_web.plugins`: `add_template_dir(path)`, `add_template_filter(name, fn)`, `add_static_dir(app, name, path)` (serves at `/ext/<name>`) | `se = "precis_se.web:register"` |
-| store operations | `precis.store.Store.attach_ops(mixin, *, prefix=None) -> list[str]` | call once at import of the package `__init__` (every entry point imports it first). Copies every attribute of the plain mixin class onto `Store`; refuses a name the core or another plugin owns (`TypeError`); `prefix` restricts public names. | `Store.attach_ops(PcbMixin, prefix="pcb_")` |
-| optional handler methods | `precis.dispatch.kind_hook(kind, name, *, hub=None)` and `iter_kind_hooks(name, *, hub=None)`; the hook list and call shapes are in `precis.protocol.KindHooks` | `staticmethod`s (or classmethods) on the handler class, callable with no Hub | `PcbHandler.drc_clean_verdict(store, ref_id, *, board) -> (bool, str)` |
-| auto-check evaluators | hook `auto_check_evaluators() -> {type: evaluator}` on any handler (merged by `precis.workers.auto_check_evaluators.evaluators()`; core types win) | | |
-| test fixtures | `pytest_plugins = ["precis.testing"]` in the top `conftest.py` (see below) | | |
-
-`precis.testing` gives a plugin repository the database fixtures precis-mcp's
-own suite uses: `store`, `hub`, `hub_no_embedder`, `runtime_with_store`,
-`fresh_db`, `drop_public_objects`, plus the session clone of the
-`precis_test` template database and the environment pins. It reads
-`PRECIS_TEST_PG_URL` (database name must start with `precis_test`), builds the
-template from the core migrations plus those of every plugin installed in the
-interpreter (so install this package first and its tables are in the test
-database), and keeps its cached schema dump in the current directory
-(`PRECIS_TEST_ROOT` overrides). Run it the way precis-mcp does: a Postgres
-with pgvector, btree_gist and pgcrypto reachable at `PRECIS_TEST_PG_URL`.
-Helpers mirrored from precis-mcp's `tests/conftest.py`: `id_of`, `denonce`,
-`unframe`, `record_handle`, `chunk_handle`, `PG_TEST_DSN`, `MIGRATIONS_DIR`,
-`_active_dsn`. They are importable from `precis.testing` (private names too).
-
-## What the core does when this package is not installed
-
-- A `get` of a ref of a kind with no handler answers `<kind>:<slug> (<handle>) —
-  <title>` and `kind not installed on this server; data intact`
-  (`precis.runtime.dispatch.PrecisRuntime._absent_kind_get`).
-- Queued job rows whose `meta.job_type` has no installed spec are not claimed
-  (SQL gate in `claim_executor_jobs`), and each process logs one status line
-  per six hours naming the types and row counts.
-- The migrator ignores applied ledger rows and tables of a plugin it does not
-  know; the fresh-database baseline loads without any plugin.
-- The sealed migrations in `src/precis/migrations` stay in the core,
-  including the pcb ones (15) and the se ones that live there (6). New
-  migrations of this package go in its own `migrations/` package under its own
-  namespace.
-
-## Vendor catalogue modules that stayed in precis-mcp (`precis.vendor`)
-
-These modules of the former `src/precis/pcb/` stay in the core (the kinds
-`part`, `datasheet` and `component` use them). Import them from their new path:
-
-| Was | Now |
+| At the import | Now |
 |---|---|
-| `precis.pcb._http` | `precis.vendor._http` |
-| `precis.pcb.catalog` | `precis.vendor.catalog` (also holds `lcsc_id`, formerly `precis.pcb.rows.lcsc_id`) |
-| `precis.pcb.jlc_api` | `precis.vendor.jlc_api` |
-| `precis.pcb.jlc_library` | `precis.vendor.jlc_library` |
-| `precis.pcb.datasheets` | `precis.vendor.datasheets` |
-| `precis.pcb.datasheet_facts` | `precis.vendor.datasheet_facts` |
-| `precis.pcb.passive` | `precis.vendor.passive` |
-| `precis.pcb.PIN_ETYPES`, `precis.pcb.CAP_DIELECTRIC_RANK` | defined in `precis.vendor` (re-export them from the pcb package root; the copies in `precis_pcb/__init__.py` duplicate them today) |
+| `src/precis/mcpd/kinds/se.py` | `src/precis_se/mcpd.py` |
+| `src/precis/data/skills/precis-se-*-help.md`, `se-design.md` | `src/precis_se/skills/` |
+| `src/precis/data/skill-evals/precis-se-dtree-help.yaml` | `src/precis_se/skill_evals/` |
+| `src/precis_web/routes/blocktree_view.py`, `se_flow.py`, `se_print.py` | `src/precis_se/web/routes/` |
+| `src/precis_web/routes/structure_package.py` | `src/precis_se/web/routes/se_package.py`, cut to the se route |
+| `src/precis_web/blocktree_svg.py`, `blocktree_3d.py` | `src/precis_se/web/` |
+| `src/precis_web/design_turn.py` | `src/precis_se/web/design_turn.py`, cut to the se kind |
+| `src/precis_web/templates/blocktree/` | `src/precis_se/web/templates/blocktree/` |
+| `src/precis_web/static/se-*.js`, `blocktree-3d*` | `src/precis_se/web/static/` |
 
-`rows`, `padplace`, `clearance` and `pose` (named in the contract as vendor
-neighbours) were NOT kept: `catalog` needed only `lcsc_id` from `rows`, so the
-cut was made there and those four moved with the pcb package.
+Five guides came over from precis-mcp after the import, unchanged, because
+they teach what only this package serves: `precis-hexfold-help`,
+`precis-hexfold-probe-help`, `precis-hexfold-seams-help`,
+`precis-workspace-help` and `precis-workspace-mol-help`.
 
-Store operations: the parts-catalogue ops that lived in `PcbMixin`
-(`parts_import`, `parts_bulk_replace`, `parts_search`, `part_row`,
-`part_ref_id`, `ensure_part_ref`, `part_footprint_get`/`_put`/`_many`,
-`parts_by_mpns`, `parts_in_package`, and the `_parts_update_availability*`
-helpers) are now `precis.store._parts_ops.PartsMixin` in the core, composed
-into `Store`. The judged-transaction connection context var is
-`precis.store._parts_ops.AMBIENT_CONN` (was `_AMBIENT_CONN` in `_pcb_ops.py`);
-the pcb mixin must use that one object so board and part reads in one judged
-transaction share a connection.
+The wheel carries `precis_se` only: 151 Python files, 26 migrations, 27
+guides, 7 templates, 6 static files, one eval file and `py.typed`.
 
-Core callers of `store.pcb_*` that were guarded rather than moved:
-`precis/workspace/budget.py` (needs `store.pcb_apply`, refuses with a clear
-`BadInput` when absent), `precis/handlers/job.py` (`view='run-files'` needs
-`store.pcb_job_run_files`), `precis/bom_nudge.py` (`pcb_items`/`pcb_footer`
-and the "used in N other designs" count call `store.pcb_bom_components` /
-`store.pcb_part_design_count`; the count is inside a `try`).
+## How the package meets precis-mcp
 
+Through entry points (the table is in the readme) and through one registry
+call. Nothing in precis-mcp imports `precis_se`.
+
+- `precis.handlers`, `precis.job_types`, `precis.migrations`,
+  `precis.skills`, `precis.handle_codes`: as `precis_pathway` uses them.
+- `precis.mcpd_kinds`: `precis_se.mcpd.Se`, the class that was
+  `precis.mcpd.kinds.se.Se`.
+- `precis.web`: `precis_se.web.register(app)` adds the template directory
+  (`precis_web.plugins.add_template_dir`), the static directory
+  (`add_static_dir`, served at `/ext/se`) and four routers.
+- `precis_geom.mol._generators.register(...)`, called at the end of
+  `precis_se/atomic/generators/__init__.py`: it gives `precis_geom.mol` the
+  molecule generators it used to import from here.
+
+Seams of precis-mcp that this package does not use: `Store.attach_ops` (the
+package talks SQL through `store.tx()` and has no store mixin), the handler
+hooks of `precis.protocol.KindHooks` (all seven serve pcb), `precis.cli` (the
+package has no commands) and `precis_geom._board`.
+
+## What was changed to make it run
+
+1. **precis-pcb is optional.** `precis_se.board` and `precis_se.persist`
+   imported `precis_geom.pcb_shape` and `precis.pcb.export` at module level.
+   Both are now looked up when a pcb-bound block is loaded
+   (`board.pcb_shape_module`, `board.pcb_export_module`; the export is
+   `precis_pcb.export` now). When precis-pcb is absent the block's derived
+   envelope carries `board.NEEDS_PCB` as its `why_not`.
+   `tests/test_se_pcb_absent.py` holds that behaviour;
+   `tests/test_se_pcb_binding.py` needs precis-pcb and is skipped without it.
+2. **The design chat is this package's own.** precis-mcp kept a
+   `precis_web.design_turn` for `structure` only. `precis_se.web.design_turn`
+   is the original with the `pcb` and `structure` branches removed. The parts
+   that do not depend on the kind (transcript, ownership of a conversation,
+   the repair round) are therefore the same text in both repositories, and
+   the stored block format must stay readable by both:
+   `precis_web.design_chat` of precis-mcp reads se transcripts with its own
+   copy. A seam in precis-mcp that takes a per-kind adapter would remove the
+   duplicate.
+3. **Static files have a new address.** The package's scripts and style
+   sheet are served under `/ext/se` instead of `/static`. The templates and
+   the two scripts that load each other were changed to match. Files that
+   precis-mcp ships (`viewport.js`, `three-r184/`, `three-cad-viewer/`,
+   `molecule-core.js`, `molecule-host.js`, `topology-cloud.js`) keep
+   `/static`.
+4. **The eye link.** `precis_web.eye_nav` decides by endpoint name which page
+   is the detail page of a ref and has no public way to add one.
+   `precis_se.web._register_eye_endpoints` writes its private table
+   `_DETAIL_ENDPOINT_KINDS` when that table exists. This is a stopgap.
+5. **Skill evals.** precis-mcp has no entry point for eval files. The one se
+   eval file is kept as package data in `precis_se/skill_evals/` and nothing
+   reads it there yet.
+
+## Tests
+
+`scripts/test` is the runner; the readme shows its use. `tests/conftest.py`
+loads precis-mcp's pytest plugin `precis.testing` for the database fixtures
+and repeats the rest of what the tests relied on in precis-mcp's own
+`tests/conftest.py` (two environment pins, the markers, the resets around
+each test, the fixtures without a database).
+
+A test tree cannot import another distribution's tests, so these helper
+modules are copies of files in precis-mcp's `tests/` (unchanged from
+`018eb3def`) and must be kept the same as there: `tests/__init__.py`,
+`_fakes.py`, `_flow_hex.py`, `_network.py`, `_node.py`, `_script.py`,
+`_tblite.py`, `_timing.py`, `precis_web/conftest.py`,
+`workspaces/_script.py`, `workspaces/flow_chamber.py`.
+`tests/_quest_roadmap.py` and `tests/_structure_completion_fixtures.py` hold
+the few helpers that se tests took from two test modules of precis-mcp.
+`tests/_cad_shapes.py` repeats four shapes from precis-mcp's cad tests.
+`tests/_host.py` finds the files of the installed precis-mcp that tests read
+(guides, static files, and, when precis-mcp is installed from a checkout,
+the example files in its source tree).
+
+### Which tests are here
+
+The tests of precis-mcp `018eb3def` that need this package. A test is an se
+test when it runs code of `precis_se`, imports it, reads its files or names
+the kind `se`. That was measured over a full run of everything that came
+over (which functions of `precis_se` each test entered), not read off the
+file names. A test that passes without precis-se is a test of precis-mcp and
+stays there.
+
+167 test files came over with every test. 40 files held se tests and tests
+of precis-mcp side by side. Here they keep the se tests, 262 of 734 test
+functions; precis-mcp keeps the others:
+
+| File | Tests at the import | Kept here |
+|---|---|---|
+| `precis_web/test_design_chat.py` | 10 | 8 |
+| `precis_web/test_design_scrubber.py` | 13 | 7 |
+| `precis_web/test_se_relax_provenance.py` | 10 | 2 |
+| `precis_web/test_structure_file_export.py` | 6 | 3 |
+| `precis_web/test_structure_package.py` | 4 | 3 |
+| `test_cad_mold.py` | 15 | 1 |
+| `test_design_revisions.py` | 9 | 6 |
+| `test_design_tree.py` | 22 | 1 |
+| `test_design_tree_export.py` | 9 | 6 |
+| `test_design_turn.py` | 27 | 24 |
+| `test_dev_loop_scratch.py` | 11 | 3 |
+| `test_handle_registry.py` | 32 | 1 |
+| `test_hexfold/test_sha_goldens.py` | 3 | 2 |
+| `test_hexfold/test_sheetnet_decorate.py` | 8 | 1 |
+| `test_precis_geom_flow.py` | 19 | 2 |
+| `test_quest_roadmap.py` | 66 | 5 |
+| `test_skill_ingest.py` | 41 | 2 |
+| `test_skill_recipe_pins.py` | 12 | 3 |
+| `test_slice_args.py` | 13 | 1 |
+| `test_structure_completion.py` | 30 | 4 |
+| `test_structure_georelax.py` | 17 | 4 |
+| `test_structure_relax_xtb.py` | 14 | 2 |
+| `test_units_display.py` | 27 | 12 |
+| `test_viz3d_sheetsmooth_parity.py` | 2 | 1 |
+| `test_web_design.py` | 5 | 4 |
+| `workspaces/test_assembly.py` | 24 | 16 |
+| `workspaces/test_flow_player.py` | 3 | 2 |
+| `workspaces/test_import.py` | 43 | 42 |
+| `workspaces/test_inspect_atomic.py` | 19 | 10 |
+| `workspaces/test_mol_check.py` | 12 | 4 |
+| `workspaces/test_mol_decorate.py` | 27 | 7 |
+| `workspaces/test_mol_examples.py` | 6 | 5 |
+| `workspaces/test_mol_relax.py` | 25 | 2 |
+| `workspaces/test_python_join.py` | 13 | 11 |
+| `workspaces/test_rays.py` | 24 | 15 |
+| `workspaces/test_rays_geom.py` | 5 | 1 |
+| `workspaces/test_rays_macro.py` | 19 | 18 |
+| `workspaces/test_steps.py` | 63 | 8 |
+| `workspaces/test_structure_eye.py` | 16 | 11 |
+| `workspaces/test_trace_schema3.py` | 10 | 2 |
+
+Three more files changed in another way:
+
+- `tests/test_measures_se_si.py` went back whole. It tests
+  `precis.measures` of precis-mcp.
+- `tests/test_dispatch_args_keys.py` checks the `args` keys of every kind
+  precis finds. It stays in precis-mcp; its se part is
+  `tests/test_se_args_keys.py` here (8 tests).
+- `tests/precis_web/test_code_view.py` and `test_code_view_sql.py` test a
+  page of precis-mcp (`precis_web/routes/code_view.py`) with se designs as
+  data. They are here unchanged until it is decided where that page belongs.
+
+Of the tests that are not kept, these are not tests of the core:
+
+- Four test pcb designs and are precis-pcb's:
+  `test_units_display.py::test_group_offset_rot_unit_forms`,
+  `workspaces/test_steps.py::test_board_step_round_trips_byte_identical`,
+  `workspaces/test_steps.py::test_board_to_batch_without_a_tracer_is_unchanged`,
+  `test_dev_loop_scratch.py::test_out_run_emits_a_pcb_manifest`.
+- Six test the design chat of the kind `structure`, which precis-mcp serves
+  with its own engine: in `test_design_turn.py`
+  `test_structure_digest_truncates_past_the_atom_cap`,
+  `test_structure_atom_op_proposes_then_apply_edits_in_place`,
+  `test_structure_invalid_op_is_an_invalid_proposal`,
+  `test_structure_relax_is_not_in_the_vocabulary`; in
+  `precis_web/test_design_chat.py`
+  `test_structure_turn_proposes_then_apply_edits_in_place`,
+  `test_structure_chat_on_a_past_revision_is_refused`. Five tests of those
+  two files had a structure half and an se half and keep the se half:
+  `test_signature_tables_name_only_real_ops`,
+  `test_apply_proposal_regates_the_roster`, `test_empty_message_is_400`,
+  `test_chat_on_a_missing_design_is_404`, `test_apply_with_bad_ops_is_400`.
+
+Written for the split: `tests/test_se_entry_points.py` (every entry point
+loads; precis sees the kind, the wrapper and the pages),
+`tests/test_se_mcpd_parity.py` (the wrapper against the handler; precis-mcp's
+parity test walks its built-in wrappers only),
+`tests/test_se_pcb_absent.py`, and
+`test_design_turn.py::test_another_kind_is_refused_by_name`.
+
+### Test data
+
+Copied unchanged from precis-mcp `018eb3def`, because the tests above read
+it: `tests/workspaces/data/` (`a2_eye`, `bracket`, `dropped`, `py_join`,
+`trace_demo`, `two_blocks`, `unicycle`, `golden.json`, `rekey_trace.py`),
+`tests/fixtures/design_tree/`, `tests/fixtures/flatpack/`,
+`tests/fixtures/viewer_check/`, `tests/fixtures/surface_deviation_ball12.json`
+and `tests/test_hexfold/data/goldens/sha256.json`. precis-mcp keeps its own
+copies where its tests still read them.
+
+### The last full run
+
+`scripts/test -q -rfEsxX` on 5 Dec 2026: 4230 passed, none failed, 5
+skipped, 3 expected failures, in 17 minutes. The count includes the slow
+tests and the ones precis-mcp runs nightly.
+
+Skipped:
+
+- `test_se_pcb_binding.py` (the file) and
+  `test_se_finding_id.py::test_se_and_pcb_share_the_hash_rule_shape` need
+  precis-pcb. With `PRECIS_PCB_DIR` set they run and pass.
+- `test_se_held_shape_pocket.py::test_real_gfn2_strain_of_nh2_frozen_at_nh3_is_positive`,
+  `test_se_molecule_surface.py::test_surface_view_real_gfn2_water_and_no`
+  and `test_structure_relax_xtb.py::test_xtb_relaxes_the_pillar_neck` need
+  tblite, which the dev image does not carry.
+
+The three expected failures are named under "Open" (items 9 and 12).
+
+## What stayed in precis-mcp and this package needs
+
+- The libraries it imports: `precis.cad` (200 import statements),
+  `precis.structure` (68), `hexfold` (76), `precis_chain`, `precis_surface`,
+  `precis_geom`, `precis_flow`, `precis.blocktree`, `precis.design`,
+  `precis.structsolve`, `precis.utils.units`.
+- `se_capabilities.json` and `se_profiles.json` (the design tree and the cad
+  printability check of precis-mcp read them).
+- Six sealed migrations that concern se in `src/precis/migrations`. New
+  migrations go into `precis_se/migrations` under the namespace `precis_se`.
+- Example files that tests read from a precis-mcp source tree:
+  `hexfold/examples/*.hx`, `examples/hexfold/`. The wheel of precis-mcp does
+  not carry them, so those tests are skipped when precis-mcp is installed
+  from a wheel.
+- Two scripts that import `precis_se`: `scripts/viewer_check.py` and
+  `scripts/_gr514251_rebuild_unicycle_c1.py`.
+
+## What precis-mcp does when this package is not installed
+
+- A `get` of an se ref answers with its title and "kind not installed on
+  this server; data intact".
+- Queued jobs of the five se job types are not claimed; a status line names
+  them.
+- The migrator ignores the applied `precis_se` ledger rows and the `se_*`
+  tables.
+- `precis_geom.mol.generate`, `mol.lib` and the net path of `mol.cap` refuse
+  with a message that names precis-se.
+
+## Open
+
+Needed from precis-mcp:
+
+1. **A release without the se kind.** `pyproject.toml` names `precis-mcp`
+   with no lower bound, because no such release exists. The releases that
+   exist ship their own `precis_se`, and this package must not be installed
+   beside one of them. The bound is set before 0.1.0.
+2. A public way to register the detail page of a ref with
+   `precis_web.eye_nav` (item 4 under "What was changed").
+3. An entry point for skill eval files (item 5 there).
+4. A seam in the design chat that takes the part that depends on the kind,
+   so that the rest is not kept twice (item 2 there).
+5. A public home for the comparison of a wrapper with its handler.
+   `tests/test_se_mcpd_parity.py` imports `precis.mcpd._inventory` and
+   `precis.mcpd.kinds._forward`, which are private.
+6. One source for the test helpers that are copies today (listed under
+   "Tests").
+7. tblite in the dev image. Three tests that run GFN2 for real are skipped
+   without it.
+8. A decision on what its web app still knows of se by name:
+   `precis_web/item_view.py` (a presenter for se items), `ref_urls.py`,
+   `eye_nav.py`, `routes/code_view.py` (the page `/se/{slug}/code`),
+   `routes/design.py`, `routes/items.py`, `routes/eye.py`, `routes/files.py`.
+   The two scripts named above only run with this package installed.
+9. A way for a plugin to add the row of its kind to the kinds table of the
+   guide `precis-overview`. The table is static text in precis-mcp; the row
+   for se left it with the kind, so a server with this package installed
+   serves an overview without se.
+   `tests/test_se_advertised.py::test_se_in_server_overview` is marked as an
+   expected failure until then.
+
+In this repository:
+
+10. **The workflows.** `.github/workflows/check.yml` builds the wheel and
+    checks its version. It runs no lint and no tests, and its install step
+    now resolves `precis-mcp` with all its dependencies from PyPI. To test,
+    it needs a precis-mcp without the se kind, a PostgreSQL with pgvector and
+    the heavy dependencies of precis-mcp's dev image. `workflow.yml`
+    publishes on a `v*` tag after the same checks; nothing may be tagged
+    before item 1 is done.
+11. **The package is not independent of precis-mcp.** It imports the cad
+    kernel, `precis.structure`, `hexfold` and the other libraries listed
+    above from it. How that dependency ends (the stages a to d of the split
+    plan: no import of `precis`, a design as files, an export of the stored
+    designs, the needs of the host declared) is planned, not started.
+12. Two tests came over marked as expected failures:
+    `test_se_flow.py::test_flow_workspace_run_to_player` waits for the run
+    loop of a flow workspace, which does not exist yet;
+    `test_se_tunnel_steps.py::test_stepped_cone_gate_after_relax` records a
+    known failure and is not run (it takes 221 s).

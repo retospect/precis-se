@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased
+
+The `se` kind of precis, split out of precis-mcp (its commit `018eb3def`,
+5 Dec 2026) and made to run as a plugin package. Nothing is released: the
+version is 0.1.0.dev0.
+
+- **One package, `precis_se`.** The handler, the call-form wrapper
+  (`precis_se.mcpd`), the job types, the migrations, the guides
+  (`precis_se.skills`) and the web pages (`precis_se.web`: routes, templates,
+  static files, the design chat) all live under it. Nothing ships into the
+  directories of `precis` or `precis_web`.
+- **Registered through entry points only**: `precis.handlers`,
+  `precis.mcpd_kinds`, `precis.job_types`, `precis.migrations` (namespace
+  `precis_se`, unchanged, so the applied ledger rows still match),
+  `precis.skills`, `precis.handle_codes` and `precis.web`.
+- **Dependencies.** `precis-mcp` (no lower bound yet: no precis-mcp release
+  without the se kind exists; the bound must be set before 0.1.0),
+  `mcp-dispatch`, numpy, scipy, shapely, psycopg. Extras: `web`, `chain`
+  (ViennaRNA) and `pcb`.
+- **precis-pcb is optional.** A block bound to a pcb design needs
+  `precis-se[pcb]`. Without it the block carries a `why_not` that names the
+  missing package, and nothing else changes.
+- **Web.** The pages are added by `precis_se.web.register(app)`. The
+  package's static files are served under `/ext/se` (they were under
+  `/static`); files of precis-mcp that the pages load keep their `/static`
+  address. The route `/se/{slug}/package/{block}.png|.svg` is served from
+  here.
+- **Design chat.** `precis_se.web.design_turn` is the turn engine for se
+  designs only; the parts for other kinds were removed. precis-mcp keeps its
+  own engine for `structure`.
+- **Guides.** Besides the `precis-se-*-help` guides the package carries the
+  five that teach what only it serves: `precis-hexfold-help`,
+  `precis-hexfold-probe-help`, `precis-hexfold-seams-help`,
+  `precis-workspace-help` and `precis-workspace-mol-help`, unchanged from
+  precis-mcp.
+- **Tests.** `scripts/test` runs the suite in precis-mcp's dev container
+  against a precis-mcp checkout named by `PRECIS_MCP_DIR`. The database
+  fixtures come from precis-mcp's pytest plugin `precis.testing`. The test
+  files that mixed se tests with tests of precis-mcp keep only the se tests;
+  `SPLIT-NOTES.md` lists them.
+
 ## 0.0.1 (3 Dec 2026)
 
 The name and the publishing path: a tag `v*` runs the checks, builds the wheel

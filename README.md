@@ -1,13 +1,95 @@
 # precis-se
 
-A module of [precis](https://github.com/retospect/precis-mcp) on
-[mcp-dispatch](https://github.com/retospect/mcp-dispatch).
+The `se` (structural envelope) kind of
+[precis](https://github.com/retospect/precis-mcp), as a plugin package.
 
-**Status: 0.0.1 holds no code.** This release sets up the name and the path a
-release takes (checks, build, publish from a tag). The code lives in precis-mcp
-today and moves here as that project is split into modules.
+An se design is a tree of blocks with ports and connections. The kind covers
+joints and fasteners, design checks, printing, mould, flat-pack and enclosure
+output, flow, and an atomic mode for molecular machines, with its web pages,
+guides and job types.
 
-What will live here: the `se` (structural envelope) kind of precis: designs as trees of blocks with ports and connections, joints and fasteners, design checks, printing and mould output, and the atomic mode for molecular machines, with its pages, guides and job types. It stands on the geometry package.
+**Status: 0.1.0.dev0, not released.** The code was split out of precis-mcp
+on 5 Dec 2026. `0.0.1` on PyPI holds no code; 0.1.0 will be the first release
+with code. The package needs a precis-mcp from which the se kind is removed,
+and no such release exists yet, so today it runs only beside a precis-mcp
+checkout (see [Tests](#tests)). `SPLIT-NOTES.md` says what moved, what stayed
+in precis-mcp and what is still open.
+
+## What the package is
+
+One import package, `precis_se`. It is a library user of precis-mcp: it
+imports `precis` (the store, the cad kernel, the block-tree spine,
+structure), `precis_web`, `precis_geom`, `precis_chain`, `precis_flow`,
+`precis_surface` and `hexfold`, which all come with the `precis-mcp`
+distribution. Nothing in precis-mcp imports `precis_se`; it finds the package
+through entry points:
+
+| Entry-point group | Name | Object | What it adds |
+|---|---|---|---|
+| `precis.handlers` | `se` | `precis_se.handler:SeHandler` | the kind |
+| `precis.mcpd_kinds` | `se` | `precis_se.mcpd:Se` | the call-form wrapper (`se/get`, `se/put`, ...) |
+| `precis.job_types` | `se_propose_atomic`, `se_simp`, `se_manufacture`, `hexfold_relax`, `se_pocket_realize` | the `SPEC` of each job module | background jobs |
+| `precis.migrations` | `precis_se` | `precis_se.migrations` | the `se_*` tables |
+| `precis.skills` | `precis_se` | `precis_se.skills` | the guides: `precis-se-*-help`, `precis-hexfold-*-help`, `precis-workspace-*-help`, `se-design` |
+| `precis.handle_codes` | `se` | `precis_se.handles` | the handle codes of se refs |
+| `precis.web` | `se` | `precis_se.web:register` | the pages under `/se` |
+
+The package has no command-line commands, so it registers nothing under
+`precis.cli`.
+
+Optional dependencies:
+
+| Extra | Brings | Without it |
+|---|---|---|
+| `web` | `precis-mcp[web]` (FastAPI and the `precis_web` app) | the kind works; there are no pages |
+| `chain` | ViennaRNA | the fold checks of the chain domain report that they are unavailable |
+| `pcb` | `precis-pcb` | a block bound to a pcb design says that precis-pcb is missing where its envelope would be; everything else works |
+
+## Layout
+
+```
+src/precis_se/            the package
+  handler.py, ops.py, persist.py, ...   the kind
+  atomic/, chain/, enclosure/, flatpack/, properties/
+  migrations/             its SQL migrations (namespace `precis_se`)
+  skills/                 its guides, read by precis-mcp's skill loader
+  skill_evals/            eval cases for the guides (package data)
+  mcpd.py                 the call-form wrapper
+  web/                    routes, templates, static files, the design chat
+tests/                    the tests (they need precis-mcp, see below)
+scripts/test              the test runner
+scripts/*.mjs             two Node smoke tests of the viewer scripts
+docs/backlog/             design notes that came with the code
+```
+
+## Tests
+
+The tests need three things this repository does not hold: a precis-mcp
+checkout without the se kind, the container image `precis-dev` that carries
+precis-mcp's heavy dependencies, and a PostgreSQL with pgvector. All three
+come from the precis-mcp checkout. `scripts/test` arranges them: it mounts
+that checkout read-only and this repository into one `precis-dev` container,
+installs both in editable mode, starts the test database, and runs pytest.
+
+```sh
+export PRECIS_MCP_DIR=<a precis-mcp checkout without src/precis_se>
+scripts/test --help                 # read this first; it starts nothing
+scripts/test --fast                 # no database, no slow tests
+scripts/test tests/test_se_ops.py   # one file
+scripts/test                        # everything
+```
+
+A full run takes a slot in the queue that precis-mcp's own test runs use on
+the same machine, so runs of the two repositories do not crowd each other.
+`PRECIS_PCB_DIR=<a precis-pcb checkout>` installs precis-pcb as well; without
+it the tests that need a real pcb design are skipped.
+
+The database fixtures (`store`, `hub`, ...) come from precis-mcp's pytest
+plugin `precis.testing`, which builds the test database from the migrations
+of precis-mcp and of every installed plugin package.
+
+Lint and format: `uvx ruff@0.17.3 check src tests` and
+`uvx ruff@0.17.3 format --check src tests`. The rule set is precis-mcp's.
 
 ## Versions
 
