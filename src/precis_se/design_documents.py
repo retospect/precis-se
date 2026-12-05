@@ -25,6 +25,14 @@ Layout under ``prefix`` (``designs`` unless said otherwise):
     ``null`` from then on, as the SQL store has it, and ``slug_was`` says
     what it was.
 
+**Designs that come from the SQL store.**
+:mod:`precis_se.export_documents` writes the designs of a database into
+this layout, each with the id it had. A retired design that had lost its
+slug there is at ``<prefix>/by-id/retired-<id>.json``: the index names
+that folder for its id, and it is found by its id as any retired design
+is. Beside the designs of a folder the export leaves ``archive/<id>/``
+with the rows the design had. This store does not read the archives.
+
 Both stores keep the same tree for the same saves, and answer the same at
 the edges (``tests/test_se_design_stores.py``). What they share to get
 there: the JSON form of a tree, the rule by which a block keeps or gets
@@ -138,6 +146,20 @@ def _when(text: Any) -> datetime | None:
     return datetime.fromisoformat(text) if isinstance(text, str) else None
 
 
+def is_slug(slug: Any) -> bool:
+    """Whether ``slug`` can be the slug of a design in this store: one
+    segment of a document name, and not ``index.json``, which is the one
+    name beside the folders (a folder of that name would be a document and
+    a directory at once)."""
+    if not isinstance(slug, str) or "/" in slug or slug == "index.json":
+        return False
+    try:
+        check_name(slug)
+    except BadName:
+        return False
+    return True
+
+
 @dataclass(frozen=True)
 class DesignRecord:
     """The record of a design as this store keeps it."""
@@ -200,13 +222,8 @@ class DocumentDesigns:
     # ── the documents ────────────────────────────────────────────────────
 
     def _design_path(self, slug: str) -> str:
-        # ``index.json`` is the one name beside the folders: a folder of
-        # that name would be a document and a directory at once.
-        if isinstance(slug, str) and "/" not in slug and slug != "index.json":
-            try:
-                return check_name(f"{self._prefix}/{slug}/design.json")
-            except BadName:
-                pass
+        if is_slug(slug):
+            return f"{self._prefix}/{slug}/design.json"
         raise BadInput(
             f"se design slug {slug!r} cannot name a folder of documents: use "
             "lower-case letters, digits, '.', '_' and '-', starting with a "

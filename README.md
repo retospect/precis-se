@@ -33,9 +33,7 @@ through entry points:
 | `precis.skill_evals` | `precis_se` | `precis_se.skill_evals` | the eval cases for those guides |
 | `precis.handle_codes` | `se` | `precis_se.handles` | the handle codes of se refs |
 | `precis.web` | `se` | `precis_se.web:register` | the pages under `/se` |
-
-The package has no command-line commands, so it registers nothing under
-`precis.cli`.
+| `precis.cli` | `se` | `precis_se.cli:COMMANDS` | the command `precis se export-documents` |
 
 Optional dependencies:
 
@@ -55,6 +53,8 @@ src/precis_se/            the package
   host_precis.py          the adapter that answers them with a precis-mcp store
   design_documents.py     designs kept as JSON documents (no database)
   docstore.py             named documents with revisions: in a directory, in memory
+  export_documents.py     the designs of a database written as documents
+  cli/                    the command `precis se export-documents`
   atomic/, chain/, enclosure/, flatpack/, properties/
   migrations/             its SQL migrations (namespace `precis_se`)
   skills/                 its guides, read by precis-mcp's skill loader
@@ -70,6 +70,42 @@ scripts/*.mjs             two Node smoke tests of the viewer scripts
 scripts/_gr514251_rebuild_unicycle_c1.py   rebuilds one design; kept for its test
 docs/backlog/             design notes that came with the code
 ```
+
+## The designs of a database as documents
+
+`precis se export-documents` writes every se design of a database, live and
+retired, to a directory, in the layout that `precis_se.design_documents`
+reads. It is the copy to keep before the `se_*` tables are left behind: a
+document store goes on from it with no database.
+
+```sh
+precis se export-documents --dry-run     # read and report, write nothing
+precis se export-documents --root DIR    # DIR must hold no export yet
+```
+
+The database is the one of `PRECIS_DATABASE_URL` or `--database-url`, and
+the command opens it read-only. Under DIR:
+
+```
+designs/index.json                 the folder of every design id, the next ids
+designs/<slug>/design.json         a design: its record, its card, its tree
+designs/by-id/retired-<id>.json    a retired design whose slug a later design took
+designs/<folder>/archive/<id>/
+  rows/<table>.json                every row of the design in that table, all columns
+  ref.json                         its record, identifiers, tags and links
+  chunks.json                      every chunk on the record, the op trace among them
+  blobs/<chunk id>.bin             the bytes of a chunk that has some
+archive/rows/se_hexfold_catalogue.json   the catalogue, whole
+archive/export.json                what was exported: counts, tables, what was left out
+```
+
+The tables are the `se_*` tables of this package and the `design_*` tables
+of precis-mcp. A link names its other end by handle and title; the other
+record is not exported. The report counts designs, rows and documents and
+names what the database holds of the designs that no document carries: a
+table the export does not know, rows that hang on a record that is not an
+se design, a tree that could not be read. The command ends with status 3
+when it names something and 0 when the copy is complete.
 
 ## Tests
 

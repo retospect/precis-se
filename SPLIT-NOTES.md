@@ -58,6 +58,9 @@ call. Nothing in precis-mcp imports `precis_se`.
 - `precis.web`: `precis_se.web.register(app)` adds the template directory
   (`precis_web.plugins.add_template_dir`), the static directory
   (`add_static_dir`, served at `/ext/se`) and four routers.
+- `precis.cli`: the rows of `precis_se.cli.COMMANDS`, one for the command
+  `precis se` (`export-documents`). A row names its module, which is
+  imported when the command is asked for.
 - `precis_geom.mol._generators.register(...)`, called at the end of
   `precis_se/atomic/generators/__init__.py`: it gives `precis_geom.mol` the
   molecule generators it used to import from here.
@@ -65,7 +68,7 @@ call. Nothing in precis-mcp imports `precis_se`.
 Seams of precis-mcp that this package does not use: `Store.attach_ops` (the
 package has no store mixin; what it asks of the store is in the next
 section), the handler hooks of `precis.protocol.KindHooks` (all seven serve
-pcb), `precis.cli` (the package has no commands) and `precis_geom._board`.
+pcb) and `precis_geom._board`.
 
 ## What the package asks of its host
 
@@ -101,10 +104,11 @@ whether it would.
 
 `tests/test_se_host_routing.py` reads the source of the package and holds
 this, each as an exact table: an attribute of a store is read in the adapter and in the SQL store of
-designs (and, each pinned with its reason, in `completion.py` and
-`scratch_import.py`); no store operation is named anywhere else; SQL is run
-in four modules (`persist.py`, `completion.py`, `atomic/catalogue.py` for
-the package's own table, and the adapter).
+designs (and, each pinned with its reason, in `completion.py`,
+`scratch_import.py`, `export_documents.py` and `cli/se.py`); no store
+operation is named anywhere else; SQL is run in five modules (`persist.py`,
+`completion.py`, `atomic/catalogue.py` for the package's own table,
+`export_documents.py` for the export, and the adapter).
 
 ### Two stores of designs
 
@@ -160,6 +164,91 @@ store differs and what it does not keep: the op trace, the uid of a block
 of another design that a template names, a search index, the completion
 snapshot, the retiring of structures, and a unit of work over more than one
 design.
+
+### The export of the SQL store
+
+`precis_se.export_documents.export(store, documents)` writes every se
+design of a database, live and retired, into the layout of the document
+store, each with the id it had. `precis se export-documents` runs it:
+`--root DIR` writes, `--dry-run` gives the report alone. It is the copy
+to keep before the 11 `se_*` tables are left behind.
+
+What a design gets:
+
+- `<slug>/design.json`: the record, the card and the tree in the form a
+  save keeps. A retired design has its record and no tree, as the SQL
+  store reads it; the tree it had is not rebuilt from its retired rows.
+  The rows are in its archive.
+- A retired design whose slug a later design took has no slug in the
+  database. It is at `by-id/retired-<id>.json`, the index names that
+  folder for its id, and it is found by its id.
+- `<folder>/archive/<id>/rows/<table>.json`: every row of the design,
+  retired rows too, with all columns, from the 10 `se_*` tables that hang
+  on a design and the 10 `design_*` tables of precis-mcp that are keyed
+  by one. Four more `design_*` tables hold a vocabulary that no design
+  owns (scenarios, the load cases of a scenario, service environments,
+  load cases): a design gets the rows that its own rows name.
+- `<folder>/archive/<id>/ref.json`: the row of the record, its
+  identifiers, its tags and its links. A link names its other end by id,
+  kind, title, slug and handle, and the other record is not exported.
+- `<folder>/archive/<id>/chunks.json` and `blobs/<chunk id>.bin`: every
+  chunk on the record (the card and the op trace among them), and the
+  bytes of a chunk that has some.
+
+Written once: `archive/rows/se_hexfold_catalogue.json`, the catalogue
+whole, and `archive/export.json` with the counts. The archive is by
+design id because a folder can hold more than one design. The document
+store does not read the archives.
+
+The index of the designs is the last document written, so an export
+that died reads as a store without designs. An export goes to a place of
+its own: one that has a document under the folder of the designs or under
+`archive` is refused, because the copy is of one moment and documents of
+an earlier run would stay among it. What an export that died left is
+removed and the export run again.
+
+The ids go on from the database: the next design id comes after every
+record id there, the next block uid after the sequence of the uids and
+after every uid a block row holds.
+
+No design is left out for its name. The SQL store takes any text for a
+slug and the document store one lower-case segment. A slug that cannot
+name a folder is changed (lower case, every other character a `-`, the
+id added when the result is taken or still no name), and the design says
+what it was (`slug_was`). A live design without a slug gets one the same
+way.
+
+What the export does not copy, it names. The report and
+`archive/export.json` list, and the command ends with status 3 for:
+
+- a table `se_*` or `design_*` of the schema that the export does not
+  know;
+- rows of an `se_*` table that hang on a record that is not an se design;
+- a live design whose tree could not be read. Its record and its rows are
+  exported all the same.
+
+The rows of other tables that point at a design or at one of its chunks
+stay with precis-mcp. The report counts them by table and column and
+does not fail for them. A column points at a record when it is a foreign
+key to `refs` or `chunks`, or a whole-number column named as their key is
+(`ref_id`, `parent_ref_id`, `chunk_id`): not every table declares the
+key.
+
+The export reads in one read-only transaction at repeatable read, so the
+copy is of one moment, and the command opens the database with
+`default_transaction_read_only=on`: PostgreSQL refuses a write on that
+session.
+
+`tests/test_se_export_documents.py` fills a database through the SQL
+store (live designs, a second save, a retired design that keeps its slug
+and one that lost it, history, scenario and state rows, a tag, links both
+ways, a chunk with bytes) and holds: the document store over the export
+answers what the SQL store answers for every design; every row of every
+table is in the archive of exactly one design; the tables of the export
+are exactly the tables `se_*` and `design_*` of the schema; an edit, a
+new design and a slug taken from a retired design go on from the export
+without the database; the report without writing is the report with
+writing.
 
 ### The views that read only a tree
 
@@ -394,54 +483,54 @@ the service without the mark, and `scripts/ci test` passes it. A mark
 that a run did not need is no failure, because a result may come from a
 cache.
 
-Measured on 5 Dec 2026 against precis-mcp `434340f08`, over the 4,518
+Measured on 5 Dec 2026 against precis-mcp `434340f08`, over the 4,548
 tests that run in the dev container:
 
 | A test needs | Tests |
 |---|---|
-| nothing but the package and the small libraries | 1288 |
+| nothing but the package and the small libraries | 1293 |
 | a kernel | 1548 |
 | the service | 63 |
 | a kernel and the service | 38 |
-| the database | 112 |
-| the database and a kernel | 597 |
+| the database | 114 |
+| the database and a kernel | 616 |
 | the database and the service | 187 |
-| the database, a kernel and the service | 685 |
+| the database, a kernel and the service | 689 |
 
-1,024 of the 1,288 run no code of precis-mcp at all. How the 973 tests
+1,029 of the 1,293 run no code of precis-mcp at all. How the 977 tests
 that need the service reach it: 575 through the dispatch, the runtime or
 the tools, 187 through the web app, 90 through handlers of other kinds,
 58 through workers and jobs, 23 through the MCP wrapper `precis.mcpd`,
-and 40 through other modules (`precis.cad_resolve`, `precis.quest`,
-`precis.design_tree`).
+and 44 through other modules (`precis.cad_resolve`, `precis.quest`,
+`precis.design_tree`, `precis.cli`).
 
 How far the measurement repeats: two full runs in a row gave the same
 needs for all but one of 4,426 tests, and that one came from a logging
 handler, which is left out since. The last two full runs agree on all
-4,413 tests they share, and a run without a database outside the
-container agrees with the run in the container on all 2,832 they share.
+4,518 tests they share, and a run without a database outside the
+container agreed with a run in the container on all 2,832 they shared.
 
 The table keeps a mark per test function, so a test with several
 parameter cases carries what any of its cases needs: 137 cases carry a
 mark that they did not show themselves (73 `kernel`, 64 `host`). What
-the marks select, of the 4,509 tests collected beside a wheel of
+the marks select, of the 4,539 tests collected beside a wheel of
 precis-mcp, without its source tree and without precis-pcb:
 
 | Selection | Tests |
 |---|---|
-| `not db` | 2928 |
-| `not db and not host` | 2763 |
-| `not db and not host and not kernel` | 1220 |
-| `db and not host` | 709 |
+| `not db` | 2933 |
+| `not db and not host` | 2768 |
+| `not db and not host and not kernel` | 1225 |
+| `db and not host` | 730 |
 
 The numbers to watch: `not db` is what stage a of the plan counts, the
-tests that need no database. 2,763 of its 2,928 run no service: of
+tests that need no database. 2,768 of its 2,933 run no service: of
 precis-mcp they run the kernels and the small libraries, or nothing. The
 other 165 are marked `host`. 101 of them run the service without a
 database, and stage a holds only when they no longer do. 64 are cases of
 a test of the two stores of designs: the case on the SQL store runs the
 service, and the cases on documents carry its mark. `db and not host`,
-709, are the tests for which the store is all they ask of a host.
+730, are the tests for which the store is all they ask of a host.
 
 ### Test data
 
@@ -456,7 +545,7 @@ copies where its tests still read them.
 ### The last full run
 
 `scripts/test --needs-check` on 5 Dec 2026, against precis-mcp
-`434340f08`: 4515 passed, none failed, 5 skipped, 3 expected failures, in
+`434340f08`: 4545 passed, none failed, 5 skipped, 3 expected failures, in
 10 minutes, and no test ran more than its marks say. The count includes
 the slow tests and the ones precis-mcp runs nightly.
 

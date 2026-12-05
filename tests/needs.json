@@ -1719,6 +1719,38 @@
    "test_the_web_app_serves_the_se_pages"
   ]
  },
+ "tests/test_se_export_documents.py": {
+  "host": [
+   "test_the_command_fails_when_the_copy_is_not_complete",
+   "test_the_command_reads_and_writes_nothing_when_asked",
+   "test_the_command_says_why_it_does_not_write_to_a_place",
+   "test_the_command_writes_the_designs_and_reports"
+  ],
+  "kernel": [
+   "test_a_design_is_not_left_out_for_its_name",
+   "test_a_design_whose_tree_cannot_be_read_is_exported_and_named",
+   "test_a_document_store_goes_on_from_the_export",
+   "test_a_table_the_export_does_not_know_is_named",
+   "test_an_export_goes_to_a_place_without_designs",
+   "test_an_export_that_did_not_finish_is_no_store_of_designs",
+   "test_every_row_is_in_the_archive_of_one_design",
+   "test_rows_that_hang_on_no_se_design_are_named",
+   "test_the_catalogue_is_exported_whole",
+   "test_the_command_fails_when_the_copy_is_not_complete",
+   "test_the_command_reads_and_writes_nothing_when_asked",
+   "test_the_command_says_why_it_does_not_write_to_a_place",
+   "test_the_command_writes_the_designs_and_reports",
+   "test_the_designs_do_not_go_where_the_rest_of_the_export_is",
+   "test_the_documents_answer_as_the_database_does",
+   "test_the_export_writes_nothing_into_the_database",
+   "test_the_record_of_a_design_is_in_its_archive",
+   "test_what_a_design_names_is_in_its_archive",
+   "test_what_stays_with_precis_mcp_is_counted",
+   "test_what_the_export_counts",
+   "test_where_the_documents_of_a_design_are",
+   "test_without_a_place_nothing_is_written_and_the_report_is_the_same"
+  ]
+ },
  "tests/test_se_fasten.py": {
   "kernel": [
    "TestAxisWalk::test_a_block_off_the_axis_is_not_a_member",

@@ -31,6 +31,7 @@ EXPECTED = {
     "precis.skill_evals": {"precis_se"},
     "precis.handle_codes": {"se"},
     "precis.web": {"se"},
+    "precis.cli": {"se"},
 }
 
 

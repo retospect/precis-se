@@ -98,6 +98,10 @@ se = "precis_se.mcpd:Se"
 [project.entry-points."precis.web"]
 se = "precis_se.web:register"
 
+# `precis se export-documents`: a row per subcommand, imported when asked for.
+[project.entry-points."precis.cli"]
+se = "precis_se.cli:COMMANDS"
+
 [dependency-groups]
 dev = [
     "pytest>=8",

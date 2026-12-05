@@ -57,6 +57,13 @@ REACHES: dict[str, dict[str, str]] = {
         "connect": "a command-line entry opens the store it works on",
         "close": "and closes it",
     },
+    "export_documents.py": {
+        "pool": "the export reads every table on one connection of the pool",
+    },
+    "cli/se.py": {
+        "connect": "the export command opens the store it reads, read-only",
+        "close": "and closes it",
+    },
 }
 
 #: Where a statement is run, and why there.
@@ -64,6 +71,7 @@ SQL_MODULES: dict[str, str] = {
     "persist.py": "the SQL store of designs",
     "completion.py": "the completion snapshot of the SQL store of designs",
     "atomic/catalogue.py": "the package's own table se_hexfold_catalogue",
+    "export_documents.py": "the export of the SQL store of designs into documents",
     ADAPTER: "statements on tables of precis-mcp, each behind a named operation",
 }
 

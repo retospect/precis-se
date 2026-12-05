@@ -7,7 +7,7 @@
   `structures`, `cad`, `catalogue`, `links`, `text`) with 65 operations,
   and units of work. `precis_se.host_precis` answers them with a precis-mcp
   store and is the one module that names store operations; every other
-  module asks `host_of(store)`. SQL is run in four modules. A test that
+  module asks `host_of(store)`. SQL is run in five modules. A test that
   reads the source holds both (`tests/test_se_host_routing.py`). Jobs and
   model calls are named there too (`Jobs`, `Models`) and still go to
   precis-mcp directly; the same test counts where. Nothing changes for a
@@ -41,6 +41,17 @@
   `precis_pcb.docstore`, and both are held to the same
   `tests/docstore_contract.py`. A design can be kept as files with it; the
   handler still needs the database of precis-mcp.
+- **The designs of a database as documents.** `precis se export-documents
+  --root DIR` writes every se design of a database, live and retired, in
+  the layout of `precis_se.design_documents`, each with the id it had.
+  Beside each design it leaves an archive: every row the design has in
+  the `se_*` and `design_*` tables with all columns, its record with
+  identifiers, tags and links, and every chunk on it. A document store
+  goes on from the copy with no database. `--dry-run` reports and writes
+  nothing, the session is read-only, and the status is 3 when the database
+  holds something of the designs that no document carries. The command
+  comes through an entry point in the group `precis.cli`
+  (`precis_se.cli`); the function is `precis_se.export_documents.export`.
 
 ## 0.1.0 (5 Dec 2026)
 
