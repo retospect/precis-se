@@ -130,3 +130,21 @@ __all__ = [
     "Generator",
     "GeneratorError",
 ]
+
+
+def _register_with_geom() -> None:
+    """Hand the registry to ``precis_geom.mol`` (precis-mcp). Since the split,
+    ``mol.generate`` / ``mol.lib`` / ``mol.cap`` no longer import this package:
+    they read ``precis_geom.mol._generators``, which is filled here, when this
+    package is imported (and loaded lazily through the ``se`` handler entry
+    point when nothing has registered yet)."""
+    try:
+        from precis_geom.mol import _generators
+    except ImportError:  # precis-mcp without the geom helpers: nothing to feed
+        return
+    from precis_se.atomic.generators.hexfold_spec import terminate_open_edges
+
+    _generators.register(GENERATORS, GeneratorError, terminate_open_edges)
+
+
+_register_with_geom()

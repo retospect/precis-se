@@ -1,0 +1,4 @@
+# The wrapper EXCLUDED lines of kind `se` that were in precis-mcp's
+# tests/data/mcpd_wrapper_exclusions.txt (a line is `kind verb argument reason`).
+# precis-mcp's parity test no longer sees this kind; this repository's does.
+se edit turn workbench chat turn stamped on the revision row; only the web workbench sends it
