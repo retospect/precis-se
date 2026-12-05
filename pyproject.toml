@@ -4,28 +4,195 @@ build-backend = "hatchling.build"
 
 [project]
 name = "precis-se"
-version = "0.0.1"
-description = "Structural envelope: mechanical and molecular designs for an assistant, as trees of blocks with ports and connections, with checks and fabrication output. A module of precis on mcp-dispatch; the code moves here from precis-mcp."
+version = "0.1.0.dev0"
+description = "Structural envelope: mechanical and molecular designs for an assistant, as trees of blocks with ports and connections, with checks and fabrication output. The `se` kind of precis, as a plugin package."
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.15"
 # the code comes from precis-mcp, which is GPL-3.0-or-later
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 authors = [{ name = "Reto Stamm", email = "reto@retostamm.com" }]
 keywords = ["mcp", "mcp-dispatch", "precis", "design", "cad", "mechanical"]
 classifiers = [
-    "Development Status :: 1 - Planning",
+    "Development Status :: 2 - Pre-Alpha",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
 ]
+dependencies = [
+    # The host. It brings `precis` (store, dispatch, the cad kernel, the
+    # block-tree spine, structure), `precis_web`, `precis_geom`,
+    # `precis_chain`, `precis_flow`, `precis_surface` and `hexfold`, all of
+    # which this package imports.
+    #
+    # NO LOWER BOUND YET, and that is a defect to close before 0.1.0 is
+    # released: every precis-mcp release so far still ships its own
+    # `precis_se` directory, so installing this wheel beside one of them puts
+    # two owners on the same files. The bound becomes the first precis-mcp
+    # release without the pcb and se kinds.
+    "precis-mcp",
+    # The call-form wrapper (`precis_se.mcpd.Se`) is an mcp-dispatch plugin
+    # class. Same range as precis-mcp.
+    "mcp-dispatch>=0.3.2,<0.4",
+    "numpy>=1.24",
+    "shapely>=2.0",
+    # Lazy at every use site (clearance hulls, the SIMP bridge, kinematics).
+    "scipy>=1.14",
+    # `persist` and the job types name psycopg types directly.
+    "psycopg>=3.3.6",
+]
+
+[project.optional-dependencies]
+# The pages under /se. `precis_se.web` imports fastapi and the `precis_web`
+# app modules; the kind itself runs without them.
+web = ["precis-mcp[web]"]
+# Nucleic-acid secondary-structure prediction for the chain domain's fold
+# checks (`precis_se.chain.fold`). ViennaRNA is a compiled extension and is
+# imported lazily: without it `fold_layout` raises `Unsupported` and the drc
+# view reports `chain_fold_unavailable`.
+chain = ["ViennaRNA>=2.7.2"]
+# A block bound to a pcb design: the board outline as an envelope
+# (`precis_se.board`) and the step export of a bound board
+# (`precis_se.persist`). Without precis-pcb those two paths refuse with a
+# message that names it; everything else works.
+pcb = ["precis-pcb"]
 
 [project.urls]
 Repository = "https://github.com/retospect/precis-se"
 Changelog = "https://github.com/retospect/precis-se/blob/main/CHANGELOG.md"
 
-# 0.0.1 holds no code: the wheel is its metadata, so that nothing in it can
-# shadow a package that precis-mcp still ships. The first module that moves
-# here replaces this with its package.
+# How precis finds this package. Each group is read by precis-mcp; nothing
+# in precis-mcp imports `precis_se` by name.
+[project.entry-points."precis.handlers"]
+se = "precis_se.handler:SeHandler"
+
+[project.entry-points."precis.job_types"]
+se_propose_atomic = "precis_se.atomic.propose:SPEC"
+# The enqueued half of realize(kind='se', strategy='simp').
+se_simp = "precis_se.simp_job:SPEC"
+# The enqueued half of realize(kind='se', strategy='manufacture').
+se_manufacture = "precis_se.manufacture_job:SPEC"
+# Relax of an assembled hexfold block on the compute group.
+hexfold_relax = "precis_se.hexfold_relax_job:SPEC"
+# The pocket realize loop's GFN2 candidate relaxes.
+se_pocket_realize = "precis_se.pocket_realize_job:SPEC"
+
+# The ledger namespace stays `precis_se`: its migrations are applied in
+# production under that name.
+[project.entry-points."precis.migrations"]
+precis_se = "precis_se.migrations"
+
+[project.entry-points."precis.skills"]
+precis_se = "precis_se.skills"
+
+[project.entry-points."precis.handle_codes"]
+se = "precis_se.handles"
+
+[project.entry-points."precis.mcpd_kinds"]
+se = "precis_se.mcpd:Se"
+
+[project.entry-points."precis.web"]
+se = "precis_se.web:register"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-xdist>=3.6",
+    "pytest-timeout>=2.3",
+    # the version precis-mcp formats with: the code came formatted by it
+    "ruff==0.17.3",
+]
+
 [tool.hatch.build.targets.wheel]
-bypass-selection = true
+packages = ["src/precis_se"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "src/",
+    "tests/",
+    "scripts/",
+    "docs/",
+    "*.md",
+    "pyproject.toml",
+    "LICENSE",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The database fixtures come from precis-mcp (`precis.testing`, loaded by
+# tests/conftest.py), which also declares the markers. `scripts/test` is the
+# way to run the suite: it brings up the test database and installs this
+# package beside a precis-mcp checkout.
+#
+# Same limits as precis-mcp: a hung test is killed after five minutes and the
+# stacks are dumped, so a hang cannot hold a gate slot for the length of the
+# wait. A test that needs longer carries its own `timeout` mark.
+timeout = 300
+timeout_method = "thread"
+faulthandler_timeout = 600
+
+# The rule set and its exceptions are precis-mcp's, so code moves between the
+# two repositories without a reformat.
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+force-exclude = true
+extend-exclude = ["scripts/test", "scripts/**/*.mjs"]
+
+[tool.ruff.format]
+exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "PLW1514", "S113"]
+preview = true
+explicit-preview-rules = true
+ignore = [
+    "B007",
+    "B008",
+    "B010",
+    "B905",
+    "E501",
+    "E741",
+    "RUF001",
+    "RUF002",
+    "RUF003",
+    "RUF005",
+    "RUF006",
+    "RUF012",
+    "RUF013",
+    "RUF043",
+    "SIM102",
+    "SIM103",
+    "SIM105",
+    "SIM108",
+    "SIM110",
+    "SIM117",
+    "UP036",
+]
+external = ["BLE001"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["B007", "E402", "E731", "E741", "F841", "RUF012", "RUF015", "RUF059", "S113", "UP036"]
+"src/**" = ["E402", "RUF059"]
+
+# precis-mcp's packages sort as first-party there (they live in its src/);
+# naming them here keeps the import blocks as they were written.
+[tool.ruff.lint.isort]
+known-first-party = [
+    "hexfold",
+    "precis",
+    "precis_bio",
+    "precis_chain",
+    "precis_chem",
+    "precis_diag",
+    "precis_estimate",
+    "precis_flow",
+    "precis_geom",
+    "precis_pathway",
+    "precis_pcb",
+    "precis_se",
+    "precis_surface",
+    "precis_web",
+    "precis_ws",
+    "tests",
+]
