@@ -115,11 +115,10 @@ from psycopg.types.json import Jsonb
 from precis.blocktree.types import TEMPLATE_SEP, parse_template_ref
 from precis.design.uids import mint_uids
 from precis.errors import NotFound
-from precis.pcb import export as pcb_export
 from precis.utils.file_id import nearest_slugs
 from precis_se import catalog
 from precis_se.atomic.vocab import ThreadingSpec
-from precis_se.board import BoardDerived, derive_board
+from precis_se.board import NEEDS_PCB, BoardDerived, derive_board, pcb_export_module
 from precis_se.bom import BomLine
 from precis_se.catalog import Derived
 from precis_se.chain.vocab import DomainSpec
@@ -1105,6 +1104,11 @@ def attach_boards(store: Any, tree: SeTree) -> None:
     ``pcb_features_list`` and ``DEFAULT_THICKNESS_MM``; the board-column
     half lands with pass A.
 
+    The board's profile is precis-pcb's (``precis_pcb.export``), an
+    optional dependency: without it every ``pcb``-bound block carries
+    :data:`precis_se.board.NEEDS_PCB` as its ``why_not``, so the views say
+    what is missing where the envelope would be.
+
     ``store`` may be a fake without the pcb ops; the pass no-ops then,
     same courtesy ``attach_catalog`` extends."""
     slugs = {
@@ -1112,18 +1116,26 @@ def attach_boards(store: Any, tree: SeTree) -> None:
         for node in tree.blocks.values()
         if node.bound_kind == "pcb" and node.bound
     }
-    if not slugs or not hasattr(store, "pcb_load"):
+    if not slugs:
         return
+    pcb_export = pcb_export_module()
     by_slug: dict[str, BoardDerived] = {}
-    for slug in sorted(slugs):
-        by_slug[slug] = _derive_board_one(store, slug)
+    if pcb_export is None:
+        for slug in slugs:
+            by_slug[slug] = BoardDerived(why_not=f"pcb {slug!r}: {NEEDS_PCB}")
+    elif not hasattr(store, "pcb_load"):
+        return
+    else:
+        for slug in sorted(slugs):
+            by_slug[slug] = _derive_board_one(store, slug, pcb_export)
     for node in tree.blocks.values():
         if node.bound_kind == "pcb" and node.bound:
             node.derived = by_slug.get(node.bound)
 
 
-def _derive_board_one(store: Any, slug: str) -> BoardDerived:
-    """One pcb slug → its board derivation, in metres."""
+def _derive_board_one(store: Any, slug: str, pcb_export: Any) -> BoardDerived:
+    """One pcb slug → its board derivation, in metres. ``pcb_export`` is
+    ``precis_pcb.export`` (:func:`precis_se.board.pcb_export_module`)."""
     ref = store.get_ref(kind="pcb", id=slug)
     if ref is None:
         return BoardDerived(why_not=f"pcb {slug!r} not found")

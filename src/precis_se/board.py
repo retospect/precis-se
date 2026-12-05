@@ -52,9 +52,35 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from precis.cad import dsl as cad_dsl
-from precis_geom import pcb_shape
 from precis_se import catalog
 from precis_se.ops import PortSpec
+
+#: Why a ``pcb``-bound block has no envelope when precis-pcb is not installed.
+#: The board shape (``precis_geom.pcb_shape``) and the board's mechanical
+#: profile (``precis_pcb.export``) ship in that package; precis-se names it as
+#: the optional dependency ``precis-se[pcb]``.
+NEEDS_PCB = (
+    "the pcb kind is not installed: a block bound to a pcb design needs "
+    "precis-pcb (pip install 'precis-se[pcb]')"
+)
+
+
+def pcb_shape_module() -> Any | None:
+    """``precis_geom.pcb_shape``, or ``None`` when precis-pcb is absent."""
+    try:
+        from precis_geom import pcb_shape
+    except ImportError:
+        return None
+    return pcb_shape
+
+
+def pcb_export_module() -> Any | None:
+    """``precis_pcb.export``, or ``None`` when precis-pcb is absent."""
+    try:
+        from precis_pcb import export
+    except ImportError:
+        return None
+    return export
 
 
 @dataclass(frozen=True)
@@ -107,12 +133,16 @@ def derive_board(
     degraded, still total.
 
     Never raises on shape: a profile with no outline and no placed parts
-    reports ``why_not`` instead of inventing a board. The caller
+    reports ``why_not`` instead of inventing a board, and so does every
+    profile when precis-pcb is not installed (:data:`NEEDS_PCB`). The caller
     (``persist.attach_boards``) owns the store failure modes — an
     unknown slug arrives as a ``why_not`` it minted itself."""
     details = {
         str(i.get("refdes")): {"footprint": i.get("footprint")} for i in instances or []
     }
+    pcb_shape = pcb_shape_module()
+    if pcb_shape is None:
+        return BoardDerived(why_not=NEEDS_PCB)
     shape = pcb_shape.derive_shape(profile, details=details)
     if shape.why_not is not None:
         return BoardDerived(why_not=shape.why_not)

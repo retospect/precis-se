@@ -17,12 +17,19 @@ from typing import Any
 
 import pytest
 
+# The whole file binds a block to a real pcb design, so it needs precis-pcb
+# (the optional dependency `precis-se[pcb]`). What a pcb-bound block does
+# without it is tests/test_se_pcb_absent.py.
+package_heights = pytest.importorskip(
+    "precis_pcb.package_heights",
+    reason="a block bound to a pcb design needs precis-pcb (precis-se[pcb])",
+)
+
 import precis_se.board as se_board
 from precis.cad import dsl as cad_dsl
 from precis.dispatch import Hub
-from precis.handlers.pcb import PcbHandler
-from precis.pcb import package_heights
 from precis.store import Store
+from precis_pcb.handler import PcbHandler
 from precis_se import drc as se_drc
 from precis_se import persist
 from precis_se.handler import SeHandler
