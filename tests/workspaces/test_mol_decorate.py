@@ -156,6 +156,21 @@ def test_decorate_cooh_every_third_open_out_site(prism: tuple) -> None:
     assert [f.split(":")[0] for f in new] == ["decorate.valence"] * 2
 
 
+def test_cap_after_decorate_keeps_sp2_chemistry(prism: tuple) -> None:
+    net, _xyz, g = prism
+    decorated = mol.decorate(g, "open & face:out & every:3", "COOH")
+    capped = mol.cap(decorated)
+    labels = list(g.scene.atoms)
+    deg: Counter[str] = Counter()
+    for b in capped.scene.bonds:
+        deg[b.i] += 1
+        deg[b.j] += 1
+    # no lattice carbon exceeds its sp2 three bonds: the Net's hybridization
+    # (invisible in the all-single-bond scene) steered the caps
+    assert max(deg[labels[a.ord]] for a in net.atoms if a.hyb == "sp2") <= 3
+    assert len(capped.scene.atoms) > len(decorated.scene.atoms) + 100
+
+
 def test_cap_after_decorate_takes_the_net_path_on_what_is_left(prism: tuple) -> None:
     """The Net survives decoration: ``cap`` places ``terminate_open_edges``'
     H on every edge atom the decoration did not bond to -- the skipped
@@ -194,6 +209,24 @@ def test_cap_after_decorate_takes_the_net_path_on_what_is_left(prism: tuple) -> 
     assert max(deg[labels[a.ord]] for a in net.atoms) <= 3
     # every pocket host was capped through the Net path
     assert all(got[la] >= 1 for la in _POCKETS)
+
+
+def test_skipped_pocket_reports_its_bond_range_contact(prism: tuple) -> None:
+    _net, _xyz, g = prism
+    out = mol.decorate(g, "open & face:out & every:3", group="COOH")
+    notes = {f.split()[1].rstrip(":"): f for f in out.findings}
+    # aC230's group would sit 1.1 A from the H the cap puts on aC49
+    assert "bond-range contact with the cap H of aC49" in notes["aC230"]
+    assert all("still leaves a" in f for f in notes.values())
+
+
+def test_decorated_capped_prism_checks_clean(prism: tuple) -> None:
+    from precis.structure import check as chem
+
+    _net, _xyz, g = prism
+    capped = mol.cap(mol.decorate(g, "open & face:out & every:3", group="COOH"))
+    errors = [f.rule for f in chem.check(capped) if f.severity == "error"]
+    assert errors == []
 
 
 # -- the wheel ----------------------------------------------------------------

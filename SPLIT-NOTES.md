@@ -251,7 +251,7 @@ file names. A test that passes without precis-se is a test of precis-mcp and
 stays there.
 
 167 test files came over with every test. 40 files held se tests and tests
-of precis-mcp side by side. Here they keep the se tests, 262 of 734 test
+of precis-mcp side by side. Here they keep the se tests, 276 of 734 test
 functions; precis-mcp keeps the others:
 
 | File | Tests at the import | Kept here |
@@ -286,9 +286,9 @@ functions; precis-mcp keeps the others:
 | `workspaces/test_import.py` | 43 | 42 |
 | `workspaces/test_inspect_atomic.py` | 19 | 10 |
 | `workspaces/test_mol_check.py` | 12 | 4 |
-| `workspaces/test_mol_decorate.py` | 27 | 7 |
+| `workspaces/test_mol_decorate.py` | 27 | 10 |
 | `workspaces/test_mol_examples.py` | 6 | 5 |
-| `workspaces/test_mol_relax.py` | 25 | 2 |
+| `workspaces/test_mol_relax.py` | 25 | 13 |
 | `workspaces/test_python_join.py` | 13 | 11 |
 | `workspaces/test_rays.py` | 24 | 15 |
 | `workspaces/test_rays_geom.py` | 5 | 1 |
@@ -296,6 +296,13 @@ functions; precis-mcp keeps the others:
 | `workspaces/test_steps.py` | 63 | 8 |
 | `workspaces/test_structure_eye.py` | 16 | 11 |
 | `workspaces/test_trace_schema3.py` | 10 | 2 |
+
+14 of the 276 came later than the others (3 in `test_mol_decorate.py`, 11
+in `test_mol_relax.py`). They call `mol.cap` of precis-mcp, which runs this
+package's terminator of open edges through the seam
+`precis_geom.mol._generators`, so they fail without precis-se. The first
+measurement missed them: a fixture that is set up once for the module ran
+the se code, and it was counted for one test only.
 
 Three more files changed in another way:
 
