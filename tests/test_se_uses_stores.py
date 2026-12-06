@@ -5,11 +5,11 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from mcp_dispatch_store import DirectoryStore, MemoryStore
 
 from precis.structure.importers.extxyz import extxyz_to_scene
 from precis_se import persist, rays
 from precis_se.design_documents import DocumentDesigns
-from precis_se.docstore import DirectoryStore, MemoryStore
 from tests.test_se_design_stores import _built, _new
 from tests.test_se_history_stores import backend as backend
 from tests.workspaces.test_rays import AXIS, FIXTURE

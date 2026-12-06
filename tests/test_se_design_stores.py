@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -25,6 +26,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from mcp_dispatch_store import DirectoryStore, RevisionConflict
 
 from precis.errors import BadInput, Conflict, NotFound
 from precis_se import persist
@@ -33,7 +35,6 @@ from precis_se.design_documents import (
     DocumentDesigns,
     DocumentHost,
 )
-from precis_se.docstore import DirectoryStore, RevisionConflict
 from precis_se.host import Host, NotSetUp, host_of
 from precis_se.ops import SeTree, apply_ops
 from tests._documents import LoggingStore
@@ -753,15 +754,15 @@ def test_a_new_design_that_is_half_written_leaves_an_id_nobody_has(
     whose id is handed out again."""
     documents = DirectoryStore(tmp_path)
     designs = DocumentHost(documents).designs
-    real = DirectoryStore._replace
+    replace_file = os.replace
 
-    def dies_after_the_index(path: Path, data: bytes) -> None:
-        if path.name != "index.json":
+    def dies_after_the_index(source: str, destination: Path) -> None:
+        if destination.name != "index.json":
             raise OSError("the disk is full")
-        real(path, data)
+        replace_file(source, destination)
 
     with monkeypatch.context() as patch:
-        patch.setattr(DirectoryStore, "_replace", staticmethod(dies_after_the_index))
+        patch.setattr(os, "replace", dies_after_the_index)
         with pytest.raises(OSError, match="the disk is full"):
             _new(designs, "box")
     assert documents.names() == ["designs/index.json"]

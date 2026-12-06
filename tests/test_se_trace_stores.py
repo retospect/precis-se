@@ -7,10 +7,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from mcp_dispatch_store import RevisionConflict
 
 from precis.dispatch import Hub
 from precis_se.design_documents import DocumentDesigns
-from precis_se.docstore import RevisionConflict
 from precis_se.handler import SeHandler
 from precis_se.ops import OP_TRACE_ROOT, apply_ops
 from tests.test_se_design_stores import _built, _new

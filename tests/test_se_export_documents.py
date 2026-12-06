@@ -28,6 +28,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from mcp_dispatch_store import BadName, DirectoryStore, MemoryStore, canonical_json
 from psycopg.types.json import Jsonb
 
 from precis.design import history
@@ -38,7 +39,6 @@ from precis_se import export_documents, persist
 from precis_se.cli import COMMANDS
 from precis_se.cli import se as se_cli
 from precis_se.design_documents import DocumentHost
-from precis_se.docstore import BadName, DirectoryStore, MemoryStore, canonical_json
 from precis_se.export_documents import (
     BY_ID,
     CATALOGUE,

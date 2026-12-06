@@ -4,7 +4,7 @@
 This module keeps it as one JSON document. It is written against
 :data:`precis_se.host.Documents` and nothing else, so whatever implements
 named documents keeps designs: a directory on disk
-(:class:`precis_se.docstore.DirectoryStore`), or records of a file type in
+(:class:`mcp_dispatch_store.DirectoryStore`), or records of a file type in
 a database.
 
 Layout under ``prefix`` (``designs`` unless said otherwise):
@@ -58,12 +58,12 @@ revision it expects. :meth:`DocumentDesigns.mutation` reads the design
 and yields a token. The operations that are given the token as ``tx=``
 work on the token's copy, and the copy is written once when the block
 ends, expecting the revision that was read. Another writer in between
-makes that write raise :class:`~precis_se.docstore.RevisionConflict`; an
+makes that write raise :class:`~mcp_dispatch_store.RevisionConflict`; an
 exception inside the block leaves the document as it was. Without a
 token each operation reads, changes and writes on its own.
 
 **The index is written first.** A new design is one unit of the document
-store (:meth:`~precis_se.docstore.DocumentStore.apply`): the index, the
+store (:meth:`~mcp_dispatch_store.DocumentStore.apply`): the index, the
 retired design of the slug moved aside, the design. A unit that is refused
 changes nothing, so a design that loses its slug to another writer uses up
 no id. On a store whose units are not atomic (a directory) a process can
@@ -77,7 +77,7 @@ and so that two designs saved at once do not wait on each other.
 **Where this store differs from the SQL store:**
 
 * A slug names a folder, so it must be one segment of a document name
-  (:func:`precis_se.docstore.check_name`): lower-case letters, digits,
+  (:func:`mcp_dispatch_store.check_name`): lower-case letters, digits,
   ``.``, ``_`` and ``-``, starting with a letter or a digit and not ending
   with a dot. The SQL store takes any text.
 * ``updated_at`` moves with every write of the design but one, the
@@ -112,13 +112,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, NamedTuple, TypeVar
 
-from psycopg.errors import ForeignKeyViolation
-
-from precis.errors import BadInput, Conflict, NotFound
-from precis_geom import trace_schema
-from precis_se import persist
-from precis_se.catalogue_documents import DocumentHexfold
-from precis_se.docstore import (
+from mcp_dispatch_store import (
     ANY,
     BadName,
     Delete,
@@ -129,6 +123,12 @@ from precis_se.docstore import (
     check_name,
     revision_of,
 )
+from psycopg.errors import ForeignKeyViolation
+
+from precis.errors import BadInput, Conflict, NotFound
+from precis_geom import trace_schema
+from precis_se import persist
+from precis_se.catalogue_documents import DocumentHexfold
 from precis_se.host import Documents, Host, NotSetUp
 from precis_se.ops import OP_TRACE_ROOT, SeTree
 

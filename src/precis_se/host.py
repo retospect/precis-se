@@ -15,7 +15,7 @@ Two hosts are meant:
 * **a host that keeps designs as documents**
   (:mod:`precis_se.design_documents`). Its design store is written against
   :data:`Documents`: named documents, each a relative path to JSON or to
-  bytes, with a revision (:mod:`precis_se.docstore`). A directory on disk
+  bytes, with a revision (:mod:`mcp_dispatch_store`). A directory on disk
   implements that, and records of a file type in a database can. A need
   such a host does not fill answers :class:`NotSetUp`.
 
@@ -63,8 +63,9 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+from mcp_dispatch_store import DocumentStore
+
 from precis.errors import Unsupported
-from precis_se.docstore import DocumentStore
 
 if TYPE_CHECKING:
     from precis.design.history import Branch, Checkpoint, Revision
@@ -850,5 +851,5 @@ def host_of(handle: Any) -> Host:
 #: Named documents with revisions: the whole of what
 #: :mod:`precis_se.design_documents` asks of the place where designs are
 #: kept. The interface, its errors and its two implementations (a directory,
-#: memory) are in :mod:`precis_se.docstore`.
+#: memory) are in :mod:`mcp_dispatch_store`.
 Documents = DocumentStore

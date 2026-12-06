@@ -9,11 +9,11 @@ from typing import Any
 
 import psycopg
 import pytest
+from mcp_dispatch_store import DirectoryStore, MemoryStore, RevisionConflict
 
 from precis.design.history import Branch, Checkpoint, Revision
 from precis_se import persist
 from precis_se.design_documents import DocumentHost
-from precis_se.docstore import DirectoryStore, MemoryStore, RevisionConflict
 from precis_se.host import Host, host_of
 from tests.test_se_design_stores import _built, _comparable, _new
 

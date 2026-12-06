@@ -64,7 +64,6 @@ src/precis_se/            the package
   catalogue_sql.py        hexfold catalogue rows in the SQL table
   catalogue_documents.py  hexfold catalogue rows as documents, one per environment
   scenario_presets.py     the three default scenarios and their service environments
-  docstore.py             named documents with revisions: in a directory, in memory
   export_documents.py     the designs of a database written as documents
   cli/                    the command `precis se export-documents`
   atomic/, chain/, enclosure/, flatpack/, properties/
@@ -97,7 +96,7 @@ retired, to a directory, in the layout that `precis_se.design_documents`
 reads. It is the copy to keep before the `se_*` tables are left behind: a
 document store goes on from it with no database.
 
-`precis_se.docstore` gives each document a SHA-256 revision taken from its
+`mcp-dispatch-store` gives each document a SHA-256 revision taken from its
 bytes or its canonical JSON. JSON strings and keys must be encodable as UTF-8.
 `versions(name)` lists held states newest first. `read(name, revision)` reads
 one, and `restore(name, revision, expect=...)` makes it current again.

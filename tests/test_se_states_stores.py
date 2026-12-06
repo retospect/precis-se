@@ -3,12 +3,12 @@
 from dataclasses import asdict, replace
 
 import pytest
+from mcp_dispatch_store import DirectoryStore, MemoryStore, RevisionConflict
 from psycopg.errors import ForeignKeyViolation, UniqueViolation
 
 from precis.design.scenarios import Scenario, ServiceEnvironment
 from precis.design.states import BlockState, StateError, Transition
 from precis_se.design_documents import DocumentHost
-from precis_se.docstore import DirectoryStore, MemoryStore, RevisionConflict
 from precis_se.host import host_of
 from precis_se.scenario_presets import SCENARIO_PRESETS
 from tests.test_se_design_stores import _new

@@ -634,8 +634,9 @@ def test_every_operation_of_the_tables_is_exercised() -> None:
 
 
 def test_jobs_and_models_fill_what_the_handle_can_reach() -> None:
+    from mcp_dispatch_store import MemoryStore
+
     from precis_se.design_documents import DocumentHost
-    from precis_se.docstore import MemoryStore
 
     store = Recorder()
     hub = Hub(store=store)
@@ -732,8 +733,9 @@ def test_ask_hands_on_the_request_and_returns_the_answer(with_ref, monkeypatch) 
 def test_a_hub_over_another_host_gives_that_host() -> None:
     """A hub whose store is a host of documents is not precis-mcp's: the
     host answers as it is, and queues no job through the hub."""
+    from mcp_dispatch_store import MemoryStore
+
     from precis_se.design_documents import DocumentHost
-    from precis_se.docstore import MemoryStore
 
     documents = DocumentHost(MemoryStore())
     assert host_of(Hub(store=documents)) is documents

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+The document store now comes from `mcp-dispatch-store` 0.1.0. The `docstore`
+module was removed from `precis_se`. Import its names from `mcp_dispatch_store`.
+A directory store now raises `TimeoutError` after waiting 30 seconds for another writer.
+
 The database export now writes design history, block states, workspace runs,
 op traces, the hexfold catalogue and the scenario library. Old saves and
 checkpoints can be listed. Their trees stay in the archive and cannot be

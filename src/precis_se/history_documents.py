@@ -14,13 +14,13 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
+from mcp_dispatch_store import DocumentMissing, Write
 from psycopg.errors import ForeignKeyViolation, UniqueViolation
 
 from precis.design.history import Branch, Checkpoint, Revision
 from precis.errors import BadInput
 from precis_se import persist
 from precis_se.design_documents import DocumentDesigns, _Mutation
-from precis_se.docstore import DocumentMissing, Write
 from precis_se.states_documents import copied_state_counts
 
 

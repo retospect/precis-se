@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from precis_se.docstore import Delete, MemoryStore, Restore, Write
+from mcp_dispatch_store import Delete, MemoryStore, Restore, Write
 
 
 class LoggingStore(MemoryStore):

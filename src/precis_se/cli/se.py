@@ -84,9 +84,10 @@ def _export_documents(args: argparse.Namespace) -> None:
     if not args.dry_run and not args.root:
         raise SystemExit("precis se export-documents: give --root DIR, or --dry-run")
 
+    from mcp_dispatch_store import BadName, DirectoryStore
+
     from precis.errors import Conflict
     from precis.store import Store
-    from precis_se.docstore import BadName, DirectoryStore
     from precis_se.export_documents import export, report_lines
 
     dsn = read_only_dsn(resolve_dsn(getattr(args, "database_url", None)))

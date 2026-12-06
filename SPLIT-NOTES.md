@@ -129,10 +129,10 @@ operation is named anywhere else; SQL is run in five modules (`persist.py`,
 - `precis_se.design_documents`: one JSON document per design, written
   against `precis_se.host.Documents` and nothing else.
 
-`Documents` is the interface for named documents, `DocumentStore` of
-`precis_se.docstore`: a name is a relative path of lower-case segments, a
-name that ends in `.json` is a JSON value and any other is bytes, and a
-document's revision is the lower-case SHA-256 hex digest of its bytes or
+`Documents` is the `DocumentStore` interface from `mcp-dispatch-store`.
+A name is a relative path of lower-case segments. A name ending in
+`.json` holds a JSON value. Any other name holds bytes. A document's
+revision is the lower-case SHA-256 hex digest of its bytes or
 its canonical JSON encoded as UTF-8. JSON string values and keys with
 surrogate code points are refused. A write or restore that would put
 `a` beside `a/b.json` is refused in every store, so that any set of
@@ -151,13 +151,14 @@ keeps earlier states, including a removal with revision `None`. Restoring
 the current revision checks the expectation and adds no entry.
 `DirectoryStore` keeps files under a root, with JSON spelled so that a
 diff shows a change. It has `history=False` and lists only the current
-file, with its modification time and no author.
+file, with its modification time and no author. It used to wait indefinitely
+for another writer. It now raises `TimeoutError` after waiting 30 seconds.
 
-The store module uses only the standard library. The two packages carry
-the same implementation and keep `tests/docstore_contract.py` identical
-byte for byte. Here its 22 rules run against both stores and the logging
-store used by the design tests. A store over database records can use the
-same interface by taking the revision from the content of each record.
+The store package uses only the standard library and carries its own
+contract, `mcp_dispatch_store.testing.check_store`; the copy of the
+contract this package kept beside precis-pcb's is gone. Here it runs against the memory store, the directory store and the
+logging store used by the design tests. A store over database records can
+use the same interface by taking the revision from the content of each record.
 
 A new design is one unit: the index, the retired design of the slug moved
 aside, the design. The index goes first because it hands out the ids: on
@@ -427,8 +428,9 @@ handler that reads only a tree fails the test.
   driver for a caller's mistake (a design or a parent that does not exist,
   an envelope revision copied twice), the document side raises the same
   class, so a caller that catches it works on either; the classes become
-  the package's own when the SQL side goes. The store over records of a database is in
-  precis-mcp (`precis.docstore`), after its release 9.0.1; nothing here
+  the package's own when the SQL side goes. The memory and directory stores
+  come from `mcp-dispatch-store`. The store over database records is in
+  precis-mcp (`precis.docstore`) after its release 9.0.1. Nothing here
   uses it yet.
 - **The handler asks a host in most of what it does.** The views that
   read only a tree are in `tree_views.py` (see below). The class

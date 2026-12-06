@@ -6,11 +6,11 @@ import json
 from datetime import datetime, timedelta
 
 import pytest
+from mcp_dispatch_store import MemoryStore, Write
 
 from precis.design.states import BlockState, Transition
 from precis_se.archive_documents import catalogue_document, converted, scenario_document
 from precis_se.design_documents import DocumentHost
-from precis_se.docstore import MemoryStore, Write
 from precis_se.ops import OP_TRACE_ROOT
 from tests.test_se_trace_stores import _run
 

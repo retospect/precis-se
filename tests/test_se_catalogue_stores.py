@@ -6,11 +6,11 @@ from dataclasses import replace
 from datetime import datetime
 
 import pytest
+from mcp_dispatch_store import DirectoryStore, MemoryStore
 
 from hexfold import catalogue as hx
 from precis_se.atomic.catalogue import DbCatalogueStore, for_store, readonly_for_store
 from precis_se.design_documents import DocumentHost
-from precis_se.docstore import DirectoryStore, MemoryStore
 from precis_se.host import host_of
 from tests.test_se_atomic_catalogue import _measured_z, _pinned_z_stick
 from tests.test_se_design_stores import _new

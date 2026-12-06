@@ -12,7 +12,8 @@ from datetime import datetime
 from pathlib import PurePosixPath
 from typing import Any
 
-from precis_se.docstore import ANY, DocumentMissing, RevisionConflict, Write
+from mcp_dispatch_store import ANY, DocumentMissing, RevisionConflict, Write
+
 from precis_se.host import Documents, Tx
 
 

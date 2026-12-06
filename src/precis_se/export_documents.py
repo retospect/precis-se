@@ -2,7 +2,7 @@
 
 :mod:`precis_se.persist` keeps a design as rows of the ``se_*`` tables.
 :func:`export` writes every se design of a database, live and retired, to
-named documents (:mod:`precis_se.docstore`), so that
+named documents (:mod:`mcp_dispatch_store`), so that
 :class:`precis_se.design_documents.DocumentDesigns` keeps the designs from
 then on with no database beside it. It reads in one read-only transaction
 that sees one state of the database, and it writes nothing there.
@@ -90,13 +90,13 @@ from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any, Final
 
+from mcp_dispatch_store import ANY, BadName, DocumentStore, Write, check_name
 from psycopg import sql
 
 from precis.errors import Conflict
 from precis.utils.handle_registry import try_format
 from precis_se import archive_documents, persist
 from precis_se.design_documents import DESIGN_FORMAT, INDEX_FORMAT, is_slug
-from precis_se.docstore import ANY, BadName, DocumentStore, Write, check_name
 
 EXPORT_FORMAT: Final = "se-export/1"
 
@@ -646,7 +646,7 @@ def export(
 
     :class:`precis.errors.Conflict` when the place already has documents
     in the designs folder, the archive, the shared catalogue or the scenario library.
-    :class:`precis_se.docstore.BadName` for a ``prefix`` that is no name,
+    :class:`mcp_dispatch_store.BadName` for a ``prefix`` that is no name,
     or that is ``archive`` or under it, where the export keeps what
     belongs to no design.
     """
