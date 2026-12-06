@@ -10,16 +10,12 @@ from __future__ import annotations
 
 import struct
 from contextlib import nullcontext
+from heapq import nsmallest
 from typing import Any, cast
 
 from psycopg import Connection
 from psycopg.rows import dict_row
 
-from precis.store._structure_completion import (
-    COMPLETION_COLUMNS,
-    completion_from_row,
-    decode_json,
-)
 from precis.structure.completion import (
     completion_digest,
     completion_envelope,
@@ -27,7 +23,11 @@ from precis.structure.completion import (
 )
 from precis.structure.completion_codec import CodecError, dumps_wire
 from precis.structure.completion_identity import InvalidGeometry, exact_token, integer
-from precis.structure.completion_types import SeCompletionSnapshot
+from precis.structure.completion_types import (
+    SeBlockCompletionInput,
+    SeCompletionSnapshot,
+    SePortBinding,
+)
 from precis_se.host import host_of
 
 MAX_BLOCKS = 256
@@ -37,6 +37,12 @@ SE_ARGS = frozenset({"shown_design_token"})
 def se_completion_snapshot(
     store: Any, ref_id: int, *, conn: Connection | None = None
 ) -> SeCompletionSnapshot | None:
+    from precis.store._structure_completion import (
+        COMPLETION_COLUMNS,
+        completion_from_row,
+        decode_json,
+    )
+
     integer(ref_id, minimum=1)
     sql = (
         """
@@ -253,6 +259,130 @@ def se_completion_snapshot(
     )
 
 
+def _has_structure_binding(block: dict[str, Any]) -> bool:
+    return bool(block.get("bound_kind") == "structure" and block.get("bound")) or any(
+        p.get("bound_design") for p in (block.get("ports") or {}).values()
+    )
+
+
+def _document_block(
+    block: dict[str, Any], uids: dict[str, int]
+) -> SeBlockCompletionInput:
+    kind, bound = block.get("bound_kind"), block.get("bound")
+    dangling = _has_structure_binding(block)
+    unexpanded = bool(block.get("template") or block.get("array"))
+    applicability = (
+        "unknown"
+        if unexpanded
+        else "atomistic"
+        if dangling or kind == "structure" or block.get("mode") == "atomic"
+        else "non-atomistic"
+        if kind in ("cad", "component", "part", "pcb") and bound
+        else "unknown"
+    )
+    ports: list[SePortBinding] = [
+        {
+            "row_id": position,
+            "name": name,
+            "bound_design": port.get("bound_design"),
+            "bound_atom": port.get("bound_atom"),
+            "axis_atom": port.get("axis_atom"),
+            "phase_atom": port.get("phase_atom"),
+            "resolved_structure_id": None,
+        }
+        for position, (name, port) in enumerate(
+            sorted((block.get("ports") or {}).items()), start=1
+        )
+    ]
+    return {
+        "block_uid": block["uid"],
+        "row_id": block["uid"],
+        "name": block["name"],
+        "parent_uid": uids.get(block["parent"]) if block.get("parent") else None,
+        "applicability": applicability,
+        "applicability_reason": "template-or-array-not-expanded"
+        if unexpanded
+        else None,
+        "bound_kind": kind,
+        "bound_design": bound,
+        "port_bindings": ports,
+        "resolved_structure_id": None,
+        "binding_status": "dangling"
+        if dangling
+        else "not-applicable"
+        if applicability == "non-atomistic"
+        else "unknown",
+        "binding_token": None,
+        "geometry": None,
+        "completion": None,
+        "hidden": None,
+        "isolated": None,
+    }
+
+
+def snapshot_from_document(
+    ref_id: int, body: dict[str, Any], revision: str
+) -> SeCompletionSnapshot | None:
+    """Capture a live design from the body and content revision of one read.
+
+    Order blocks by uid where SQL orders by row id. A block's row id is
+    its uid. A port's row id is its one-based position among the sorted
+    port names in its block.
+    The design token binds the host id to the revision of the whole document.
+    The numeric design revision, as in SQL, is the version in the metadata.
+    """
+    if not body or body.get("retired_at") is not None:
+        return None
+    rows = (body.get("tree") or {}).get("blocks") or []
+    snapshot: SeCompletionSnapshot = {
+        "format": 1,
+        "latest_design": None,
+        "design": None,
+        "reason_codes": [],
+        "complete_inventory": False,
+        # One read captures one live state, the document equivalent of the
+        # schema's single-statement consistency and live-statement source.
+        "snapshot_consistency": "single-statement",
+        "blocks": [],
+    }
+    reasons = snapshot["reason_codes"]
+    if any(_has_structure_binding(block) for block in rows):
+        reasons.append("structure-bindings-unresolved")
+    try:
+        selected = nsmallest(
+            MAX_BLOCKS + 1, rows, key=lambda b: integer(b.get("uid"), minimum=1)
+        )
+        if len({b["uid"] for b in selected}) != len(selected):
+            raise InvalidGeometry("duplicate block UID")
+    except InvalidGeometry:
+        reasons.append("invalid-block-identity")
+        return snapshot
+    uids = {b["name"]: b["uid"] for b in selected}
+    snapshot["blocks"] = [_document_block(b, uids) for b in selected]
+    if len(selected) > MAX_BLOCKS:
+        reasons.append("block-inventory-exceeds-read-budget")
+        return snapshot
+    meta = body.get("meta")
+    version = meta.get("version") if isinstance(meta, dict) else None
+    try:
+        if version is not None:
+            integer(version, minimum=0)
+        token = exact_token(
+            "se.design", {"ref_id": ref_id, "document_revision": revision}
+        )
+    except (CodecError, InvalidGeometry):
+        reasons.append("invalid-design-identity")
+        return snapshot
+    snapshot["latest_design"] = snapshot["design"] = {
+        "ref_id": ref_id,
+        "revision": version,
+        "source": "live-statement",
+        "token": token,
+    }
+    snapshot["complete_inventory"] = True
+    return snapshot
+
+
 def read_se_completion(
     store: Any, ref_id: int, args: dict[str, Any], *, digest: bool = False
 ) -> str | None:
@@ -268,4 +398,9 @@ def read_se_completion(
     return completion_digest(envelope) if digest else dumps_wire(envelope)
 
 
-__all__ = ["read_se_completion", "se_completion_envelope", "se_completion_snapshot"]
+__all__ = [
+    "read_se_completion",
+    "se_completion_envelope",
+    "se_completion_snapshot",
+    "snapshot_from_document",
+]

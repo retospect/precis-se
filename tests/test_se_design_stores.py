@@ -810,7 +810,6 @@ def test_a_write_under_a_mutation_makes_it_fail_and_wins() -> None:
 
 def test_what_the_document_store_refuses() -> None:
     designs = _documents_store()
-    ref_id = _new(designs, "box")
     slugs = (
         "../box",
         "a/b",
@@ -827,11 +826,14 @@ def test_what_the_document_store_refuses() -> None:
             _new(designs, slug)
         assert designs.find(slug) is None
     assert designs.fills(
-        "load", "save", "creation", "reference", "mutation", "overview"
+        "load",
+        "save",
+        "creation",
+        "reference",
+        "mutation",
+        "overview",
+        "completion_snapshot",
     )
-    assert not designs.fills("completion_snapshot")
-    with pytest.raises(NotSetUp, match="completion_snapshot is not set up"):
-        designs.completion_snapshot(ref_id)
 
 
 def test_a_retired_design_keeps_the_tree_it_had() -> None:

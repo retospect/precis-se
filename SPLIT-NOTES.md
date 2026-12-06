@@ -293,8 +293,10 @@ knows of no structure and names none.
 
 The docstring of `precis_se.design_documents` lists where the document
 store differs and what it does not keep: the uid of a block
-of another design that a template names, the completion snapshot, and a
-unit of work over more than one design. The search index is the host's: it
+of another design that a template names, structure completion state, and a
+unit of work over more than one design. Its completion snapshot reads one
+revision of the design document and marks structure bindings on blocks and
+ports as dangling. The search index is the host's: it
 reads the card that `describe` hands it.
 
 ### The export of the SQL store
@@ -453,7 +455,7 @@ handler that reads only a tree fails the test.
   `precis.errors` (47), and the rest listed under "What stayed in
   precis-mcp and this package needs".
 - **A host of documents keeps designs, history, states and the hexfold catalogue.** `DocumentHost`
-  fills `designs` apart from the completion snapshot, and all 13 operations
+  fills all of `designs` and all 13 operations
   of each of `history` and `states`. It fills all three operations of `hexfold`.
   Its creation and mutation units cover the design, its history, its traces,
   the states of its blocks and its scenario. A workspace import with code

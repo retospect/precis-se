@@ -60,8 +60,6 @@ has, and two designs made at once do not refuse each other.
 
 * the uid of a block of *another* design that a template names: when that
   block is relabelled there, the reference here dangles;
-* :meth:`~precis_se.host.Designs.completion_snapshot`, which answers
-  :class:`~precis_se.host.NotSetUp`;
 * structures: their records are the host's. :meth:`DocumentDesigns.retire`
   writes the design first and then retires, through the host's records
   and in a call each, the structures no other live design binds; the SQL
@@ -97,10 +95,11 @@ from mcp_dispatch_store import (
 from psycopg.errors import ForeignKeyViolation
 
 from precis.errors import BadInput, Conflict, NotFound
+from precis.structure.completion_types import SeCompletionSnapshot
 from precis_geom import trace_schema
 from precis_se import persist
 from precis_se.catalogue_documents import DocumentHexfold
-from precis_se.host import Described, Documents, Host, NotSetUp
+from precis_se.host import Described, Documents, Host
 from precis_se.ops import OP_TRACE_ROOT, SeBlock, SeTree
 
 INDEX_FORMAT: Final = "se-designs/2"
@@ -139,6 +138,7 @@ _FILLED: Final = frozenset(
         "slug_of",
         "block_uids",
         "overview",
+        "completion_snapshot",
     }
 )
 
@@ -779,11 +779,18 @@ class DocumentDesigns:
             )
         return rows
 
-    def completion_snapshot(self, ref_id: int, *, tx: Any = None) -> Any:
-        raise NotSetUp(
-            "a document store of designs has no completion snapshot: "
-            "designs.completion_snapshot is not set up"
-        )
+    def completion_snapshot(
+        self, ref_id: int, *, tx: _Mutation | None = None
+    ) -> SeCompletionSnapshot | None:
+        from precis_se.completion import snapshot_from_document
+
+        unit = self._view(ref_id, tx)
+        kept = unit.kept
+        if kept is None:
+            return None
+        revision = revision_of(kept.body) if unit.changed else kept.revision
+        assert revision is not None
+        return snapshot_from_document(ref_id, kept.body, revision)
 
     # ── the tree ─────────────────────────────────────────────────────────
 

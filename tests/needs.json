@@ -1722,6 +1722,15 @@
    "test_the_two_stores_name_the_same_provenance"
   ]
  },
+ "tests/test_se_document_completion.py": {
+  "kernel": [
+   "test_document_snapshot_inventory_budget_and_uid_order",
+   "test_invalid_or_duplicate_document_uid",
+   "test_snapshot_reads_one_revision_and_sees_staged_edits",
+   "test_sql_and_document_snapshots_of_the_same_saves",
+   "test_unresolved_structure_binding_reaches_the_envelope_and_digest"
+  ]
+ },
  "tests/test_se_dtree_hints.py": {
   "host": [
    "test_finish_gate_clean_design_silent",

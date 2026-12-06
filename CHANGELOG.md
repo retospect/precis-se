@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Document hosts now return a design's completion snapshot and digest from
+one revision of its design document. A structure binding on a block or port
+appears as dangling in the snapshot with the reason `structure-bindings-unresolved`.
+
 Workspace imports now compute the tree, ray digests and file changes before
 writing. Dry runs preview both design and fork targets without writing.
 A real import writes the hosting records first, then saves the tree, scenario,

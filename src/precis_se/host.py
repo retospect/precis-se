@@ -260,10 +260,10 @@ class Designs(Need, Protocol):
         ...
 
     def completion_snapshot(self, ref_id: int, *, tx: Tx | None = None) -> Any:
-        """The blocks of a design, what they bind and the state of the
-        bound structures, captured at one moment
-        (:mod:`precis_se.completion`); ``None`` when there is no such live
-        design."""
+        """Capture a live design's blocks and bindings, or return ``None``
+        when there is no such live design. The SQL store includes bound
+        structures' completion state in the same statement. The document
+        store reads one design revision and marks structure bindings dangling."""
         ...
 
 
