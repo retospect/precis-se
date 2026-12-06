@@ -28,6 +28,7 @@ from mcp_dispatch_store.testing import check_store
 
 from precis_se import host
 from tests._documents import LoggingStore
+from tests._things import ThingStore
 
 
 def _factory(kind: str, tmp_path: Path) -> Callable[[], DocumentStore]:
@@ -61,7 +62,10 @@ def test_check_store_holds_a_store_to_every_rule(
 
 
 def test_the_documents_of_a_host_are_this_interface() -> None:
-    assert host.Documents is DocumentStore
+    bare = MemoryStore()
+    assert isinstance(bare, DocumentStore)
+    assert not isinstance(bare, host.Documents)
+    assert isinstance(ThingStore(bare), host.Documents)
 
 
 def test_every_store_is_a_document_store(make: Callable[[], DocumentStore]) -> None:

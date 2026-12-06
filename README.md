@@ -133,6 +133,13 @@ archive/rows/se_hexfold_catalogue.json   the catalogue, whole
 archive/export.json                what was exported: counts, tables, what was left out
 ```
 
+This is the layout of a database installation, with the number of every
+design. `precis_se.load_documents.converted` turns it into the layout the
+document store reads, where the host gives the numbers: `design.json` loses
+its number and gains an identity, a displaced design goes to
+`designs/by-id/retired-<identity>.json`, and a branch names its parent by
+path. The archives are not loaded.
+
 The tables are the `se_*` tables of this package and the `design_*` tables
 of precis-mcp. A link names its other end by handle and title; the other
 record is not exported. The side folder of a design is its slug, or

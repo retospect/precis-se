@@ -269,18 +269,9 @@ class DocumentHistory:
         if label in unit.snapshots:
             _, body = unit.snapshots[label]
         else:
-            paths = [unit.kept.path]
-            if not unit.kept.path.endswith("/design.json"):
-                # Before the design gave up its slug, its saves named the
-                # original design.json. Held states stay under that name.
-                paths.append(unit.kept.path.rsplit("/", 1)[0] + "/design.json")
-            for path in paths:
-                try:
-                    body = unit.documents.read(path, state).json
-                    break
-                except DocumentMissing:
-                    continue
-            else:
+            try:
+                body = unit.documents.read(unit.kept.path, state).json
+            except DocumentMissing:
                 return None
         payload = persist.tree_to_json(self.designs._tree(ref_id, body))
         return replace(_checkpoint(ref_id, label, row), payload=payload)
@@ -296,14 +287,6 @@ class DocumentHistory:
                 labels[f"rev-{n}"] = row
         checkpoints = [_checkpoint(ref_id, label, row) for label, row in labels.items()]
         return sorted(checkpoints, key=lambda cp: (cp.created_at, cp.id), reverse=True)
-
-    def _owners(self) -> dict[str, list[int]]:
-        """The ids assigned to each slug, in the order it changed hands."""
-        owners: dict[str, list[int]] = {}
-        folders = self.designs._index()[0]["folders"]
-        for ref_id in sorted(map(int, folders)):
-            owners.setdefault(folders[str(ref_id)], []).append(ref_id)
-        return owners
 
     def record_branch(
         self,
@@ -324,17 +307,35 @@ class DocumentHistory:
                 "is a tree browser with extra steps"
             )
         with self.designs._writing(ref_id, tx) as unit:
-            owners = self._owners()
-            parent_slug = None
-            generation = 0
+            parent = None
+            parent_identity = None
             if parent_ref_id is not None:
-                parent = self.designs._view(parent_ref_id, unit)
-                if parent.kept is None:
+                slug = unit.documents.slug_of(parent_ref_id)
+                if slug is None:
                     raise ForeignKeyViolation(
                         f"parent design {parent_ref_id} not found"
                     )
-                parent_slug = parent.kept.path.split("/")[-2]
-                generation = owners[parent_slug].index(parent_ref_id)
+                path = self.designs._design_path(slug)
+                if parent_ref_id == ref_id:
+                    assert unit.kept is not None
+                    revision = unit.kept.revision
+                    parent_identity = unit.kept.body.get("identity")
+                else:
+                    if tx is None:
+                        revision = unit.documents.revision(path)
+                        try:
+                            found = unit.documents.read(path, revision)
+                        except DocumentMissing:
+                            found = None
+                    else:
+                        found = unit.read(path)
+                        revision = found.revision if found else None
+                    if found is None or unit.documents.thing(slug) != parent_ref_id:
+                        raise ForeignKeyViolation(
+                            f"parent design {parent_ref_id} not found"
+                        )
+                    parent_identity = found.json.get("identity")
+                parent = {"path": path, "revision": revision}
             if (
                 parent_branch_id is not None
                 and self.get_branch(parent_branch_id, tx=unit) is None
@@ -343,10 +344,8 @@ class DocumentHistory:
             history = _history(unit)
             previous = history["branch"]
             row = dict(
-                id=ref_id,
                 reason=reason,
-                parent_slug=parent_slug,
-                parent_branch_id=parent_branch_id,
+                parent=parent,
                 headline=deepcopy(headline or {}),
                 set_by=set_by,
                 envelope_revision=(
@@ -358,23 +357,50 @@ class DocumentHistory:
                 if previous
                 else self.designs._now().isoformat(),
             )
-            if generation:
-                row["parent_generation"] = generation
+            if parent_identity is not None:
+                # A directory can discard the pinned revision after a header edit.
+                row["parent_identity"] = parent_identity
             history["branch"] = row
             _write_history(unit, history)
-            return self._branch(row, owners)
+            return self._branch(ref_id, row, unit)
 
-    @staticmethod
-    def _branch(row: dict[str, Any], owners: dict[str, list[int]]) -> Branch:
-        slug = row["parent_slug"]
-        parent_id = (
-            owners[slug][row.get("parent_generation", 0)] if slug is not None else None
-        )
+    def _parent(self, row: dict[str, Any], tx: _Mutation | None) -> _Mutation | None:
+        parent = row["parent"]
+        if not parent:
+            return None
+        path = parent["path"]
+        slug = self.designs.namespace.design_of(path)
+        if slug is None or path != self.designs._design_path(slug):
+            return None
+        number = self.designs._documents.thing(slug)
+        if number is None:
+            return None
+        owner = self.designs._view(number, tx)
+        if owner.kept is None or owner.kept.path != path:
+            return None
+        identity = row.get("parent_identity")
+        if identity is not None:
+            return owner if identity == owner.kept.body.get("identity") else None
+        revision = parent["revision"]
+        if revision is None or revision == owner.kept.revision:
+            return owner
+        try:
+            original = owner.documents.read(path, revision)
+        except DocumentMissing:
+            return None
+        if original.json.get("identity") == owner.kept.body.get("identity"):
+            return owner
+        return None
+
+    def _branch(self, ref_id: int, row: dict[str, Any], tx: _Mutation | None) -> Branch:
+        parent = self._parent(row, tx)
         return Branch(
-            id=row["id"],
-            ref_id=row["id"],
-            parent_ref_id=parent_id,
-            parent_branch_id=row["parent_branch_id"],
+            id=ref_id,
+            ref_id=ref_id,
+            parent_ref_id=parent.ref_id if parent else None,
+            parent_branch_id=parent.ref_id
+            if parent and _history(parent)["branch"]
+            else None,
             reason=row["reason"],
             headline=deepcopy(row["headline"]),
             envelope_revision=row["envelope_revision"],
@@ -384,29 +410,30 @@ class DocumentHistory:
 
     def get_branch(self, ref_id: int, *, tx: _Mutation | None = None) -> Branch | None:
         row = _history(self.designs._view(ref_id, tx))["branch"]
-        return self._branch(row, self._owners()) if row else None
+        return self._branch(ref_id, row, tx) if row else None
 
     def list_branches(
         self, *, parent_ref_id: int | None = None, tx: _Mutation | None = None
     ) -> list[Branch]:
-        # Read the index once. Only the small ledgers need to be opened.
-        owners = self._owners()
-        folders = set()
-        for slug, ids in owners.items():
-            current = f"{self.designs._prefix}/{slug}"
-            folders.add(current)
-            folders.update(f"{current}/retired-{ref_id}" for ref_id in ids)
+        namespace = self.designs.namespace
+        names = set(self.designs._documents.names(namespace.prefix + "/"))
+        if tx is not None:
+            names.update(tx.writes)
         branches = []
-        for folder in folders:
-            if tx is not None and tx.kept is not None and folder == tx.folder:
-                row = _history(tx)["branch"]
-            else:
-                found = self.designs._at(f"{folder}/history.json")
-                row = found.body["branch"] if found is not None else None
-            if row is not None:
-                branch = self._branch(row, owners)
-                if parent_ref_id is None or branch.parent_ref_id == parent_ref_id:
-                    branches.append(branch)
+        for name in names:
+            if not name.endswith("/history.json"):
+                continue
+            slug = namespace.design_of(name)
+            if slug is None or name != f"{namespace.prefix}/{slug}/history.json":
+                continue
+            number = self.designs._documents.thing(slug)
+            if number is None:
+                continue
+            branch = self.get_branch(number, tx=tx)
+            if branch and (
+                parent_ref_id is None or branch.parent_ref_id == parent_ref_id
+            ):
+                branches.append(branch)
         return sorted(
             branches, key=lambda branch: (branch.created_at, branch.id), reverse=True
         )

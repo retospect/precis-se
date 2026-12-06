@@ -10,8 +10,9 @@ from mcp_dispatch_store import MemoryStore, Write
 
 from precis.design.states import BlockState, Transition
 from precis_se.archive_documents import catalogue_document, converted, scenario_document
-from precis_se.design_documents import DocumentHost
+from precis_se.design_documents import DocumentHost, SeNamespace
 from precis_se.ops import OP_TRACE_ROOT
+from tests._things import ThingStore, loaded
 from tests.test_se_trace_stores import _run
 
 AT = "2024-01-02T03:04:05+00:00"
@@ -298,7 +299,9 @@ def test_shared_library_keeps_scenario_and_environment_fields_and_sql_order():
     assert "created_at" not in rows[1]["service_environment"]
     store = MemoryStore()
     store.write_json("a/scenarios.json", {"format": 1, "scenarios": rows}, expect=None)
-    library = DocumentHost(store, prefix="a/designs").states.list_scenarios()
+    library = DocumentHost(
+        ThingStore(store, SeNamespace("a/designs")), prefix="a/designs"
+    ).states.list_scenarios()
     assert [s.scenario_id for s in library] == ["few", "many", "unused"]
     assert library[0].service_environment.chemical_exposure == ()
     assert library[-1].service_environment is None
@@ -419,9 +422,24 @@ def test_archive_only_counts_payloads_rows_and_field_chunks():
 
 def test_document_host_reads_the_export_and_continues_history():
     store = MemoryStore()
-    host = DocumentHost(store)
-    parent = host.designs.create(slug="base", title="Base", meta={}).id
-    ref = host.designs.create(slug="axle", title="Axle", meta={}).id
+    parent, ref = 1, 2
+    folders = {parent: "base", ref: "axle"}
+    store.write_json(
+        "designs/index.json",
+        {
+            "format": "se-designs/1",
+            "next_uid": 10,
+            "next_id": 3,
+            "folders": {str(n): slug for n, slug in folders.items()},
+        },
+        expect=None,
+    )
+    for n, slug in folders.items():
+        store.write_json(
+            f"designs/{slug}/design.json",
+            {"format": "se-design/1", "id": n, "slug": slug, "title": slug.title()},
+            expect=None,
+        )
     docs, _ = converted(
         folder=FOLDER,
         ref_id=ref,
@@ -465,6 +483,7 @@ def test_document_host_reads_the_export_and_continues_history():
     }
     store.apply([Write(name, body, expect=None) for name, body in docs.items()])
 
+    host = loaded(store)
     history = host.history
     (rev,) = history.list_revisions(ref)
     assert rev == history.revision(ref, 1)

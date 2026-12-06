@@ -1,50 +1,22 @@
 """The designs kept as named documents: the second store of designs.
 
 :mod:`precis_se.persist` keeps a design as rows of the ``se_*`` tables.
-This module keeps it as one JSON document. It is written against
-:data:`precis_se.host.Documents` and nothing else, so whatever implements
-named documents keeps designs: a directory on disk
-(:class:`mcp_dispatch_store.DirectoryStore`), or records of a file type in
-a database.
+This store writes revisioned JSON and byte documents. The host gives each
+design its number and keeps its thing current through :data:`NAMESPACE`.
 
-Layout under ``prefix`` (``designs`` unless said otherwise):
+Under ``prefix`` (by default ``designs``), ``index.json`` holds the format
+and the next block uid. Each ``<slug>/design.json`` holds the identity,
+slug, title, meta, timestamps, searchable card and live block tree. A
+retired design keeps its last tree in ``retired_tree``. When a new design
+claims the slug the retired document moves to ``by-id/retired-<identity>.json``
+with ``slug_was`` recording the former slug.
 
-``<prefix>/index.json``
-    ``{"format", "next_id", "next_uid", "folders": {"<id>": "<slug>"}}``:
-    the next id of a design, the next uid of a block, and the folder of
-    every id handed out, which is the slug the design was made with.
-``<prefix>/<slug>/design.json``
-    The design of that slug: the live one, or the one retired last when
-    none is live. ``{"format", "id", "slug", "title", "meta",
-    "created_at", "updated_at", "retired_at", "card", "tree",
-    "retired_tree"}``. ``tree`` is the live block tree in the form
-    :func:`precis_se.persist.saved_json` gives it, ``card`` the search
-    text of the design, ``retired_tree`` the tree a retired design had.
-``<prefix>/<slug>/retired-<id>.json``
-    A retired design whose slug a later design took. Its ``slug`` is
-    ``null`` from then on, as the SQL store has it, and ``slug_was`` says
-    what it was.
-
-The design's op trace is in ``traces/op.json``. Each workspace import
-keeps its manifest and trace in ``traces/runs/<n>.json``.
-
-A design's revisions, named checkpoints, envelope log and branch are
-kept beside it by :mod:`precis_se.history_documents`. Its block states and
-scenario are kept there by :mod:`precis_se.states_documents`. If its slug is
-taken again, these documents and the traces move into ``retired-<id>/``
-in that folder.
-An earlier state of the design itself stays at the name it was saved at.
-
-:mod:`precis_se.catalogue_documents` keeps the shared hexfold catalogue
-beside the designs folder, one document per environment hash.
-
-**Designs that come from the SQL store.**
-:mod:`precis_se.export_documents` writes the designs of a database into
-this layout, each with the id it had. A retired design that had lost its
-slug there is at ``<prefix>/by-id/retired-<id>.json``: the index names
-that folder for its id, and it is found by its id as any retired design
-is. Beside the designs of a folder the export leaves ``archive/<id>/``
-with the rows the design had. This store does not read the archives.
+Beside each design are its history, revisions, states and traces. Op traces
+live in ``traces/op.json`` and workspace runs in ``traces/runs/<n>.json``.
+On slug reuse the side documents move to ``by-id/retired-<identity>/``.
+The catalogue and scenario library are shared, beside the designs prefix.
+:mod:`precis_se.load_documents` converts version 1 database exports to this
+layout and leaves their archives in the source.
 
 Both stores keep the same tree for the same saves, and answer the same at
 the edges (``tests/test_se_design_stores.py``). What they share to get
@@ -62,24 +34,19 @@ makes that write raise :class:`~mcp_dispatch_store.RevisionConflict`; an
 exception inside the block leaves the document as it was. Without a
 token each operation reads, changes and writes on its own.
 
-**The index is written first.** A new design is one unit of the document
-store (:meth:`~mcp_dispatch_store.DocumentStore.apply`): the index, the
-retired design of the slug moved aside, the design. A unit that is refused
-changes nothing, so a design that loses its slug to another writer uses up
-no id. On a store whose units are not atomic (a directory) a process can
-die between two of the writes. The index hands out the ids, so it goes
-first: what is left then is an id that no design has, which reads as "no
-such design". The other order would leave a design whose id the next
-design is given too. The uids of new blocks are taken from the index in a
-write of their own, before the design is written, for the same reason,
-and so that two designs saved at once do not wait on each other.
+Creation applies the retired owner's move and the new design in one unit.
+The host assigns the new number after that apply. Only block allocation
+writes the index, reserving uids before publishing the tree.
 
 **Where this store differs from the SQL store:**
 
+* A retired design whose slug was reused is listed after numbered designs
+  and can be found by its ``by-id/retired-<identity>`` path with
+  ``include_retired=True``. Its record has no accessible number.
 * A slug names a folder, so it must be one segment of a document name
   (:func:`mcp_dispatch_store.check_name`): lower-case letters, digits,
   ``.``, ``_`` and ``-``, starting with a letter or a digit and not ending
-  with a dot. The SQL store takes any text.
+  with a dot. The names ``by-id`` and ``index.json`` are reserved. The SQL store takes any text.
 * ``updated_at`` moves with every write of the design but one, the
   digests of a ray alone; in the SQL store it moves with ``stamp_meta``
   only.
@@ -90,7 +57,6 @@ and so that two designs saved at once do not wait on each other.
 
 * the uid of a block of *another* design that a template names: when that
   block is relabelled there, the reference here dangles;
-* a search index: ``card`` is in the document and nothing indexes it;
 * :meth:`~precis_se.host.Designs.completion_snapshot`, which answers
   :class:`~precis_se.host.NotSetUp`;
 * structures: their records are the host's. :meth:`DocumentDesigns.retire`
@@ -106,6 +72,7 @@ from __future__ import annotations
 
 import copy
 import re
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -113,7 +80,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Final, NamedTuple, TypeVar
 
 from mcp_dispatch_store import (
-    ANY,
     BadName,
     Delete,
     Document,
@@ -121,6 +87,7 @@ from mcp_dispatch_store import (
     RevisionConflict,
     Write,
     check_name,
+    is_json_name,
     revision_of,
 )
 from psycopg.errors import ForeignKeyViolation
@@ -129,17 +96,17 @@ from precis.errors import BadInput, Conflict, NotFound
 from precis_geom import trace_schema
 from precis_se import persist
 from precis_se.catalogue_documents import DocumentHexfold
-from precis_se.host import Documents, Host, NotSetUp
+from precis_se.host import Described, Documents, Host, NotSetUp
 from precis_se.ops import OP_TRACE_ROOT, SeTree
 
-INDEX_FORMAT: Final = "se-designs/1"
-DESIGN_FORMAT: Final = "se-design/1"
+INDEX_FORMAT: Final = "se-designs/2"
+DESIGN_FORMAT: Final = "se-design/2"
 
 #: Why a structure that a retired design bound is still there.
 STRUCTURE_STAYS: Final = "designs kept as documents retire no structure"
 
 #: How often a write of the index is tried again when another writer got
-#: there first. The index changes only when a design or a block is new.
+#: there first. The index changes only when a block uid is allocated.
 _INDEX_TRIES: Final = 16
 
 #: The operations of :class:`precis_se.host.Designs` this store carries out.
@@ -174,7 +141,7 @@ def _when(text: Any) -> datetime | None:
 
 
 def is_slug(slug: Any) -> bool:
-    """Whether ``slug`` can be the slug of a design in this store: one
+    """Whether ``slug`` is a valid export folder segment: one
     segment of a document name, and not ``index.json``, which is the one
     name beside the folders (a folder of that name would be a document and
     a directory at once)."""
@@ -187,17 +154,59 @@ def is_slug(slug: Any) -> bool:
     return True
 
 
+class SeNamespace:
+    """Describe se designs from the documents under one prefix."""
+
+    name = "se"
+
+    def __init__(self, prefix: str = "designs") -> None:
+        self.prefix = check_name(prefix)
+
+    def design_of(self, name: str) -> str | None:
+        try:
+            check_name(name)
+        except BadName:
+            return None
+        if not name.startswith(self.prefix + "/"):
+            return None
+        slug, _, tail = name[len(self.prefix) + 1 :].partition("/")
+        return slug if tail and is_slug(slug) and slug != "by-id" else None
+
+    def describe(
+        self, slug: str, read: Callable[[str], Document | None]
+    ) -> Described | None:
+        doc = read(f"{self.prefix}/{slug}/design.json")
+        if doc is None or doc.json.get("retired_at") is not None:
+            return None
+        body = doc.json
+        data: dict[str, Any] = {"blocks": len(_blocks(body))}
+        description = (body.get("meta") or {}).get("description")
+        if isinstance(description, str):
+            data["description"] = description
+        return Described(
+            body.get("title") or slug,
+            body.get("card") or "",
+            data,
+            body.get("identity"),
+        )
+
+
+NAMESPACE = SeNamespace()
+
+
 @dataclass(frozen=True)
 class DesignRecord:
-    """The record of a design as this store keeps it."""
+    """The record of a design. Its path is the lookup key for find, including
+    after a replacement takes its slug and the record loses its number."""
 
-    id: int
+    id: int | None
     slug: str | None
     title: str | None
     meta: dict[str, Any] = field(default_factory=dict)
     created_at: datetime | None = None
     updated_at: datetime | None = None
     retired_at: datetime | None = None
+    path: str | None = None
 
 
 class _Kept(NamedTuple):
@@ -206,6 +215,7 @@ class _Kept(NamedTuple):
     body: dict[str, Any]
     revision: str
     path: str
+    number: int | None
 
 
 class _Mutation:
@@ -225,10 +235,9 @@ class _Mutation:
 
     @property
     def folder(self) -> str:
-        """Where the design keeps its history, also after its slug is reused."""
+        """The slug folder of the design held by this mutation."""
         assert self.kept is not None
-        parent, name = self.kept.path.rsplit("/", 1)
-        return parent if name == "design.json" else f"{parent}/{name[:-5]}"
+        return self.kept.path.rsplit("/", 1)[0]
 
     def read(self, name: str) -> Document | None:
         if name not in self.reads:
@@ -342,7 +351,8 @@ class DocumentDesigns:
     ) -> None:
         self._documents = documents
         self._host = host
-        self._prefix = check_name(prefix)
+        self.namespace = SeNamespace(prefix)
+        self._prefix = self.namespace.prefix
         self._index_name = f"{self._prefix}/index.json"
         self._now = now if now is not None else lambda: datetime.now(UTC)
 
@@ -352,23 +362,20 @@ class DocumentDesigns:
     # ── the documents ────────────────────────────────────────────────────
 
     def _design_path(self, slug: str) -> str:
-        if is_slug(slug):
+        if is_slug(slug) and slug != "by-id":
             return f"{self._prefix}/{slug}/design.json"
         raise BadInput(
             f"se design slug {slug!r} cannot name a folder of documents: use "
             "lower-case letters, digits, '.', '_' and '-', starting with a "
-            "letter or a digit and not ending with a dot, and not 'index.json'"
+            "letter or a digit and not ending with a dot, excluding 'by-id' and 'index.json'"
         )
-
-    def _retired_path(self, slug: str, ref_id: int) -> str:
-        return f"{self._prefix}/{slug}/retired-{ref_id}.json"
 
     def _index(self) -> tuple[dict[str, Any], str | None]:
         try:
             found = self._documents.read(self._index_name)
         except DocumentMissing:
             return (
-                {"format": INDEX_FORMAT, "next_id": 1, "next_uid": 1, "folders": {}},
+                {"format": INDEX_FORMAT, "next_uid": 1},
                 None,
             )
         return found.json, found.revision
@@ -398,12 +405,12 @@ class DocumentDesigns:
 
         return self._change_index(take)
 
-    def _at(self, path: str) -> _Kept | None:
+    def _at(self, path: str, number: int | None = None) -> _Kept | None:
         try:
             found = self._documents.read(path)
         except DocumentMissing:
             return None
-        return _Kept(found.json, found.revision, path)
+        return _Kept(found.json, found.revision, path, number)
 
     def _read(
         self, design: int | str, *, include_retired: bool = False
@@ -411,18 +418,20 @@ class DocumentDesigns:
         """A design as it is stored. An ``int`` is an id, a ``str`` a slug,
         as the SQL store reads them: a slug names the live design, or with
         ``include_retired`` the one retired last when none is live."""
-        if isinstance(design, int):
-            folder = self._index()[0]["folders"].get(str(design))
-            if folder is None:
+        slug = self._documents.slug_of(design) if isinstance(design, int) else design
+        if slug is None:
+            return None
+        if is_slug(slug) and slug != "by-id":
+            number = self._documents.thing(slug)
+            if number is None or (isinstance(design, int) and number != design):
                 return None
-            kept = self._at(self._design_path(folder))
-            if kept is None or kept.body.get("id") != design:
-                kept = self._at(self._retired_path(folder, design))
+            kept = self._at(self._design_path(slug), number)
+            if self._documents.thing(slug) != number:
+                return None
+        elif include_retired and isinstance(design, str) and _retired_key(slug):
+            kept = self._at(f"{self._prefix}/{slug}.json")
         else:
-            try:
-                kept = self._at(self._design_path(design))
-            except BadInput:
-                return None
+            return None
         if kept is None:
             return None
         if kept.body.get("retired_at") is not None and not include_retired:
@@ -475,129 +484,142 @@ class DocumentDesigns:
         return True
 
     @staticmethod
-    def _record(body: dict[str, Any]) -> DesignRecord:
+    def _record(body: dict[str, Any], number: int | None) -> DesignRecord:
         return DesignRecord(
-            id=int(body["id"]),
+            id=number,
             slug=body.get("slug"),
             title=body.get("title"),
             meta=dict(body.get("meta") or {}),
             created_at=_when(body.get("created_at")),
             updated_at=_when(body.get("updated_at")),
             retired_at=_when(body.get("retired_at")),
+            path=body.get("slug") or f"by-id/retired-{body['identity']}",
         )
 
     def _live(
         self, *, include_retired: bool = False, tx: _Mutation | None = None
-    ) -> Iterator[dict[str, Any]]:
-        """The documents of the live designs, the newest first."""
-        folders = self._index()[0]["folders"]
-        for ref_id in sorted(map(int, folders), reverse=True):
-            if isinstance(tx, _Mutation) and tx.ref_id == ref_id:
-                kept = tx.kept
-            elif include_retired:
-                kept = self._read(ref_id, include_retired=True)
-            else:
-                kept = self._at(self._design_path(folders[str(ref_id)]))
-            if kept is not None and kept.body["id"] == ref_id:
-                if include_retired or kept.body.get("retired_at") is None:
-                    yield kept.body
-
-    # ── the record of a design ───────────────────────────────────────────
+    ) -> Iterator[_Kept]:
+        """Numbered designs newest first, followed by displaced designs by retirement."""
+        numbered = []
+        displaced = []
+        for name in self._documents.names(self._prefix + "/"):
+            slug = self.namespace.design_of(name)
+            if slug and name == self._design_path(slug):
+                number = self._documents.thing(slug)
+                if number is not None:
+                    numbered.append(number)
+            elif (
+                include_retired
+                and name.endswith(".json")
+                and _retired_key(name[len(self._prefix) + 1 : -5])
+            ):
+                kept = self._at(name)
+                if kept is not None:
+                    displaced.append(kept)
+        for number in sorted(numbered, reverse=True):
+            kept = (
+                tx.kept
+                if tx is not None and tx.ref_id == number
+                else self._read(number, include_retired=include_retired)
+            )
+            if kept is not None and (
+                include_retired or kept.body.get("retired_at") is None
+            ):
+                yield kept
+        yield from sorted(
+            displaced,
+            key=lambda kept: datetime.fromisoformat(kept.body["retired_at"]),
+            reverse=True,
+        )
 
     def find(
         self, design: int | str, *, include_retired: bool = False, tx: Any = None
     ) -> DesignRecord | None:
-        body: dict[str, Any] | None = None
-        held = tx.kept if isinstance(tx, _Mutation) else None
-        if held is not None and design in (held.body["id"], held.body["slug"]):
-            body = held.body
-            if body.get("retired_at") is not None and not include_retired:
-                body = None
-        else:
+        kept = tx.kept if isinstance(tx, _Mutation) else None
+        if kept is None or design not in (kept.number, kept.body["slug"]):
             kept = self._read(design, include_retired=include_retired)
-            body = kept.body if kept is not None else None
-        return self._record(body) if body is not None else None
+        if kept is None or (
+            not include_retired and kept.body.get("retired_at") is not None
+        ):
+            return None
+        return self._record(kept.body, kept.number)
 
     def uses(self, kind: str, slug: str, *, tx: _Mutation | None = None) -> list[int]:
         return sorted(
-            body["id"] for body in self._live(tx=tx) if (kind, slug) in _bindings(body)
+            kept.number
+            for kept in self._live(tx=tx)
+            if kept.number is not None and (kind, slug) in _bindings(kept.body)
         )
 
-    def newest(self, *, limit: int, offset: int = 0) -> list[DesignRecord]:
-        records: list[DesignRecord] = []
-        for position, body in enumerate(self._live()):
+    def newest(
+        self, *, limit: int, offset: int = 0, include_retired: bool = False
+    ) -> list[DesignRecord]:
+        records = []
+        for position, kept in enumerate(self._live(include_retired=include_retired)):
             if position >= offset + limit:
                 break
             if position >= offset:
-                records.append(self._record(body))
+                records.append(self._record(kept.body, kept.number))
         return records
 
     def create(
         self, *, slug: str, title: str, meta: dict[str, Any], tx: Any = None
     ) -> DesignRecord:
-        """A new design. Its slug is free when no live design holds it: a
-        retired design of that slug moves aside and keeps its id.
-
-        One unit of the document store, the index first (module
-        docstring). When another writer changed the index in between, the
-        unit is made again from what is there then."""
+        """Publish the new design and move any retired owner aside in the same unit."""
         path = self._design_path(slug)
-        for attempt in range(_INDEX_TRIES):
-            held = self._at(path)
-            if held is not None and held.body.get("retired_at") is None:
-                raise Conflict(
-                    f"slug {slug!r} is held by a live se design: "
-                    "the new design cannot take it"
-                )
-            index, index_revision = self._index()
-            ref_id = int(index["next_id"])
-            index["next_id"] = ref_id + 1
-            index["folders"][str(ref_id)] = slug
-            at = self._now().isoformat()
-            body = {
-                "format": DESIGN_FORMAT,
-                "id": ref_id,
-                "slug": slug,
-                "title": title,
-                "meta": dict(meta),
-                "created_at": at,
-                "updated_at": at,
-                "retired_at": None,
-                "card": "",
-                "tree": None,
-            }
-            unit: list[Write | Delete] = [
-                Write(self._index_name, index, expect=index_revision)
-            ]
-            if held is not None:
-                # The copy before the design that replaces it: were the last
-                # write lost, the retired design would be in both places,
-                # and in neither otherwise.
-                unit.append(
-                    Write(
-                        self._retired_path(slug, int(held.body["id"])),
-                        {**held.body, "slug": None, "slug_was": slug},
-                        expect=ANY,
-                    )
-                )
-                unit.extend(self._move_history(slug, int(held.body["id"])))
-            unit.append(
-                Write(path, body, expect=held.revision if held is not None else None)
+        held = self._at(path)
+        if held is not None and held.body.get("retired_at") is None:
+            raise Conflict(
+                f"slug {slug!r} is held by a live se design: the new design cannot take it"
             )
-            try:
-                self._documents.apply(unit)
-            except RevisionConflict as conflict:
-                if conflict.name != self._index_name:
-                    raise Conflict(
-                        f"slug {slug!r} was taken while this design was made"
-                    ) from None
-                if attempt == _INDEX_TRIES - 1:
-                    raise  # the index kept changing
-                continue
-            return self._record(body)
-        raise AssertionError("unreachable")
+        at = self._now().isoformat()
+        body = {
+            "format": DESIGN_FORMAT,
+            "identity": uuid.uuid4().hex,
+            "slug": slug,
+            "title": title,
+            "meta": dict(meta),
+            "created_at": at,
+            "updated_at": at,
+            "retired_at": None,
+            "card": "",
+            "tree": None,
+        }
+        unit: list[Write | Delete] = []
+        if held is not None:
+            # A directory retry after a partial move must use the same destination.
+            identity = (
+                held.body.get("identity")
+                or uuid.uuid5(
+                    uuid.NAMESPACE_URL, f"se-retired:{path}:{held.revision}"
+                ).hex
+            )
+            aside = f"{self._prefix}/by-id/retired-{identity}"
+            retired = {
+                **held.body,
+                "identity": identity,
+                "slug": None,
+                "slug_was": slug,
+            }
+            retired.pop("id", None)
+            retired["format"] = DESIGN_FORMAT
+            name = aside + ".json"
+            expect = revision_of(retired) if self._documents.revision(name) else None
+            unit.append(Write(name, retired, expect=expect))
+            unit.extend(self._move_history(slug, aside))
+        unit.append(Write(path, body, expect=held.revision if held else None))
+        try:
+            self._documents.apply(unit)
+        except (RevisionConflict, DocumentMissing):
+            raise Conflict(
+                f"slug {slug!r} was taken while this design was made"
+            ) from None
+        number = self._documents.thing(slug)
+        if number is None:
+            raise RuntimeError(f"host gave no thing to se design {slug!r}")
+        return self._record(body, number)
 
-    def _move_history(self, slug: str, old_id: int) -> list[Write | Delete]:
+    def _move_history(self, slug: str, destination: str) -> list[Write | Delete]:
         """Move the retired design's history aside with its record."""
         folder = f"{self._prefix}/{slug}/"
         names = self._documents.names(folder + "revisions/")
@@ -605,18 +627,24 @@ class DocumentDesigns:
         names.extend([folder + "history.json", folder + "states.json"])
         changes: list[Write | Delete] = []
         for name in names:
-            found = self._at(name)
-            if found is not None:
-                aside = f"{folder}retired-{old_id}/{name.removeprefix(folder)}"
-                # A directory may already have made the copy before a
-                # previous attempt stopped. Its content must still match.
-                expect = found.revision if self._documents.revision(aside) else None
-                changes.extend(
-                    [
-                        Write(aside, found.body, expect=expect),
-                        Delete(name, expect=found.revision),
-                    ]
-                )
+            try:
+                found = self._documents.read(name)
+            except DocumentMissing:
+                continue
+            aside = f"{destination}/{name.removeprefix(folder)}"
+            # A directory may already have made the copy before a
+            # previous attempt stopped. Its content must still match.
+            expect = found.revision if self._documents.revision(aside) else None
+            changes.extend(
+                [
+                    Write(
+                        aside,
+                        found.json if is_json_name(name) else found.data,
+                        expect=expect,
+                    ),
+                    Delete(name, expect=found.revision),
+                ]
+            )
         return changes
 
     def stamp_meta(
@@ -658,12 +686,15 @@ class DocumentDesigns:
 
     def overview(self, *, limit: int) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
-        for body in self._live():
+        for kept in self._live():
+            if kept.number is None:
+                continue
+            body = kept.body
             if len(rows) >= limit:
                 break
             rows.append(
                 {
-                    "ref_id": int(body["id"]),
+                    "ref_id": kept.number,
                     "slug": body["slug"],
                     "title": body.get("title"),
                     "n_blocks": len(_blocks(body)),
@@ -943,9 +974,10 @@ class DocumentDesigns:
         rows: list[dict[str, Any]] = []
         # The live blocks of every design, as the SQL store reads the block
         # rows: a retired design has none.
-        for body in self._live(include_retired=True):
-            if ref_id is not None and int(body["id"]) != ref_id:
+        for kept in self._live():
+            if kept.number is None or (ref_id is not None and kept.number != ref_id):
                 continue
+            body = kept.body
             claims = [
                 (str(block["name"]), str(param), entry)
                 for block in _blocks(body)
@@ -957,7 +989,7 @@ class DocumentDesigns:
             ]
             rows += [
                 {
-                    "ref_id": int(body["id"]),
+                    "ref_id": kept.number,
                     "block": block,
                     "param": param,
                     "entry": dict(entry or {}),
@@ -967,6 +999,11 @@ class DocumentDesigns:
             ]
         rows.sort(key=lambda row: (row["ref_id"], row["block"], row["param"]))
         return rows
+
+
+def _retired_key(key: str) -> bool:
+    identity = key.removeprefix("by-id/retired-")
+    return identity != key and bool(identity) and is_slug(f"retired-{identity}")
 
 
 def _blocks(body: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1006,7 +1043,11 @@ class DocumentHost(Host):
         from precis_se.history_documents import DocumentHistory
         from precis_se.states_documents import DocumentStates
 
+        self._documents = documents
         self.designs = DocumentDesigns(documents, self, prefix=prefix, now=now)
         self.history = DocumentHistory(self.designs)
         self.states = DocumentStates(self.designs)
         self.hexfold = DocumentHexfold(documents, prefix, self.designs._now)
+
+    def documents(self) -> Documents:
+        return self._documents

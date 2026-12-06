@@ -96,9 +96,14 @@ from psycopg import sql
 from precis.errors import Conflict
 from precis.utils.handle_registry import try_format
 from precis_se import archive_documents, persist
-from precis_se.design_documents import DESIGN_FORMAT, INDEX_FORMAT, is_slug
+from precis_se.design_documents import is_slug
 
 EXPORT_FORMAT: Final = "se-export/1"
+
+#: The layout of a database installation, which the export writes and
+#: :mod:`precis_se.load_documents` converts.
+INDEX_FORMAT: Final = "se-designs/1"
+DESIGN_FORMAT: Final = "se-design/1"
 
 #: The folder of the retired designs that have no slug.
 BY_ID: Final = "by-id"

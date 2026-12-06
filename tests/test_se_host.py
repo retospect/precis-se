@@ -637,6 +637,7 @@ def test_jobs_and_models_fill_what_the_handle_can_reach() -> None:
     from mcp_dispatch_store import MemoryStore
 
     from precis_se.design_documents import DocumentHost
+    from tests._things import ThingStore
 
     store = Recorder()
     hub = Hub(store=store)
@@ -652,7 +653,7 @@ def test_jobs_and_models_fill_what_the_handle_can_reach() -> None:
         )
     with pytest.raises(NotSetUp, match=r"models\.embed"):
         bare.models.embed("query")
-    documents = DocumentHost(MemoryStore())
+    documents = DocumentHost(ThingStore(MemoryStore()))
     for need, name in (
         (documents.jobs, "queue"),
         (documents.jobs, "record"),
@@ -736,8 +737,9 @@ def test_a_hub_over_another_host_gives_that_host() -> None:
     from mcp_dispatch_store import MemoryStore
 
     from precis_se.design_documents import DocumentHost
+    from tests._things import ThingStore
 
-    documents = DocumentHost(MemoryStore())
+    documents = DocumentHost(ThingStore(MemoryStore()))
     assert host_of(Hub(store=documents)) is documents
     with pytest.raises(NotSetUp):
         _ = host_of(Hub(store=documents)).jobs.queue

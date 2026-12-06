@@ -10,8 +10,9 @@ from mcp_dispatch_store import DirectoryStore, MemoryStore
 
 from hexfold import catalogue as hx
 from precis_se.atomic.catalogue import DbCatalogueStore, for_store, readonly_for_store
-from precis_se.design_documents import DocumentHost
+from precis_se.design_documents import DocumentHost, SeNamespace
 from precis_se.host import host_of
+from tests._things import ThingStore
 from tests.test_se_atomic_catalogue import _measured_z, _pinned_z_stick
 from tests.test_se_design_stores import _new
 
@@ -77,7 +78,7 @@ def _catalogue_answers(host):
 
 
 def test_catalogue_answers_on_documents(documents):
-    answers = _catalogue_answers(DocumentHost(documents))
+    answers = _catalogue_answers(DocumentHost(ThingStore(documents)))
     edge = _pinned_z_stick()
     changed = replace(edge, seam_radius=999)
     measured = _measured_z(N=10, seam_radius=22)
@@ -106,12 +107,12 @@ def test_catalogue_answers_on_documents(documents):
 
 def test_sql_and_documents_give_the_same_catalogue(store):
     assert _catalogue_answers(host_of(store)) == _catalogue_answers(
-        DocumentHost(MemoryStore())
+        DocumentHost(ThingStore(MemoryStore()))
     )
 
 
 def test_seeded_and_readonly_catalogues(documents):
-    host = DocumentHost(documents)
+    host = DocumentHost(ThingStore(documents))
     pinned = hx.seed_rows()
     assert len(readonly_for_store(host).rows()) == len(pinned)
     assert documents.names() == []
@@ -131,7 +132,7 @@ def test_seeded_and_readonly_catalogues(documents):
 
 
 def test_each_environment_has_one_document(documents):
-    host = DocumentHost(documents)
+    host = DocumentHost(ThingStore(documents))
     assert host.hexfold.fills("get", "put", "rows")
     cat = DbCatalogueStore(host)
     edge = _pinned_z_stick()
@@ -157,7 +158,9 @@ def test_each_environment_has_one_document(documents):
 
 
 def test_catalogue_put_survives_a_failed_design_mutation(documents):
-    host = DocumentHost(documents, prefix="project/designs")
+    host = DocumentHost(
+        ThingStore(documents, SeNamespace("project/designs")), prefix="project/designs"
+    )
     ref = _new(host.designs, "wheel")
     edge = _pinned_z_stick()
     with pytest.raises(RuntimeError, match="abort"), host.designs.mutation(ref) as tx:
@@ -173,7 +176,7 @@ def test_catalogue_put_survives_a_failed_design_mutation(documents):
 
 
 def test_seed_retries_one_unit_after_a_competing_insert(documents, monkeypatch):
-    host = DocumentHost(documents)
+    host = DocumentHost(ThingStore(documents))
     cat = DbCatalogueStore(host)
     edge = replace(_pinned_z_stick(), seam_radius=999)
     apply = documents.apply

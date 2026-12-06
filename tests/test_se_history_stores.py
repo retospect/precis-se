@@ -13,8 +13,9 @@ from mcp_dispatch_store import DirectoryStore, MemoryStore, RevisionConflict
 
 from precis.design.history import Branch, Checkpoint, Revision
 from precis_se import persist
-from precis_se.design_documents import DocumentHost
+from precis_se.design_documents import DocumentHost, SeNamespace
 from precis_se.host import Host, host_of
+from tests._things import ThingStore
 from tests.test_se_design_stores import _built, _comparable, _new
 
 
@@ -23,7 +24,7 @@ from tests.test_se_design_stores import _built, _comparable, _new
 )
 def backend(
     request: pytest.FixtureRequest,
-) -> tuple[Host, DirectoryStore | MemoryStore | None]:
+) -> tuple[Host, ThingStore | None]:
     if request.param == "sql":
         return host_of(request.getfixturevalue("store")), None
     documents = (
@@ -31,7 +32,8 @@ def backend(
         if request.param == "memory"
         else DirectoryStore(request.getfixturevalue("tmp_path"))
     )
-    return DocumentHost(documents), documents
+    things = ThingStore(documents)
+    return DocumentHost(things), things
 
 
 def _save(
@@ -141,7 +143,9 @@ def test_saves_and_checkpoints(backend):
 
 
 def test_sql_and_documents_give_the_same_history(store):
-    assert _saves(host_of(store), True) == _saves(DocumentHost(MemoryStore()), True)
+    assert _saves(host_of(store), True) == _saves(
+        DocumentHost(ThingStore(MemoryStore())), True
+    )
 
 
 def test_envelope_and_branches(backend):
@@ -246,7 +250,9 @@ def test_a_repeated_revision_refuses_the_whole_save(backend):
 
 def test_document_snapshot_names_the_state_in_the_same_apply(monkeypatch):
     docs = MemoryStore()
-    host = DocumentHost(docs, prefix="project/designs")
+    host = DocumentHost(
+        ThingStore(docs, SeNamespace("project/designs")), prefix="project/designs"
+    )
     ref = _new(host.designs, "wheel")
     units = []
     apply = docs.apply
@@ -304,7 +310,7 @@ def test_document_snapshot_names_the_state_in_the_same_apply(monkeypatch):
 
 
 def test_a_stale_history_write_is_refused():
-    host = DocumentHost(MemoryStore())
+    host = DocumentHost(ThingStore(MemoryStore()))
     ref = _new(host.designs, "wheel")
     with pytest.raises(RevisionConflict), host.designs.mutation(ref) as tx:
         host.history.mint_envelope_revision(ref, tx=tx)
@@ -316,7 +322,7 @@ def test_a_stale_history_write_is_refused():
 @pytest.mark.parametrize("files", [False, True])
 def test_copy_preserves_an_opaque_states_document(tmp_path, files):
     docs = DirectoryStore(tmp_path) if files else MemoryStore()
-    host = DocumentHost(docs)
+    host = DocumentHost(ThingStore(docs))
     parent, child = [_new(host.designs, slug) for slug in ("wheel", "rim")]
     state = ["unknown format", {"anything": None}]
     revision = docs.write_json("designs/wheel/states.json", state, expect=None)
@@ -334,14 +340,18 @@ def test_reusing_a_slug_starts_a_new_history(backend):
     child = _new(host.designs, "child")
     branch = host.history.record_branch(child, reason="variant", parent_ref_id=old)
     host.designs.retire(old)
+    # Retirement changes the document revision but preserves its owner.
+    assert host.history.get_branch(child) == branch
     new = _new(host.designs, "wheel")
     assert _save(host, new, "hub")[0] == 1
-    assert host.history.get_branch(child) == branch
     assert host.history.list_branches(parent_ref_id=new) == []
-    assert host.history.list_branches(parent_ref_id=old) == [branch]
-    if documents is None or documents.history:
+    if documents is None:
+        assert host.history.get_branch(child) == branch
+        assert host.history.list_branches(parent_ref_id=old) == [branch]
         assert host.history.load_checkpoint(old, "rev-1").payload == before
     else:
+        assert host.history.get_branch(child) == replace(branch, parent_ref_id=None)
+        assert host.history.list_branches(parent_ref_id=old) == []
         assert host.history.load_checkpoint(old, "rev-1") is None
 
     other = _new(host.designs, "other")
@@ -352,7 +362,15 @@ def test_reusing_a_slug_starts_a_new_history(backend):
     assert host.history.list_branches(parent_ref_id=new) == [newer]
     if documents is not None:
         row = documents.read_json("designs/other/history.json")["branch"]
-        assert row["parent_slug"] == "wheel" and "parent_ref_id" not in row
+        path = "designs/wheel/design.json"
+        assert row["parent"] == {"path": path, "revision": documents.revision(path)}
+        assert not row.keys() & {
+            "parent_ref_id",
+            "parent_branch_id",
+            "parent_slug",
+            "parent_generation",
+            "id",
+        }
 
 
 def test_a_header_edit_after_recording_in_the_same_unit_names_the_published_state(
@@ -377,7 +395,7 @@ def test_a_header_edit_after_recording_in_the_same_unit_names_the_published_stat
 
 def test_a_unit_with_two_different_unpublished_trees_leaves_no_dangling_snapshot():
     docs = MemoryStore()
-    host = DocumentHost(docs)
+    host = DocumentHost(ThingStore(docs))
     ref = _new(host.designs, "wheel")
     with (
         pytest.raises(ValueError, match="needs a stored state"),
@@ -423,7 +441,7 @@ def test_reading_absent_history_and_refusing_a_missing_parent(backend):
 def test_document_snapshot_labels_are_reserved_for_recorded_saves():
     from precis.errors import BadInput
 
-    host = DocumentHost(MemoryStore())
+    host = DocumentHost(ThingStore(MemoryStore()))
     ref = _new(host.designs, "wheel")
     with pytest.raises(BadInput, match="reserved"):
         host.history.checkpoint(ref, label="rev-1")
@@ -434,7 +452,7 @@ def test_checkpoint_order_when_the_clock_stands_still():
     from datetime import UTC, datetime
 
     docs = MemoryStore()
-    host = DocumentHost(docs, now=lambda: datetime(2026, 1, 1, tzinfo=UTC))
+    host = DocumentHost(ThingStore(docs), now=lambda: datetime(2026, 1, 1, tzinfo=UTC))
     ref = _new(host.designs, "wheel")
     host.history.checkpoint(ref, label="first")
     _save(host, ref, "rim")

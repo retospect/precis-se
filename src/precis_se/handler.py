@@ -2037,7 +2037,9 @@ class SeHandler(Handler):
             and str(id).strip() not in ("", "/")
             and (view or "").strip().lower() not in ("completion", "completion_digest")
         ):
-            ref = host_of(self.store).designs.find(str(id).strip())
+            ref = host_of(self.store).designs.find(
+                id if isinstance(id, int) else id.strip()
+            )
             if ref is not None:
                 meta_pref = _meta_prefunits(ref.meta)
         with (
@@ -2075,15 +2077,20 @@ class SeHandler(Handler):
                 )
             return self._render_list()
         completion_view = (view or "").strip().lower()
-        completion_read = completion_view in ("completion", "completion_digest")
         if _prefetched_ref is not _MISSING:
             ref = _prefetched_ref
         else:
             ref = host_of(self.store).designs.find(
-                id if completion_read and isinstance(id, int) else str(id).strip()
+                id if isinstance(id, int) else str(id).strip()
             )
         if ref is None:
-            raise persist.design_not_found(self.store, str(id).strip())
+            hint = (
+                "se get without an id lists the live designs. A retired design "
+                "is not found by its number once a newer design has taken its slug."
+                if isinstance(id, int)
+                else None
+            )
+            raise persist.design_not_found(self.store, str(id).strip(), next=hint)
         if completion_view in ("completion", "completion_digest"):
             from precis_se.completion import read_se_completion
 

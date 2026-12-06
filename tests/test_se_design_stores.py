@@ -20,9 +20,9 @@ import os
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import psycopg
 import pytest
@@ -34,10 +34,12 @@ from precis_se.design_documents import (
     STRUCTURE_STAYS,
     DocumentDesigns,
     DocumentHost,
+    SeNamespace,
 )
 from precis_se.host import Host, NotSetUp, host_of
 from precis_se.ops import SeTree, apply_ops
 from tests._documents import LoggingStore
+from tests._things import ThingStore
 from tests.test_design_revisions import _CASTER_OPS
 from tests.test_se_block_uid import _ALL_REFS
 from tests.test_se_ops_export import _CART
@@ -166,7 +168,7 @@ EDITS: dict[str, list[dict[str, Any]]] = {
 
 
 def _documents_store() -> DocumentDesigns:
-    return DocumentHost(LoggingStore()).designs
+    return DocumentHost(ThingStore(LoggingStore())).designs
 
 
 @pytest.fixture(
@@ -179,7 +181,7 @@ def designs(request: pytest.FixtureRequest) -> Any:
         return _documents_store()
     if request.param == "files":
         root = request.getfixturevalue("tmp_path")
-        return DocumentHost(DirectoryStore(root)).designs
+        return DocumentHost(ThingStore(DirectoryStore(root))).designs
     return host_of(request.getfixturevalue("store")).designs
 
 
@@ -522,18 +524,24 @@ def test_a_slug_is_free_again_when_its_design_is_retired(designs: Any) -> None:
     assert designs.find("caster").id == second
     assert designs.find("caster", include_retired=True).id == second
     assert designs.find(first) is None
-    # The retired design is still found by its id, and has no slug now.
     old = designs.find(first, include_retired=True)
-    assert (old.id, old.slug) == (first, None) and old.retired_at is not None
+    if isinstance(designs, DocumentDesigns):
+        assert old is None
+    else:
+        assert (old.id, old.slug) == (first, None) and old.retired_at is not None
     assert (designs.slug_of(first), designs.slug_of(second)) == (None, "caster")
     assert designs.load(second).blocks == {}
 
-    # And once more: two retired designs of one slug, each found by its id.
+    # And once more with a third owner of the same slug.
     designs.retire(second)
     third = _saved(designs, "caster", SAMPLES["caster"])
     assert set(designs.load(third).blocks) == {"fork", "hub"}
     for retired in (first, second):
-        assert designs.find(retired, include_retired=True).id == retired
+        found = designs.find(retired, include_retired=True)
+        if isinstance(designs, DocumentDesigns):
+            assert found is None
+        else:
+            assert found.id == retired
     mine = [r.id for r in designs.newest(limit=50) if r.slug == "caster"]
     assert mine == [third]
 
@@ -603,8 +611,13 @@ def test_a_mutation_that_fails_leaves_the_design_as_it_was(designs: Any) -> None
 
 def test_a_design_is_one_document_beside_the_index() -> None:
     documents = LoggingStore()
-    designs = DocumentHost(documents).designs
-    ref_id = _saved(designs, "caster", SAMPLES["caster"])
+    designs = DocumentHost(ThingStore(documents)).designs
+    ref_id = _new(designs, "caster")
+    identity = documents.read_json("designs/caster/design.json")["identity"]
+    assert len(identity) == 32 and documents.names() == ["designs/caster/design.json"]
+    designs.save(
+        ref_id=ref_id, tree=_built(SAMPLES["caster"]), card_text="card of caster"
+    )
     assert documents.names() == [
         "designs/caster/design.json",
         "designs/caster/traces/op.json",
@@ -612,26 +625,27 @@ def test_a_design_is_one_document_beside_the_index() -> None:
     ]
 
     index = documents.read("designs/index.json").json
-    assert index["folders"] == {str(ref_id): "caster"}
-    assert index["next_id"] == ref_id + 1
     design = documents.read("designs/caster/design.json").json
-    assert (design["id"], design["slug"], design["card"]) == (
-        ref_id,
+    assert "id" not in design and design["identity"] == identity
+    assert (design["format"], design["slug"], design["card"]) == (
+        "se-design/2",
         "caster",
         "card of caster",
     )
     assert design["tree"]["format"] == persist.TREE_JSON_FORMAT
     uids = [block["uid"] for block in design["tree"]["blocks"]]
-    assert index["next_uid"] == max(uids) + 1
+    assert index == {"format": "se-designs/2", "next_uid": max(uids) + 1}
 
-    other = DocumentHost(documents, prefix="library/parts").designs
+    other = DocumentHost(
+        ThingStore(documents, SeNamespace("library/parts")), prefix="library/parts"
+    ).designs
     _new(other, "caster")
     assert "library/parts/caster/design.json" in documents.names("library/")
 
 
 def test_a_mutation_writes_the_design_once() -> None:
     documents = LoggingStore()
-    designs = DocumentHost(documents).designs
+    designs = DocumentHost(ThingStore(documents)).designs
     ref_id = _saved(designs, "caster", SAMPLES["caster"])
     del documents.log[:]
     with designs.mutation(ref_id) as tx:
@@ -664,7 +678,17 @@ def test_a_write_under_a_mutation_makes_it_fail_and_wins() -> None:
 def test_what_the_document_store_refuses() -> None:
     designs = _documents_store()
     ref_id = _new(designs, "box")
-    slugs = ("../box", "a/b", "", ".hidden", "with space", "Box", "box.", "index.json")
+    slugs = (
+        "../box",
+        "a/b",
+        "",
+        ".hidden",
+        "with space",
+        "Box",
+        "box.",
+        "index.json",
+        "by-id",
+    )
     for slug in slugs:
         with pytest.raises(BadInput, match="cannot name a folder"):
             _new(designs, slug)
@@ -679,22 +703,64 @@ def test_a_retired_design_keeps_the_tree_it_had() -> None:
     """Beside the live tree, which is empty from then on. A later design of
     the slug moves the retired one aside."""
     documents = LoggingStore()
-    designs = DocumentHost(documents).designs
+    designs = DocumentHost(ThingStore(documents)).designs
     first = _saved(designs, "caster", SAMPLES["caster"])
     designs.retire(first)
     retired = documents.read("designs/caster/design.json").json
     assert retired["tree"] is None
     assert [b["name"] for b in retired["retired_tree"]["blocks"]] == ["fork", "hub"]
 
-    second = _new(designs, "caster")
-    assert documents.names("designs/caster/") == [
-        "designs/caster/design.json",
-        f"designs/caster/retired-{first}.json",
-        f"designs/caster/retired-{first}/traces/op.json",
+    key = f"by-id/retired-{retired['identity']}"
+    dest = f"designs/{key}"
+    documents.log.clear()
+    with patch.object(documents, "apply", wraps=documents.apply) as apply:
+        second = _new(designs, "caster")
+        apply.assert_called_once()
+    assert documents.log == [
+        ("write", dest + ".json"),
+        ("write", dest + "/traces/op.json"),
+        ("delete", "designs/caster/traces/op.json"),
+        ("write", "designs/caster/design.json"),
     ]
-    assert documents.read("designs/caster/design.json").json["id"] == second
-    aside = documents.read(f"designs/caster/retired-{first}.json").json
-    assert aside == {**retired, "slug": None, "slug_was": "caster"}
+    assert documents.read_json(dest + ".json") == {
+        **retired,
+        "slug": None,
+        "slug_was": "caster",
+    }
+    current = documents.read_json("designs/caster/design.json")
+    assert current["identity"] != retired["identity"] and "id" not in current
+    assert designs.find(first, include_retired=True) is None
+    old = designs.find(key, include_retired=True)
+    assert old.id is old.slug is None and old.retired_at is not None
+    assert designs.find(key) is None
+    assert second > first
+    assert designs.newest(include_retired=True, limit=10) == [designs.find(second), old]
+
+
+def test_reclaiming_a_retired_export_without_identity():
+    docs = ThingStore(LoggingStore())
+    host = DocumentHost(docs)
+    first = _new(host.designs, "wheel")
+    host.designs.retire(first)
+    name = "designs/wheel/design.json"
+    old = docs.read(name)
+    legacy = {key: value for key, value in old.json.items() if key != "identity"}
+    docs.write_json(
+        name, {**legacy, "format": "se-design/1", "id": first}, expect=old.revision
+    )
+    second = _new(host.designs, "wheel")
+    live, aside = host.designs.newest(limit=2, include_retired=True)
+    assert live.id == second and aside.id is None
+    assert host.designs.find(aside.path, include_retired=True) == aside
+    moved = docs.read_json(f"designs/{aside.path}.json")
+    assert aside.path == f"by-id/retired-{moved['identity']}"
+    assert moved["format"] == "se-design/2" and "id" not in moved
+
+
+def test_creation_needs_the_host_to_assign_a_number():
+    docs = ThingStore(LoggingStore(), SeNamespace("other"))
+    with pytest.raises(RuntimeError, match="wheel"):
+        _new(DocumentHost(docs).designs, "wheel")
 
 
 class _Interrupted(LoggingStore):
@@ -711,28 +777,29 @@ class _Interrupted(LoggingStore):
         return super().apply(changes)
 
 
-def test_a_new_design_is_made_again_when_the_index_moved() -> None:
+def test_concurrent_creations_at_different_slugs_need_no_index() -> None:
     documents = _Interrupted()
-    designs = DocumentHost(documents).designs
-    other = DocumentHost(documents).designs
+    things = ThingStore(documents)
+    designs = DocumentHost(things).designs
+    other = DocumentHost(things).designs
     documents.before = lambda: _new(other, "first")
     second = _new(designs, "second")
     assert (other.find("first").id, second) == (1, 2)
-    index = documents.read_json("designs/index.json")
-    assert (index["next_id"], index["folders"]) == (3, {"1": "first", "2": "second"})
+    assert documents.revision("designs/index.json") is None
 
 
 def test_a_new_design_that_loses_its_slug_uses_up_no_id() -> None:
     """A design is one unit of the document store, and a unit that is
     refused changes nothing."""
     documents = _Interrupted()
-    designs = DocumentHost(documents).designs
-    other = DocumentHost(documents).designs
+    things = ThingStore(documents)
+    designs = DocumentHost(things).designs
+    other = DocumentHost(things).designs
     documents.before = lambda: _new(other, "box")
-    with pytest.raises(Conflict, match="held by a live se design"):
+    with pytest.raises(Conflict, match="was taken while"):
         _new(designs, "box")
-    index = documents.read_json("designs/index.json")
-    assert (index["next_id"], index["folders"]) == (2, {"1": "box"})
+    assert documents.revision("designs/index.json") is None
+    identity = documents.read_json("designs/box/design.json")["identity"]
 
     # The retired design of the slug changed while the new one was made.
     other.retire(1)
@@ -741,37 +808,23 @@ def test_a_new_design_that_loses_its_slug_uses_up_no_id() -> None:
     with pytest.raises(Conflict, match="was taken while this design was made"):
         _new(designs, "box")
     assert documents.names() == before
-    assert documents.read_json("designs/index.json") == index
     assert _new(designs, "box") == 2
-    assert "designs/box/retired-1.json" in documents.names()
+    assert f"designs/by-id/retired-{identity}.json" in documents.names()
 
 
-def test_a_new_design_that_is_half_written_leaves_an_id_nobody_has(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A directory makes a unit file by file. The index is the first: what
-    a process that dies leaves is an id without a design, and no design
-    whose id is handed out again."""
-    documents = DirectoryStore(tmp_path)
-    designs = DocumentHost(documents).designs
-    replace_file = os.replace
-
-    def dies_after_the_index(source: str, destination: Path) -> None:
-        if destination.name != "index.json":
-            raise OSError("the disk is full")
-        replace_file(source, destination)
-
+def test_a_failed_create_leaves_no_thing(tmp_path, monkeypatch):
+    docs = ThingStore(DirectoryStore(tmp_path))
+    designs = DocumentHost(docs).designs
     with monkeypatch.context() as patch:
-        patch.setattr(os, "replace", dies_after_the_index)
+
+        def full(*args):
+            raise OSError("the disk is full")
+
+        patch.setattr(os, "replace", full)
         with pytest.raises(OSError, match="the disk is full"):
             _new(designs, "box")
-    assert documents.names() == ["designs/index.json"]
-    assert designs.find(1) is None and designs.find("box") is None
-    assert designs.load(1).blocks == {}
-    assert designs.newest(limit=10) == []
-    assert _new(designs, "box") == 2
-    assert [record.id for record in designs.newest(limit=10)] == [2]
-    assert designs.find(1, include_retired=True) is None
+    assert docs.names() == [] and docs.thing("box") is None
+    assert _new(designs, "box") == 1
 
 
 class _Records:
@@ -796,7 +849,7 @@ class _HostWithRecords(Host):
 
     def __init__(self, records: _Records) -> None:
         self.records = records
-        self.designs = DocumentDesigns(LoggingStore(), self)
+        self.designs = DocumentDesigns(ThingStore(LoggingStore()), self)
 
 
 _HOLDER: list[dict[str, Any]] = [

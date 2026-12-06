@@ -220,7 +220,7 @@ def test_a_save_in_the_unit_of_another_design_goes_out_on_its_own(backend):
 
 
 def test_slug_reuse_keeps_traces_with_the_original_design(backend):
-    host, _ = backend
+    host, docs = backend
     ref = _new(host.designs, "wheel")
     host.designs.save(ref_id=ref, tree=_built(_BUILD), card_text="wheel")
     host.designs.keep_run(
@@ -230,8 +230,15 @@ def test_slug_reuse_keeps_traces_with_the_original_design(backend):
     host.designs.retire(ref)
     new = _new(host.designs, "wheel")
     assert host.designs.load(new).traces({}) is None
-    assert resolver({"root": OP_TRACE_ROOT})["frames"][1]["qual"] == "set_pose"
-    assert host.designs.load(ref).traces({"root": "build"}) == _run("build", 1)
+    if docs is None:
+        assert resolver({"root": OP_TRACE_ROOT})["frames"][1]["qual"] == "set_pose"
+        assert host.designs.load(ref).traces({"root": "build"}) == _run("build", 1)
+    else:
+        assert resolver({"root": OP_TRACE_ROOT}) is None
+        assert host.designs.load(ref).traces({"root": "build"}) is None
+        traces = docs.names("designs/by-id/")
+        run = next(name for name in traces if name.endswith("/traces/runs/1.json"))
+        assert docs.read_json(run)["trace"] == _run("build", 1)
 
 
 def test_trace_view_of_a_bound_block(backend):

@@ -28,7 +28,13 @@ from typing import Any
 
 import psycopg
 import pytest
-from mcp_dispatch_store import BadName, DirectoryStore, MemoryStore, canonical_json
+from mcp_dispatch_store import (
+    BadName,
+    DirectoryStore,
+    DocumentMissing,
+    MemoryStore,
+    canonical_json,
+)
 from psycopg.types.json import Jsonb
 
 from precis.design import history
@@ -38,7 +44,6 @@ from precis.store.types import Tag
 from precis_se import export_documents, persist
 from precis_se.cli import COMMANDS
 from precis_se.cli import se as se_cli
-from precis_se.design_documents import DocumentHost
 from precis_se.export_documents import (
     BY_ID,
     CATALOGUE,
@@ -48,7 +53,9 @@ from precis_se.export_documents import (
     report_lines,
 )
 from precis_se.host import host_of
+from precis_se.load_documents import converted
 from precis_se.ops import OP_TRACE_ROOT, apply_ops
+from tests._things import loaded
 from tests.test_se_design_stores import EDITS, SAMPLES, _json, _new, _saved
 from tests.test_se_trace_stores import _run
 
@@ -229,8 +236,22 @@ def test_the_documents_answer_as_the_database_does(
     assert done.complete and done.written
 
     want = _answers(host_of(store).designs, filled)
-    got = _answers(DocumentHost(documents).designs, filled)
-    assert got == want
+    target = (
+        DirectoryStore(tmp_path / "loaded", create=True)
+        if place == "directory"
+        else MemoryStore()
+    )
+    host = loaded(documents, target=target)
+    numbered = {name: n for name, n in filled.items() if name != "cart"}
+    got = _answers(host.designs, numbered)
+    assert got == {key: value for key, value in want.items() if key != "cart"}
+    assert host.designs.find(filled["cart"], include_retired=True) is None
+    (aside,) = [n for n in target.names("designs/by-id/") if n.count("/") == 2]
+    moved = host.designs.find(
+        aside.removeprefix("designs/").removesuffix(".json"), include_retired=True
+    )
+    assert (moved.id, moved.slug) == (None, None)
+    assert (moved.title, moved.meta) == want["cart"]["record"][2:]
     # And not for want of anything to say.
     assert [want[name]["live"] for name in LIVE] == [True] * 4
     assert [want[name]["live"] for name in RETIRED] == [False] * 2
@@ -466,7 +487,10 @@ def test_a_document_store_goes_on_from_the_export(
     store: Any, filled: dict[str, int], tmp_path: Path
 ) -> None:
     export(store, DirectoryStore(tmp_path))
-    designs = DocumentHost(DirectoryStore(tmp_path)).designs
+    designs = loaded(
+        DirectoryStore(tmp_path),
+        target=DirectoryStore(tmp_path / "loaded", create=True),
+    ).designs
     every_uid = {
         row["uid"] for row in _in_database(store, "se_blocks") if row["uid"] is not None
     }
@@ -481,18 +505,19 @@ def test_a_document_store_goes_on_from_the_export(
     assert {name: after[name] for name in before} == before
     assert after["tyre"] not in every_uid
 
-    # A new design gets an id that no record of the database had.
+    # Allocation continues above the highest adopted thing.
     new = designs.create(slug="new", title="New", meta={})
-    assert new.id > max(filled.values())
+    assert new.id > max(_designs(filled).values())
 
-    # A retired design gives its slug, and is found by its id afterwards.
+    # Both displaced designs are listed without a number.
     hairpin = filled["hairpin"]
     again = designs.create(slug="hairpin", title="Hairpin 2", meta={})
     assert designs.find("hairpin").id == again.id
-    old = designs.find(hairpin, include_retired=True)
-    assert (old.id, old.slug) == (hairpin, None)
-    # And so is the one that the export put by id.
-    assert designs.find(filled["cart"], include_retired=True).id == filled["cart"]
+    assert designs.find(hairpin, include_retired=True) is None
+    assert designs.find(filled["cart"], include_retired=True) is None
+    assert (
+        sum(r.id is None for r in designs.newest(limit=50, include_retired=True)) == 2
+    )
 
 
 def test_an_export_goes_to_a_place_without_designs(
@@ -529,8 +554,7 @@ def test_the_designs_do_not_go_where_the_rest_of_the_export_is(
 def test_an_export_that_did_not_finish_is_no_store_of_designs(
     store: Any, filled: dict[str, int]
 ) -> None:
-    """The index is the last write. Without it the documents read as a
-    store without designs; a second export does not write among them."""
+    """The index is the last write. Without it the export cannot be loaded; a second export does not write among them."""
 
     class Dies(MemoryStore):
         def write_json(self, name: str, value: Any, *, expect: Any) -> str:
@@ -543,7 +567,8 @@ def test_an_export_that_did_not_finish_is_no_store_of_designs(
         export(store, documents)
     left = documents.names()
     assert "designs/caster/design.json" in left and "archive/export.json" in left
-    assert DocumentHost(documents).designs.newest(limit=50) == []
+    with pytest.raises(DocumentMissing, match="index.json"):
+        converted(documents)
 
     with pytest.raises(Conflict, match="an export that did not finish"):
         export(store, documents)
@@ -553,7 +578,7 @@ def test_an_export_that_did_not_finish_is_no_store_of_designs(
     kept = MemoryStore()
     kept.write_json("other/notes.json", {"not": "a design"}, expect=None)
     assert export(store, kept).complete
-    assert len(DocumentHost(kept).designs.newest(limit=50)) == 4
+    assert len(loaded(kept).designs.newest(limit=50)) == 4
     assert kept.read_json("other/notes.json") == {"not": "a design"}
 
 
@@ -746,7 +771,7 @@ def test_a_design_is_not_left_out_for_its_name(store: Any) -> None:
     }
     assert done.complete and done.designs == 3
 
-    kept = DocumentHost(documents).designs
+    kept = loaded(documents).designs
     assert kept.find("my-box").id == plain
     found = kept.find(f"my-box-{odd}")
     assert (found.id, found.title) == (odd, "My Box")
@@ -790,7 +815,7 @@ def test_the_command_writes_the_designs_and_reports(
     )
     assert said[0].endswith(f"documents written under {root}")
     assert said[-1] == "  the copy is complete"
-    assert len(DocumentHost(DirectoryStore(root)).designs.newest(limit=50)) == 4
+    assert len(loaded(DirectoryStore(root)).designs.newest(limit=50)) == 4
 
 
 def test_the_command_reads_and_writes_nothing_when_asked(
@@ -1068,7 +1093,7 @@ def host_export(store, unlinked_scenario):
         catalogue=1,
         scenarios=1,
     )
-    return sql, DocumentHost(docs, prefix=prefix), ref, branch, uid, docs
+    return sql, loaded(docs, prefix=prefix), ref, branch, uid, docs
 
 
 def test_exported_history_answers_as_the_database_does(host_export):

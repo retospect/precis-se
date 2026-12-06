@@ -14,16 +14,18 @@ Two hosts are meant:
   (:mod:`precis_se.persist`).
 * **a host that keeps designs as documents**
   (:mod:`precis_se.design_documents`). Its design store is written against
-  :data:`Documents`: named documents, each a relative path to JSON or to
-  bytes, with a revision (:mod:`mcp_dispatch_store`). A directory on disk
-  implements that, and records of a file type in a database can. A need
-  such a host does not fill answers :class:`NotSetUp`.
+  :class:`Documents`. The host supplies named, revisioned JSON and byte
+  documents and assigns a thing to each design. After applying a unit the
+  host describes its affected designs through
+  :data:`precis_se.design_documents.NAMESPACE`. A need such a host does
+  not fill answers :class:`NotSetUp`.
 
 The needs, by the attribute of :class:`Host` that fills them:
 
 ==============  ===================  =========================================
 ``designs``     :class:`Designs`     the package's own designs: the record of
                                      each and its block tree
+``documents``   :class:`Documents`   named documents and the things of se designs
 ``history``     :class:`History`     revisions, checkpoints and branches
 ``states``      :class:`States`      block states, transitions and scenarios
 ``records``     :class:`Records`     things of any kind, by kind and slug or
@@ -61,9 +63,9 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from mcp_dispatch_store import DocumentStore
+from mcp_dispatch_store import Document, DocumentStore
 
 from precis.errors import Unsupported
 
@@ -804,6 +806,11 @@ class Host:
     jobs: Jobs = _Unfilled("jobs")  # type: ignore[assignment]
     models: Models = _Unfilled("models")  # type: ignore[assignment]
 
+    def documents(self) -> Documents:
+        """The documents of the namespace `se`. The host builds the store with the actor who
+        acts; se passes no transaction."""
+        raise NotSetUp("this host keeps no documents")
+
     def transaction(self) -> AbstractContextManager[Tx]:
         """A unit of work. The operations that are to be part of it take
         the yielded token as ``tx=``; the others are not."""
@@ -817,6 +824,72 @@ class Host:
         """One view for several reads: the operations that take the
         yielded token as ``tx=`` read the same state."""
         raise NotSetUp("this host has no units of work")
+
+
+@dataclass(frozen=True)
+class Described:
+    """The title, searchable text and small facts for listing a design.
+    Its identity stays the same for its lifetime and the host keeps it on the thing.
+    """
+
+    title: str
+    text: str
+    data: Mapping[str, Any]
+    identity: str | None = None
+
+
+@runtime_checkable
+class Namespace(Protocol):
+    """How the host maintains its things from this namespace's documents."""
+
+    name: str
+
+    def design_of(self, name: str) -> str | None:
+        """The slug of the design owning this document, if any."""
+        ...
+
+    def describe(
+        self, slug: str, read: Callable[[str], Document | None]
+    ) -> Described | None:
+        """Called once per touched design after a unit of changes. Read gives the
+        document as the unit left it, or None for an absent document. A None
+        description retires a missing or retired design's thing, keeping its
+        number, tags and links."""
+        ...
+
+
+@runtime_checkable
+class Found(Protocol):
+    """A live design matched by the host's search."""
+
+    slug: str
+    title: str
+    score: float
+
+
+@runtime_checkable
+class Things(Protocol):
+    """The things the host keeps for designs in this namespace."""
+
+    def thing(self, slug: str) -> int | None:
+        """The current live or retired holder's number, or None for an unused
+        slug. A design taking a retired thing's slug gets a new number unless
+        it supplies the identity kept on that thing."""
+        ...
+
+    def slug_of(self, number: int) -> str | None:
+        """The slug this thing holds. None if another design took it or the
+        number is no thing of this namespace."""
+        ...
+
+    def search(self, query: str, *, limit: int) -> list[Found]:
+        """Up to limit live things of the namespace matching the query, best first."""
+        ...
+
+
+@runtime_checkable
+class Documents(DocumentStore, Things, Protocol):
+    """The documents of the namespace `se` and the things of its designs."""
 
 
 #: precis-mcp's hub class and the adapter, imported at the first call.
@@ -844,12 +917,3 @@ def host_of(handle: Any) -> Host:
             return handle.store
         return wrap(handle.store, hub=handle)
     return wrap(handle)
-
-
-# ── named documents ──────────────────────────────────────────────────────
-
-#: Named documents with revisions: the whole of what
-#: :mod:`precis_se.design_documents` asks of the place where designs are
-#: kept. The interface, its errors and its two implementations (a directory,
-#: memory) are in :mod:`mcp_dispatch_store`.
-Documents = DocumentStore

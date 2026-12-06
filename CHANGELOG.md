@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Document hosts now assign design numbers and index searchable design cards.
+Version 2 design documents keep a stable identity across saves. Reusing a
+slug moves its retired owner and history to an identity-based path. Branches
+record the parent path and revision. The new load converter reads version 1
+database exports and preserves the numbers of designs that still hold a slug.
+
 The document store now comes from `mcp-dispatch-store` 0.1.0. The `docstore`
 module was removed from `precis_se`. Import its names from `mcp_dispatch_store`.
 A directory store now raises `TimeoutError` after waiting 30 seconds for another writer.

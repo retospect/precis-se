@@ -8,9 +8,10 @@ from psycopg.errors import ForeignKeyViolation, UniqueViolation
 
 from precis.design.scenarios import Scenario, ServiceEnvironment
 from precis.design.states import BlockState, StateError, Transition
-from precis_se.design_documents import DocumentHost
+from precis_se.design_documents import DocumentHost, SeNamespace
 from precis_se.host import host_of
 from precis_se.scenario_presets import SCENARIO_PRESETS
+from tests._things import ThingStore
 from tests.test_se_design_stores import _new
 from tests.test_se_history_stores import backend as backend
 
@@ -127,7 +128,9 @@ def test_literal_matches_seeded_database(store):
 @pytest.mark.parametrize("files", [False, True])
 def test_scenario_library_document_replaces_presets(tmp_path, files):
     docs = DirectoryStore(tmp_path) if files else MemoryStore()
-    host = DocumentHost(docs, prefix="project/designs")
+    host = DocumentHost(
+        ThingStore(docs, SeNamespace("project/designs")), prefix="project/designs"
+    )
     ref = _new(host.designs, "wheel")
     s = host.states
     env = ServiceEnvironment(
@@ -162,7 +165,9 @@ def test_a_copy_over_states_of_the_branch_is_refused_on_documents(tmp_path, file
     """The SQL side adds the rows that do not collide. A document is copied
     whole, so a branch that already has states keeps them and the copy
     fails."""
-    host = DocumentHost(DirectoryStore(tmp_path) if files else MemoryStore())
+    host = DocumentHost(
+        ThingStore(DirectoryStore(tmp_path) if files else MemoryStore())
+    )
     parent, child = [_new(host.designs, name) for name in ("switch", "variant")]
     s = host.states
     s.set_states(parent, 7, [BlockState(7, "off"), BlockState(7, "on")])
@@ -226,7 +231,7 @@ def test_copy_and_independent_blocks_with_the_same_uid(backend):
 
 
 def test_sql_and_documents_answer_the_same_states(store):
-    assert _branch(host_of(store)) == _branch(DocumentHost(MemoryStore()))
+    assert _branch(host_of(store)) == _branch(DocumentHost(ThingStore(MemoryStore())))
 
 
 def test_missing_design(backend):
@@ -311,7 +316,7 @@ def test_states_and_design_share_a_mutation(backend, monkeypatch):
 
 
 def test_reclaimed_slug_keeps_the_old_designs_states(backend):
-    host, _ = backend
+    host, docs = backend
     old = _new(host.designs, "wheel")
     host.states.set_states(old, 3, [BlockState(3, "ready")])
     host.states.set_design_scenario(old, "prototype")
@@ -321,14 +326,23 @@ def test_reclaimed_slug_keeps_the_old_designs_states(backend):
         host.states.design_states(new) == {}
         and host.states.design_scenario(new) is None
     )
-    assert host.states.states_for(old, 3) == [BlockState(3, "ready")]
-    assert host.states.design_scenario(old).scenario_id == "prototype"
+    if docs is None:
+        assert host.states.states_for(old, 3) == [BlockState(3, "ready")]
+        assert host.states.design_scenario(old).scenario_id == "prototype"
+    else:
+        assert host.states.states_for(old, 3) == []
+        states = next(
+            name
+            for name in docs.names("designs/by-id/")
+            if name.endswith("/states.json")
+        )
+        assert docs.read_json(states)["scenario"]["id"] == "prototype"
 
 
 @pytest.mark.parametrize("files", [False, True])
 def test_stale_states_write_refuses_the_whole_mutation(tmp_path, files):
     docs = DirectoryStore(tmp_path) if files else MemoryStore()
-    host = DocumentHost(docs)
+    host = DocumentHost(ThingStore(docs))
     ref = _new(host.designs, "wheel")
     host.states.set_states(ref, 9, [BlockState(9, "open")])
     with pytest.raises(RevisionConflict), host.designs.mutation(ref) as tx:

@@ -230,10 +230,17 @@ different trees and the first tree was never stored, the unit is refused.
 Named checkpoints on documents reserve the positive `rev-N` labels
 that the handler already reserves for saves.
 
-When a retired design gives up its slug, its history, states and traces move
-beside its retired record under `retired-<id>/`. The saved states of the
-tree stay under their original document name. A branch whose parent was
-a later owner of a slug also records which occurrence of the slug it meant.
+The host gives a design its number and keeps one record of it, the thing.
+se hands the host its namespace (`design_documents.NAMESPACE`): after every
+unit of changes the host asks which design each changed document belongs to
+and how to describe it, and no document of se carries the number of its
+design. `design.json` carries an identity minted at creation instead. When a
+new design takes the slug of a retired one, the retired `design.json` moves
+to `by-id/retired-<identity>.json` and its history, states and traces to
+`by-id/retired-<identity>/`, in the same unit that writes the new design.
+From then on it is listed with the retired designs and read by its path, and
+is no longer found by its number. A branch names its parent by path plus
+revision, never by number.
 
 Every test with the `designs` fixture runs on both stores, the document
 store without a database, in memory and as files in a directory. The
@@ -263,14 +270,18 @@ knows of no structure and names none.
 
 The docstring of `precis_se.design_documents` lists where the document
 store differs and what it does not keep: the uid of a block
-of another design that a template names, a search index, the completion
-snapshot, and a unit of work over more than one design.
+of another design that a template names, the completion snapshot, and a
+unit of work over more than one design. The search index is the host's: it
+reads the card that `describe` hands it.
 
 ### The export of the SQL store
 
 `precis_se.export_documents.export(store, documents)` writes every se
-design of a database, live and retired, into the layout of the document
-store, each with the id it had. `precis se export-documents` runs it:
+design of a database, live and retired, into the layout of a database
+installation (`se-designs/1`), each with the id it had.
+`precis_se.load_documents.converted` turns that layout into the one the
+document store reads: numbers out, identities in, displaced designs under
+`by-id/retired-<identity>`, branch parents as paths. `precis se export-documents` runs it:
 `--root DIR` writes, `--dry-run` gives the report alone. It is the copy
 to keep before the 11 `se_*` tables are left behind.
 

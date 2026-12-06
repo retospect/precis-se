@@ -10,6 +10,7 @@ from mcp_dispatch_store import DirectoryStore, MemoryStore
 from precis.structure.importers.extxyz import extxyz_to_scene
 from precis_se import persist, rays
 from precis_se.design_documents import DocumentDesigns
+from tests._things import ThingStore
 from tests.test_se_design_stores import _built, _new
 from tests.test_se_history_stores import backend as backend
 from tests.workspaces.test_rays import AXIS, FIXTURE
@@ -166,6 +167,8 @@ def test_retire_shared_and_unshared_structures(backend):
 
 @pytest.mark.parametrize("files", [False, True], ids=["memory", "directory"])
 def test_retire_without_a_host(files, tmp_path: Path):
-    designs = DocumentDesigns(DirectoryStore(tmp_path) if files else MemoryStore())
+    designs = DocumentDesigns(
+        ThingStore(DirectoryStore(tmp_path) if files else MemoryStore())
+    )
     ref = _design(designs, "holder", bound="sheet", port="tube")
     assert designs.retire(ref) == (1, [], {})
