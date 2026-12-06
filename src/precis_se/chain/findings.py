@@ -58,6 +58,7 @@ from precis_se.chain import spectral as chain_spectral
 from precis_se.chain.occupancy import guard_violations
 from precis_se.chain.pairing import derive_pairing
 from precis_se.chain.relax import material_lp_m
+from precis_se.host import host_of
 from precis_se.validate import ValidationIssue
 
 
@@ -133,7 +134,7 @@ def _transition_findings(
     (channels are a design-wide resource). Nothing for an unsaved design."""
     if store is None or ref_id is None:
         return []
-    uids = design_states.state_carrying_uids(store, ref_id)
+    uids = host_of(store).states.state_carrying_uids(ref_id)
     if not uids:
         return []
     by_uid = {
@@ -141,12 +142,12 @@ def _transition_findings(
         for name, node in tree.blocks.items()
         if getattr(node, "uid", None) in uids
     }
-    states = design_states.design_states(store, ref_id)
+    states = host_of(store).states.design_states(ref_id)
     domains = list(getattr(tree, "domains", []) or [])
     rows: list[ValidationIssue] = []
     per_block: dict[str, list[design_states.Transition]] = {}
     for uid, name in sorted(by_uid.items(), key=lambda kv: kv[1]):
-        edges = design_states.transitions_for(store, ref_id, uid)
+        edges = host_of(store).states.transitions_for(ref_id, uid)
         if not edges:
             continue
         per_block[name] = edges

@@ -84,7 +84,6 @@ from typing import Any
 import numpy as np
 
 from precis.cad import dsl as cad_dsl
-from precis.design import states as design_states
 from precis.errors import BadInput, NotFound
 from precis.mcpd.verbcall import render_verb
 from precis_se import kinematics as se_kinematics
@@ -392,7 +391,7 @@ def resolve_compose(store: Any, compose: str) -> tuple[ComposeBox, dict[str, Any
     node = tree.blocks[key]
     assert node.uid is not None, "a saved design's blocks carry a uid"
     edges = [
-        t for t in design_states.transitions_for(store, ref.id, node.uid) if t.requires
+        t for t in host_of(store).states.transitions_for(ref.id, node.uid) if t.requires
     ]
     if from_state is not None:
         edges = [

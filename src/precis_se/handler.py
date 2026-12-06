@@ -112,7 +112,6 @@ from precis.cad.vec import as_vec3 as cad_as_vec3
 from precis.cad.vec import pose as cad_pose
 from precis.cad.vec import rotation as cad_rotation
 from precis.design import history as design_history
-from precis.design import scenarios as design_scenarios
 from precis.design import states as design_states
 from precis.dispatch import Hub, InitError
 from precis.errors import BadInput, NotFound, Unsupported
@@ -1168,8 +1167,8 @@ class SeHandler(Handler):
                 # put replaces the block tree, and the scenario is not part
                 # of it (design-state-core.md item 3: a design references
                 # one scenario).
-                design_scenarios.set_design_scenario(
-                    self.store, ref.id, scenario_id, set_by="se.put", conn=conn
+                host_of(self.store).states.set_design_scenario(
+                    ref.id, scenario_id, set_by="se.put", tx=conn
                 )
             tag_counts: tuple[int, int] | None = None
             if tags or untags:
@@ -1485,7 +1484,7 @@ class SeHandler(Handler):
             )
 
         def missing(conn: Any) -> NotFound:
-            revs = design_history.list_revisions(self.store, ref.id, conn=conn)
+            revs = host_of(self.store).history.list_revisions(ref.id, tx=conn)
             have = (
                 f"available revisions: {revs[0].rev}..{revs[-1].rev}"
                 if revs
@@ -1509,7 +1508,7 @@ class SeHandler(Handler):
         def missing(conn: Any) -> NotFound:
             named = [
                 c.label
-                for c in design_history.list_checkpoints(self.store, ref.id, conn=conn)
+                for c in host_of(self.store).history.list_checkpoints(ref.id, tx=conn)
                 if not c.label.startswith(_REV_LABEL_PREFIX)
             ]
             have = (
@@ -1540,7 +1539,7 @@ class SeHandler(Handler):
         description = str((ref.meta or {}).get("description") or "").strip()
         ttl = ref.title or str(ref.slug)
         with host_of(self.store).designs.mutation(ref.id) as conn:
-            ckpt = design_history.load_checkpoint(self.store, ref.id, label, conn=conn)
+            ckpt = host_of(self.store).history.load_checkpoint(ref.id, label, tx=conn)
             if ckpt is None:
                 raise missing(conn)
             envelopes_before = _envelope_marks(
@@ -1584,8 +1583,7 @@ class SeHandler(Handler):
         reason = _opt_text(op.get("reason"))
         snapshot = host_of(self.store).designs.load(ref.id)
         headline = self._headline(snapshot, ref.id)
-        ckpt = design_history.save_checkpoint(
-            self.store,
+        ckpt = host_of(self.store).history.save_checkpoint(
             ref.id,
             label=label,
             payload=persist.tree_to_json(snapshot),
@@ -1699,7 +1697,7 @@ class SeHandler(Handler):
             meta["flatpack"] = flatpack_params[-1]
         description = str(meta.get("description") or "").strip()
         title = str(op.get("title") or "").strip() or new_slug
-        parent_branch = design_history.get_branch(self.store, ref.id)
+        parent_branch = host_of(self.store).history.get_branch(ref.id)
         parent_branch_id = parent_branch.id if parent_branch else None
         with host_of(self.store).transaction() as conn:
             new_ref = host_of(self.store).designs.create(
@@ -1713,7 +1711,7 @@ class SeHandler(Handler):
             )
             # Core rows (scenario, exemptions, revision log, states) follow
             # the uids the save just carried over.
-            design_history.copy_core_rows(self.store, ref.id, new_ref.id, conn=conn)
+            host_of(self.store).history.copy_core_rows(ref.id, new_ref.id, tx=conn)
             _materialize_states(
                 self.store, new_ref.id, tree, conn=conn, set_by="se.pin"
             )
@@ -1726,20 +1724,18 @@ class SeHandler(Handler):
                 set_by="se.pin",
             )
             _record_revision(self.store, new_ref.id, ops=[op], conn=conn)
-            design_history.record_branch(
-                self.store,
+            host_of(self.store).history.record_branch(
                 new_ref.id,
                 reason=reason,
                 parent_ref_id=ref.id,
                 parent_branch_id=parent_branch_id,
                 set_by="se.pin",
-                conn=conn,
+                tx=conn,
             )
         persist.sync_realized_by(self.store, new_ref.id, tree)
         # The headline needs the committed branch (validate reads over the
         # store's own connections), so the ledger row is completed after.
-        branch = design_history.record_branch(
-            self.store,
+        branch = host_of(self.store).history.record_branch(
             new_ref.id,
             reason=reason,
             parent_ref_id=ref.id,
@@ -1789,7 +1785,7 @@ class SeHandler(Handler):
         and every branch pinned off it."""
         slug = str(ref.slug)
         lines = [f"# se design '{slug}' branches", ""]
-        mine = design_history.get_branch(self.store, ref.id)
+        mine = host_of(self.store).history.get_branch(ref.id)
         if mine is not None:
             parent_slug = (
                 self._slug_of(mine.parent_ref_id)
@@ -1801,7 +1797,7 @@ class SeHandler(Handler):
                 f"{mine.envelope_revision}): {mine.reason}",
                 "",
             ]
-        children = design_history.list_branches(self.store, parent_ref_id=ref.id)
+        children = host_of(self.store).history.list_branches(parent_ref_id=ref.id)
         if not children:
             lines.append(
                 "no branches pinned off this design — "
@@ -1970,13 +1966,13 @@ class SeHandler(Handler):
         return slug if slug is not None else f"ref {ref_id}"
 
     def _render_revisions(self, ref: Any) -> str:
-        revs = design_history.list_revisions(self.store, ref.id)
+        revs = host_of(self.store).history.list_revisions(ref.id)
         if not revs:
             return (
                 f"# se design '{ref.slug}' revisions\n\n"
                 "no recorded revisions (saved before the ledger existed)"
             )
-        ckpts = {c.id: c for c in design_history.list_checkpoints(self.store, ref.id)}
+        ckpts = {c.id: c for c in host_of(self.store).history.list_checkpoints(ref.id)}
         lines = [
             f"# se design '{ref.slug}' revisions ({len(revs)})",
             "",
@@ -2587,9 +2583,9 @@ class SeHandler(Handler):
                 "against='v<N>' — revisions are 1-based",
                 next=f"{render_verb('get', 'se', id=slug, view='revisions')}",
             )
-        ckpt = design_history.load_checkpoint(self.store, ref.id, f"rev-{n}")
+        ckpt = host_of(self.store).history.load_checkpoint(ref.id, f"rev-{n}")
         if ckpt is None:
-            revs = design_history.list_revisions(self.store, ref.id)
+            revs = host_of(self.store).history.list_revisions(ref.id)
             raise BadInput(
                 f"{slug} has no rev-{n} ({len(revs)} revision(s) recorded)",
                 next=f"{render_verb('get', 'se', id=slug, view='revisions')}",
@@ -4147,9 +4143,9 @@ def _vet_scenario(store: Any, raw: Any) -> str | None:
     scenario_id = str(raw).strip()
     if not scenario_id:
         return None
-    if design_scenarios.get_scenario(store, scenario_id) is None:
+    if host_of(store).states.get_scenario(scenario_id) is None:
         known = " | ".join(
-            s.scenario_id for s in design_scenarios.list_scenarios(store)
+            s.scenario_id for s in host_of(store).states.list_scenarios()
         )
         raise BadInput(
             f"unknown scenario {scenario_id!r} — known: {known}",
@@ -4166,7 +4162,7 @@ def _scenario_line(store: Any, ref_id: int) -> str:
     core.md item 3): a design sketched before anyone decided how many to
     build has none, and the honest line says so rather than implying a
     default governed the run."""
-    scenario = design_scenarios.design_scenario(store, ref_id)
+    scenario = host_of(store).states.design_scenario(ref_id)
     if scenario is None:
         return (
             "scenario: none chosen — no production context governed these "
@@ -4195,7 +4191,7 @@ def _envelope_revision_line(store: Any, ref_id: int) -> str:
     (design-state-core.md item 5): a verdict copied out of this view can
     later be checked against :func:`precis.design.history.current_revision`
     and read as stale once an envelope has tightened since."""
-    log_rows = design_history.revision_log(store, ref_id)
+    log_rows = host_of(store).history.revision_log(ref_id)
     if not log_rows:
         return "envelope revision: 0 (no envelope tightened since creation)"
     last = log_rows[-1]
@@ -4240,13 +4236,12 @@ def _mint_tightenings(
             continue
         was = prior[1] if prior[1] is not None else "none"
         minted.append(
-            design_history.mint_envelope_revision(
-                store,
+            host_of(store).history.mint_envelope_revision(
                 ref_id,
                 reason=f"{name}: {was} -> {envelope}",
                 block_uid=uid,
                 set_by=set_by,
-                conn=conn,
+                tx=conn,
             )
         )
     return minted
@@ -4278,24 +4273,22 @@ def _record_revision(
     collide loudly rather than share a number. Same transaction as the
     save — the revision never outlives a rolled-back tree.
     """
-    rev = len(design_history.list_revisions(store, ref_id, conn=conn)) + 1
+    rev = len(host_of(store).history.list_revisions(ref_id, tx=conn)) + 1
     snapshot = host_of(store).designs.load(ref_id, tx=conn)
-    checkpoint = design_history.save_checkpoint(
-        store,
+    checkpoint = host_of(store).history.save_checkpoint(
         ref_id,
         label=f"rev-{rev}",
         payload=persist.tree_to_json(snapshot),
         headline={"rev": rev, "blocks": len(snapshot.blocks)},
-        conn=conn,
+        tx=conn,
     )
-    design_history.record_revision(
-        store,
+    host_of(store).history.record_revision(
         ref_id,
         rev=rev,
         ops=ops,
         turn=turn,
         checkpoint_id=checkpoint.id,
-        conn=conn,
+        tx=conn,
     )
     return rev
 
@@ -4347,7 +4340,7 @@ def _materialize_states(
                 for s in node.pending_states
             ]
             try:
-                design_states.set_states(store, ref_id, uid, states, conn=conn)
+                host_of(store).states.set_states(ref_id, uid, states, tx=conn)
             except design_states.StateError as exc:
                 raise BadInput(f"declare_states: {exc}") from exc
         if node.pending_transitions is not None:
@@ -4386,9 +4379,7 @@ def _materialize_states(
                 for t in node.pending_transitions
             ]
             try:
-                design_states.set_transitions(
-                    store, ref_id, uid, transitions, conn=conn
-                )
+                host_of(store).states.set_transitions(ref_id, uid, transitions, tx=conn)
             except design_states.StateError as exc:
                 raise BadInput(f"declare_transitions: {exc}") from exc
         if node.pending_current_state is not None:
@@ -4398,7 +4389,7 @@ def _materialize_states(
             # are checked here instead, se's own rejection-message style
             # (name what IS declared).
             declared = {
-                s.name for s in design_states.states_for(store, ref_id, uid, conn=conn)
+                s.name for s in host_of(store).states.states_for(ref_id, uid, tx=conn)
             }
             if node.pending_current_state not in declared:
                 known = ", ".join(sorted(declared)) or "(none — declare_states first)"
@@ -4406,13 +4397,12 @@ def _materialize_states(
                     f"set_current_state: block {node.name!r} has no state "
                     f"{node.pending_current_state!r} — declared: {known}"
                 )
-            design_states.set_current_state(
-                store,
+            host_of(store).states.set_current_state(
                 ref_id,
                 uid,
                 node.pending_current_state,
                 set_by=set_by,
-                conn=conn,
+                tx=conn,
             )
         if node.pending_state_poses is not None:
             # A station settle's output (relax_chain state={...}) — the one
@@ -4421,8 +4411,8 @@ def _materialize_states(
             # pose on the row it just made.
             for state_name, pose in node.pending_state_poses.items():
                 try:
-                    design_states.set_state_pose(
-                        store, ref_id, uid, state_name, pose, conn=conn
+                    host_of(store).states.set_state_pose(
+                        ref_id, uid, state_name, pose, tx=conn
                     )
                 except design_states.StateError as exc:
                     raise BadInput(f"relax_chain(state=): {exc}") from exc
@@ -4901,7 +4891,7 @@ def _render_block(tree: SeTree, node: SeBlock, store: Any, ref_id: int) -> str:
         )
     states_uid: int | None = getattr(states_owner, "uid", None)
     states = (
-        design_states.states_for(store, ref_id, states_uid)
+        host_of(store).states.states_for(ref_id, states_uid)
         if states_uid is not None
         else []
     )
@@ -4940,7 +4930,7 @@ def _render_block(tree: SeTree, node: SeBlock, store: Any, ref_id: int) -> str:
                 ],
             )
         )
-        transitions = design_states.transitions_for(store, ref_id, states_uid)
+        transitions = host_of(store).states.transitions_for(ref_id, states_uid)
         if transitions:
             lines.append("")
             lines.append(f"## transitions{via}")
@@ -5553,7 +5543,7 @@ def _render_stations(
         raise NotFound(no_block_msg(tree, walker))
     if node.uid is None:
         raise BadInput(f"view='stations': block {walker!r} is not saved yet")
-    states = design_states.states_for(store, ref_id, node.uid)
+    states = host_of(store).states.states_for(ref_id, node.uid)
     if not states:
         raise BadInput(
             f"view='stations': block {walker!r} has no declared states — "
@@ -5727,7 +5717,7 @@ def _sweep_domain(
     Instance/array blocks are skipped — the same "declared states live on
     the template" rule :func:`_state_arg_map` already enforces; an
     instance's uid never carries its own ``design_states`` rows."""
-    carrying = design_states.state_carrying_uids(store, ref_id)
+    carrying = host_of(store).states.state_carrying_uids(ref_id)
     domain: list[tuple[str, list[design_states.BlockState]]] = []
     if not carrying:
         return domain
@@ -5735,7 +5725,7 @@ def _sweep_domain(
         node = tree.blocks[name]
         if node.template is not None or node.uid is None or node.uid not in carrying:
             continue
-        domain.append((name, design_states.states_for(store, ref_id, node.uid)))
+        domain.append((name, host_of(store).states.states_for(ref_id, node.uid)))
     return domain
 
 

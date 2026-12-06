@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import inspect
 from contextlib import contextmanager
+from importlib import import_module
 from typing import Any
+from unittest.mock import Mock
 
 import psycopg
 import pytest
@@ -24,6 +26,8 @@ from precis_se.host import Host, NotSetUp, host_of
 
 NEED_PROTOCOLS = {
     "designs": host.Designs,
+    "history": host.History,
+    "states": host.States,
     "records": host.Records,
     "structures": host.Structures,
     "cad": host.Cad,
@@ -103,6 +107,10 @@ def test_the_store_of_precis_mcp_has_every_operation_named() -> None:
     missing = []
     for need, filled in host_precis.NEEDS.items():
         for operation, target in filled._OPS.items():
+            if target.startswith("precis."):
+                module, _, name = target.rpartition(".")
+                assert callable(getattr(import_module(module), name))
+                continue
             head, _, tail = target.partition(".")
             if head in FROM_PRECIS_PCB:
                 continue
@@ -500,6 +508,47 @@ BY_STATEMENT = {
 }
 
 
+BY_MODULE = {
+    (need, operation)
+    for need in ("history", "states")
+    for operation in _operations(NEED_PROTOCOLS[need])
+}
+
+
+@pytest.mark.parametrize(("need", "name"), sorted(BY_MODULE))
+def test_design_module_operations_hand_on_the_store_and_arguments(
+    need: str, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = object()
+    adapter = getattr(host_of(store), need)
+    module_name, _, function = adapter._OPS[name].rpartition(".")
+    assert function == name
+    module = import_module(module_name)
+    signature = inspect.signature(getattr(module, name))
+    params = list(signature.parameters.values())[1:]
+    operation = getattr(adapter, name)
+
+    assert adapter.fills(name)
+    target = Mock()
+    monkeypatch.setattr(module, name, target)
+    args = [object() for p in params if p.kind == p.POSITIONAL_OR_KEYWORD]
+    for include_optional in (False, True):
+        kwargs = {
+            p.name: object()
+            for p in params
+            if p.kind == p.KEYWORD_ONLY and (include_optional or p.default is p.empty)
+        }
+        given = dict(kwargs)
+        if "conn" in given:
+            given["tx"] = given.pop("conn")
+        assert operation(*args, **given) is target.return_value
+        target.assert_called_once_with(store, *args, **kwargs)
+        target.reset_mock()
+
+    monkeypatch.delattr(module, name)
+    assert not adapter.fills(name)
+
+
 def test_every_operation_of_the_tables_is_exercised() -> None:
     by_table = {
         (need, operation): target
@@ -508,7 +557,8 @@ def test_every_operation_of_the_tables_is_exercised() -> None:
     }
     statements = {key for key, target in by_table.items() if target in ("pool", "tx")}
     assert statements == BY_PERSIST | BY_STATEMENT
-    assert {(row[0], row[1]) for row in HANDED_ON} == set(by_table) - statements
+    store_calls = {(row[0], row[1]) for row in HANDED_ON}
+    assert store_calls == set(by_table) - statements - BY_MODULE
 
 
 def test_units_of_work_are_the_store_s() -> None:

@@ -154,7 +154,6 @@ from precis.cad.tessellate import apply_rigid
 from precis.cad.vec import as_vec3 as cad_as_vec3
 from precis.cad.vec import pose as cad_pose
 from precis.cad_resolve import design_resolver
-from precis.design import history as design_history
 from precis.dispatch import Hub
 from precis.errors import BadInput, NotFound
 from precis.handlers._slug_ref_shared import resolve_live_slug_ref
@@ -1044,7 +1043,7 @@ def _revision_axis(store: Store, ref_id: int, rev: int | None) -> _RevisionAxis:
     ``None`` is the current revision; anything outside ``1..current`` is a
     404 (never a clamp — a stale link to a version that never existed
     should say so, not silently show a different one)."""
-    revisions = design_history.list_revisions(store, ref_id)
+    revisions = host_of(store).history.list_revisions(ref_id)
     current = max((r.rev for r in revisions), default=1)
     shown = current if rev is None else rev
     if not 1 <= shown <= current:
@@ -1058,7 +1057,7 @@ def _snapshot_tree(store: Store, ref_id: int, rev: int) -> Tree[Any, Any] | None
     deleted checkpoint)."""
     if rev < 1:
         return None
-    checkpoint = design_history.load_checkpoint(store, ref_id, f"rev-{rev}")
+    checkpoint = host_of(store).history.load_checkpoint(ref_id, f"rev-{rev}")
     if checkpoint is None:
         return None
     return se_persist.tree_from_json(checkpoint.payload, store=store)
@@ -1134,7 +1133,7 @@ def _revision_panel(
         diff = _block_diff(_snapshot_tree(store, ref_id, axis.shown - 1), tree)
     else:
         diff = {"added": [], "removed": [], "changed": [], "changed_uids": []}
-    record = design_history.revision(store, ref_id, axis.shown)
+    record = host_of(store).history.revision(ref_id, axis.shown)
     return {
         "rev": axis.shown,
         "current": axis.current,

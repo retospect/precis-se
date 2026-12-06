@@ -137,7 +137,6 @@ from precis.cad.scene import (
     coerce_pattern,
     parse_source,
 )
-from precis.design import scenarios as design_scenarios
 from precis.errors import BadInput, NotFound
 from precis.mcpd.verbcall import render_verb
 from precis.provenance import refs as prov_refs
@@ -1878,10 +1877,10 @@ def _load_run(store: Any, workspace: str, out_dir: str | Path) -> _LoadedRun:
     # the same unknown-id refusal ``put``'s scenario key gives.
     scenario_id = manifest["scenario"]
     if scenario_id is not None and (
-        design_scenarios.get_scenario(store, scenario_id) is None
+        host_of(store).states.get_scenario(scenario_id) is None
     ):
         known = (
-            ", ".join(s.scenario_id for s in design_scenarios.list_scenarios(store))
+            ", ".join(s.scenario_id for s in host_of(store).states.list_scenarios())
             or "(none)"
         )
         raise BadInput(
@@ -2795,12 +2794,11 @@ def import_workspace_run(
         # gr514245: a declared scenario governs the design (vet ran
         # pre-write, above); absent → the existing link stands.
         if scenario_id is not None:
-            design_scenarios.set_design_scenario(
-                store,
+            host_of(store).states.set_design_scenario(
                 int(ref.id),
                 scenario_id,
                 set_by="workspace_import",
-                conn=conn,
+                tx=conn,
             )
         host_of(store).designs.save(
             ref_id=ref.id,

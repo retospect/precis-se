@@ -62,11 +62,11 @@ from precis.cad.graph import Design as CadDesign
 from precis.cad.vec import Vec3
 from precis.cad.vec import as_vec3 as cad_as_vec3
 from precis.cad.vec import pose as cad_pose
-from precis.design import states as design_states
 from precis_se import bom as se_bom
 from precis_se import contracts as se_contracts
 from precis_se import stability as se_stability
 from precis_se.chain.vocab import SEGMENT_ROLE, chain_role
+from precis_se.host import host_of
 from precis_se.ops import (
     SeBlock,
     SeTree,
@@ -888,7 +888,7 @@ def port_override_unapplied_findings(
             continue
         if node.uid is None:
             continue
-        for state in design_states.states_for(store, ref_id, node.uid):
+        for state in host_of(store).states.states_for(ref_id, node.uid):
             for port_name, override in (state.port_pose_overrides or {}).items():
                 if not isinstance(override, dict):
                     continue

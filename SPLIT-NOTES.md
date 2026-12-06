@@ -72,12 +72,14 @@ pcb) and `precis_geom._board`.
 
 ## What the package asks of its host
 
-`precis_se.host` names what the package needs from outside itself: seven
-needs, each a set of named operations, 65 in all.
+`precis_se.host` names what the package needs from outside itself: nine
+needs, each a set of named operations, 91 in all.
 
 | Need | What it is | Operations |
 |---|---|---|
 | `designs` | the package's own designs: the record of a design, its tree, a unit of work on one design | 16 |
+| `history` | revisions, checkpoints and branches of a design | 13 |
+| `states` | the states and transitions of a design's blocks, and its scenario | 13 |
 | `records` | things of other kinds, found by kind and slug or id | 10 |
 | `structures` | atoms: the stored structure a block or a port is bound to | 7 |
 | `cad` | cad designs and the fields computed on them | 5 |
@@ -95,8 +97,8 @@ after the call; the handler queues through the hub of precis-mcp) and
 and the vector of a search query, from the embedder of the hub).
 
 The code still holds the handle it is given, which under precis-mcp is a
-store, and asks `host_of(handle).<need>.<operation>(...)`: 327 calls in 47
-modules. `host_of` hands a `Host` back unchanged and wraps anything else in
+store. It calls `host_of(handle)` in 380 places across 50 modules.
+`host_of` hands a `Host` back unchanged and wraps anything else in
 the adapter, `precis_se.host_precis`. The adapter is the one module that
 names what a precis-mcp store can do. A need that a host does not fill
 answers `NotSetUp` when it is asked, and `fills(...)` says beforehand
@@ -276,13 +278,12 @@ handler that reads only a tree fails the test.
 
 ### What is left before the package runs without precis-mcp
 
-- **Functions of precis-mcp that take the handle.** 90 calls give the
-  handle to 45 functions that have no operation in `precis_se.host`: the
-  history of a design (revisions, branches, checkpoints: 25 calls),
-  its scenarios and states (31), the resolvers that find a record by what
-  a caller wrote (16), links, tags and placement (4), jobs (2), and 12
-  others. The table `HANDED_ON` in `tests/test_se_host_routing.py` counts
-  each one and fails when a count changes.
+- **Functions of precis-mcp that take the handle.** 34 calls give the
+  handle to 19 functions that have no operation in `precis_se.host`.
+  Of these calls, 16 find a record by what a caller wrote, four handle
+  links, tags and placement, two concern jobs, and 12 do other work.
+  The table `HANDED_ON` in `tests/test_se_host_routing.py` counts each
+  one and fails when a count changes.
 - **What goes around the handle.** Three calls queue a job through the hub,
   three ask the model router, and the handler takes the embedder from the
   hub. `Jobs` and `Models` in `precis_se.host` name what a host would have

@@ -24,6 +24,8 @@ The needs, by the attribute of :class:`Host` that fills them:
 ==============  ===================  =========================================
 ``designs``     :class:`Designs`     the package's own designs: the record of
                                      each and its block tree
+``history``     :class:`History`     revisions, checkpoints and branches
+``states``      :class:`States`      block states, transitions and scenarios
 ``records``     :class:`Records`     things of any kind, by kind and slug or
                                      by id
 ``structures``  :class:`Structures`  atomistic structures a block binds or
@@ -59,10 +61,8 @@ them today:
                              hub)
 ==========  ===============  =============================================
 
-Not behind this module either, and imported from precis-mcp where they are
-used: the states, history and scenarios of a design (``precis.design``),
-the web app (``precis_web``), and the handlers of other kinds that a few
-modules call directly. Where the package hands its handle to a function of
+The web app (``precis_web``) and the handlers of other kinds are imported
+where they are used. Where the package hands its handle to a function of
 precis-mcp, that function needs a precis-mcp store.
 ``tests/test_se_host_routing.py`` counts every such place, and every place
 that goes around the handle.
@@ -70,7 +70,7 @@ that goes around the handle.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -78,6 +78,9 @@ from precis.errors import Unsupported
 from precis_se.docstore import DocumentStore
 
 if TYPE_CHECKING:
+    from precis.design.history import Branch, Checkpoint, Revision
+    from precis.design.scenarios import Scenario
+    from precis.design.states import BlockState, Transition
     from precis_se.ops import SeTree
 
 #: A unit of work of the host, as :meth:`Host.transaction` yields it. Under
@@ -206,6 +209,216 @@ class Designs(Need, Protocol):
         bound structures, captured at one moment
         (:mod:`precis_se.completion`); ``None`` when there is no such live
         design."""
+        ...
+
+
+class History(Need, Protocol):
+    """The revisions, checkpoints and branches of a design."""
+
+    def current_revision(self, ref_id: int, *, tx: Tx | None = None) -> int:
+        """The design's current envelope revision, or zero before its first tightening."""
+        ...
+
+    def mint_envelope_revision(
+        self,
+        ref_id: int,
+        *,
+        reason: str | None = None,
+        block_uid: int | None = None,
+        set_by: str | None = None,
+        tx: Tx | None = None,
+    ) -> int:
+        """Record a tightening and return the new envelope revision."""
+        ...
+
+    def revision_log(
+        self, ref_id: int, *, tx: Tx | None = None
+    ) -> list[dict[str, Any]]:
+        """Every envelope tightening of the design, oldest first."""
+        ...
+
+    def save_checkpoint(
+        self,
+        ref_id: int,
+        *,
+        label: str,
+        payload: dict[str, Any],
+        headline: dict[str, Any] | None = None,
+        reason: str | None = None,
+        set_by: str | None = None,
+        envelope_revision: int | None = None,
+        tx: Tx | None = None,
+    ) -> Checkpoint:
+        """Store a snapshot under the label and return its checkpoint."""
+        ...
+
+    def load_checkpoint(
+        self, ref_id: int, label: str, *, tx: Tx | None = None
+    ) -> Checkpoint | None:
+        """The checkpoint with this label, including its payload, or None."""
+        ...
+
+    def list_checkpoints(
+        self, ref_id: int, *, tx: Tx | None = None
+    ) -> list[Checkpoint]:
+        """The design's checkpoints without their payloads, newest first."""
+        ...
+
+    def record_revision(
+        self,
+        ref_id: int,
+        *,
+        rev: int,
+        ops: list[dict[str, Any]],
+        turn: str | None = None,
+        checkpoint_id: int | None = None,
+        tx: Tx | None = None,
+    ) -> int:
+        """Record the operations that produced a revision and return the row id."""
+        ...
+
+    def list_revisions(self, ref_id: int, *, tx: Tx | None = None) -> list[Revision]:
+        """The design's recorded revisions, oldest first."""
+        ...
+
+    def revision(
+        self, ref_id: int, rev: int, *, tx: Tx | None = None
+    ) -> Revision | None:
+        """The recorded revision with this number, or None."""
+        ...
+
+    def record_branch(
+        self,
+        ref_id: int,
+        *,
+        reason: str,
+        parent_ref_id: int | None = None,
+        parent_branch_id: int | None = None,
+        headline: dict[str, Any] | None = None,
+        envelope_revision: int | None = None,
+        set_by: str | None = None,
+        tx: Tx | None = None,
+    ) -> Branch:
+        """Record the design as a branch and return its branch record."""
+        ...
+
+    def copy_core_rows(
+        self, src_ref_id: int, dst_ref_id: int, *, tx: Tx | None = None
+    ) -> dict[str, int]:
+        """Copy the core design rows to a branch and return the count for each table."""
+        ...
+
+    def get_branch(self, ref_id: int, *, tx: Tx | None = None) -> Branch | None:
+        """The design's branch record, or None."""
+        ...
+
+    def list_branches(
+        self, *, parent_ref_id: int | None = None, tx: Tx | None = None
+    ) -> list[Branch]:
+        """Branches, optionally of one parent, newest first."""
+        ...
+
+
+class States(Need, Protocol):
+    """The states and transitions of a design's blocks, and its scenario."""
+
+    def set_states(
+        self,
+        ref_id: int,
+        block_uid: int,
+        states: Iterable[BlockState],
+        *,
+        tx: Tx | None = None,
+    ) -> None:
+        """Replace a block's declared states."""
+        ...
+
+    def set_state_pose(
+        self,
+        ref_id: int,
+        block_uid: int,
+        state_name: str,
+        pose: Mapping[str, Any] | None,
+        *,
+        tx: Tx | None = None,
+    ) -> None:
+        """Store or clear the derived pose of one declared state."""
+        ...
+
+    def states_for(
+        self, ref_id: int, block_uid: int, *, tx: Tx | None = None
+    ) -> list[BlockState]:
+        """The declared states of one block."""
+        ...
+
+    def design_states(
+        self, ref_id: int, *, tx: Tx | None = None
+    ) -> dict[int, list[BlockState]]:
+        """The design's declared states, grouped by block uid."""
+        ...
+
+    def state_carrying_uids(self, ref_id: int, *, tx: Tx | None = None) -> set[int]:
+        """The uids of blocks that declare more than one state."""
+        ...
+
+    def set_transitions(
+        self,
+        ref_id: int,
+        block_uid: int,
+        transitions: Iterable[Transition],
+        *,
+        tx: Tx | None = None,
+    ) -> None:
+        """Replace a block's transitions between declared states."""
+        ...
+
+    def transitions_for(
+        self, ref_id: int, block_uid: int, *, tx: Tx | None = None
+    ) -> list[Transition]:
+        """One block's transitions in stable order."""
+        ...
+
+    def set_current_state(
+        self,
+        ref_id: int,
+        block_uid: int,
+        state_name: str,
+        *,
+        set_by: str | None = None,
+        tx: Tx | None = None,
+    ) -> None:
+        """Set a block's current state to one of its declared states."""
+        ...
+
+    def current_state(
+        self, ref_id: int, block_uid: int, *, tx: Tx | None = None
+    ) -> str | None:
+        """The block's current state in this design, or None."""
+        ...
+
+    def get_scenario(
+        self, scenario_id: str, *, tx: Tx | None = None
+    ) -> Scenario | None:
+        """The scenario with this id and its service environment, or None."""
+        ...
+
+    def list_scenarios(self, *, tx: Tx | None = None) -> list[Scenario]:
+        """All scenarios, presets first, then by id."""
+        ...
+
+    def set_design_scenario(
+        self,
+        ref_id: int,
+        scenario_id: str,
+        *,
+        set_by: str | None = None,
+        tx: Tx | None = None,
+    ) -> None:
+        """Set the scenario that governs the design."""
+        ...
+
+    def design_scenario(self, ref_id: int, *, tx: Tx | None = None) -> Scenario | None:
+        """The scenario governing the design, or None."""
         ...
 
 
@@ -456,6 +669,8 @@ class Host:
     __slots__ = ()
 
     designs: Designs = _Unfilled("designs")  # type: ignore[assignment]
+    history: History = _Unfilled("history")  # type: ignore[assignment]
+    states: States = _Unfilled("states")  # type: ignore[assignment]
     records: Records = _Unfilled("records")  # type: ignore[assignment]
     structures: Structures = _Unfilled("structures")  # type: ignore[assignment]
     cad: Cad = _Unfilled("cad")  # type: ignore[assignment]

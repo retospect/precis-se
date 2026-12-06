@@ -1,12 +1,11 @@
 """precis-mcp as the host: every need of :mod:`precis_se.host` filled from
 precis-mcp's store.
 
-Each operation hands on to one operation of the store, named in the
-``_OPS`` table of its need. An argument the caller did not give is not
-handed on either, so a store that takes fewer arguments than precis-mcp's
-(a read-only one, a double in a test) is asked for exactly what the caller
-asked. Two arguments are renamed on the way: ``tx`` is the store's
-``conn``, ``include_retired`` its ``include_deleted``.
+Each entry in the ``_OPS`` table names an attribute of the store or a
+function of a precis-mcp module that takes the store. The adapter passes
+only the arguments the caller gave, so a read-only store or a double in
+a test can take fewer arguments than precis-mcp's store. The store calls
+``tx`` its ``conn`` and ``include_retired`` its ``include_deleted``.
 
 The designs are the rows of the ``se_*`` tables: :class:`_Designs` hands
 the tree operations and the other statements on those rows to
@@ -19,12 +18,16 @@ else in the package; their entry in ``_OPS`` is ``pool``.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
+from importlib import import_module
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import psycopg
 
+from precis.design import history as design_history
+from precis.design import scenarios as design_scenarios
+from precis.design import states as block_states
 from precis_se import persist
 from precis_se.host import Host, Tx
 
@@ -46,7 +49,7 @@ class _Need:
     __slots__ = ("_store",)
 
     #: operation of the need -> the attribute of the store it hands on to
-    #: (dotted when it is an operation of a part of the store)
+    #: (dotted for a part of the store), or a fully qualified module function
     _OPS: ClassVar[dict[str, str]] = {}
 
     def __init__(self, store: Any) -> None:
@@ -56,6 +59,9 @@ class _Need:
         return all(self._has(self._OPS[op]) for op in operations)
 
     def _has(self, dotted: str) -> bool:
+        if dotted.startswith("precis."):
+            module, _, name = dotted.rpartition(".")
+            return callable(getattr(import_module(module), name, None))
         target = self._store
         for name in dotted.split("."):
             if not hasattr(target, name):
@@ -176,6 +182,282 @@ class _Designs(_Need):
         from precis_se import completion
 
         return completion.se_completion_snapshot(self._store, ref_id, **_given(conn=tx))
+
+
+class _History(_Need):
+    __slots__ = ()
+    _OPS: ClassVar[dict[str, str]] = {
+        "current_revision": "precis.design.history.current_revision",
+        "mint_envelope_revision": "precis.design.history.mint_envelope_revision",
+        "revision_log": "precis.design.history.revision_log",
+        "save_checkpoint": "precis.design.history.save_checkpoint",
+        "load_checkpoint": "precis.design.history.load_checkpoint",
+        "list_checkpoints": "precis.design.history.list_checkpoints",
+        "record_revision": "precis.design.history.record_revision",
+        "list_revisions": "precis.design.history.list_revisions",
+        "revision": "precis.design.history.revision",
+        "record_branch": "precis.design.history.record_branch",
+        "copy_core_rows": "precis.design.history.copy_core_rows",
+        "get_branch": "precis.design.history.get_branch",
+        "list_branches": "precis.design.history.list_branches",
+    }
+
+    def current_revision(self, ref_id: int, *, tx: Tx = _UNSET) -> int:
+        return design_history.current_revision(self._store, ref_id, **_given(conn=tx))
+
+    def mint_envelope_revision(
+        self,
+        ref_id: int,
+        *,
+        reason: str | None = _UNSET,
+        block_uid: int | None = _UNSET,
+        set_by: str | None = _UNSET,
+        tx: Tx = _UNSET,
+    ) -> int:
+        return design_history.mint_envelope_revision(
+            self._store,
+            ref_id,
+            **_given(reason=reason, block_uid=block_uid, set_by=set_by, conn=tx),
+        )
+
+    def revision_log(self, ref_id: int, *, tx: Tx = _UNSET) -> list[dict[str, Any]]:
+        return design_history.revision_log(self._store, ref_id, **_given(conn=tx))
+
+    def save_checkpoint(
+        self,
+        ref_id: int,
+        *,
+        label: str,
+        payload: dict[str, Any],
+        headline: dict[str, Any] | None = _UNSET,
+        reason: str | None = _UNSET,
+        set_by: str | None = _UNSET,
+        envelope_revision: int | None = _UNSET,
+        tx: Tx = _UNSET,
+    ) -> design_history.Checkpoint:
+        return design_history.save_checkpoint(
+            self._store,
+            ref_id,
+            label=label,
+            payload=payload,
+            **_given(
+                headline=headline,
+                reason=reason,
+                set_by=set_by,
+                envelope_revision=envelope_revision,
+                conn=tx,
+            ),
+        )
+
+    def load_checkpoint(
+        self, ref_id: int, label: str, *, tx: Tx = _UNSET
+    ) -> design_history.Checkpoint | None:
+        return design_history.load_checkpoint(
+            self._store, ref_id, label, **_given(conn=tx)
+        )
+
+    def list_checkpoints(
+        self, ref_id: int, *, tx: Tx = _UNSET
+    ) -> list[design_history.Checkpoint]:
+        return design_history.list_checkpoints(self._store, ref_id, **_given(conn=tx))
+
+    def record_revision(
+        self,
+        ref_id: int,
+        *,
+        rev: int,
+        ops: list[dict[str, Any]],
+        turn: str | None = _UNSET,
+        checkpoint_id: int | None = _UNSET,
+        tx: Tx = _UNSET,
+    ) -> int:
+        return design_history.record_revision(
+            self._store,
+            ref_id,
+            rev=rev,
+            ops=ops,
+            **_given(turn=turn, checkpoint_id=checkpoint_id, conn=tx),
+        )
+
+    def list_revisions(
+        self, ref_id: int, *, tx: Tx = _UNSET
+    ) -> list[design_history.Revision]:
+        return design_history.list_revisions(self._store, ref_id, **_given(conn=tx))
+
+    def revision(
+        self, ref_id: int, rev: int, *, tx: Tx = _UNSET
+    ) -> design_history.Revision | None:
+        return design_history.revision(self._store, ref_id, rev, **_given(conn=tx))
+
+    def record_branch(
+        self,
+        ref_id: int,
+        *,
+        reason: str,
+        parent_ref_id: int | None = _UNSET,
+        parent_branch_id: int | None = _UNSET,
+        headline: dict[str, Any] | None = _UNSET,
+        envelope_revision: int | None = _UNSET,
+        set_by: str | None = _UNSET,
+        tx: Tx = _UNSET,
+    ) -> design_history.Branch:
+        return design_history.record_branch(
+            self._store,
+            ref_id,
+            reason=reason,
+            **_given(
+                parent_ref_id=parent_ref_id,
+                parent_branch_id=parent_branch_id,
+                headline=headline,
+                envelope_revision=envelope_revision,
+                set_by=set_by,
+                conn=tx,
+            ),
+        )
+
+    def copy_core_rows(
+        self, src_ref_id: int, dst_ref_id: int, *, tx: Tx = _UNSET
+    ) -> dict[str, int]:
+        return design_history.copy_core_rows(
+            self._store, src_ref_id, dst_ref_id, **_given(conn=tx)
+        )
+
+    def get_branch(
+        self, ref_id: int, *, tx: Tx = _UNSET
+    ) -> design_history.Branch | None:
+        return design_history.get_branch(self._store, ref_id, **_given(conn=tx))
+
+    def list_branches(
+        self, *, parent_ref_id: int | None = _UNSET, tx: Tx = _UNSET
+    ) -> list[design_history.Branch]:
+        return design_history.list_branches(
+            self._store, **_given(parent_ref_id=parent_ref_id, conn=tx)
+        )
+
+
+class _States(_Need):
+    __slots__ = ()
+    _OPS: ClassVar[dict[str, str]] = {
+        "set_states": "precis.design.states.set_states",
+        "set_state_pose": "precis.design.states.set_state_pose",
+        "states_for": "precis.design.states.states_for",
+        "design_states": "precis.design.states.design_states",
+        "state_carrying_uids": "precis.design.states.state_carrying_uids",
+        "set_transitions": "precis.design.states.set_transitions",
+        "transitions_for": "precis.design.states.transitions_for",
+        "set_current_state": "precis.design.states.set_current_state",
+        "current_state": "precis.design.states.current_state",
+        "get_scenario": "precis.design.scenarios.get_scenario",
+        "list_scenarios": "precis.design.scenarios.list_scenarios",
+        "set_design_scenario": "precis.design.scenarios.set_design_scenario",
+        "design_scenario": "precis.design.scenarios.design_scenario",
+    }
+
+    def set_states(
+        self,
+        ref_id: int,
+        block_uid: int,
+        states: Iterable[block_states.BlockState],
+        *,
+        tx: Tx = _UNSET,
+    ) -> None:
+        return block_states.set_states(
+            self._store, ref_id, block_uid, states, **_given(conn=tx)
+        )
+
+    def set_state_pose(
+        self,
+        ref_id: int,
+        block_uid: int,
+        state_name: str,
+        pose: Mapping[str, Any] | None,
+        *,
+        tx: Tx = _UNSET,
+    ) -> None:
+        return block_states.set_state_pose(
+            self._store, ref_id, block_uid, state_name, pose, **_given(conn=tx)
+        )
+
+    def states_for(
+        self, ref_id: int, block_uid: int, *, tx: Tx = _UNSET
+    ) -> list[block_states.BlockState]:
+        return block_states.states_for(
+            self._store, ref_id, block_uid, **_given(conn=tx)
+        )
+
+    def design_states(
+        self, ref_id: int, *, tx: Tx = _UNSET
+    ) -> dict[int, list[block_states.BlockState]]:
+        return block_states.design_states(self._store, ref_id, **_given(conn=tx))
+
+    def state_carrying_uids(self, ref_id: int, *, tx: Tx = _UNSET) -> set[int]:
+        return block_states.state_carrying_uids(self._store, ref_id, **_given(conn=tx))
+
+    def set_transitions(
+        self,
+        ref_id: int,
+        block_uid: int,
+        transitions: Iterable[block_states.Transition],
+        *,
+        tx: Tx = _UNSET,
+    ) -> None:
+        return block_states.set_transitions(
+            self._store, ref_id, block_uid, transitions, **_given(conn=tx)
+        )
+
+    def transitions_for(
+        self, ref_id: int, block_uid: int, *, tx: Tx = _UNSET
+    ) -> list[block_states.Transition]:
+        return block_states.transitions_for(
+            self._store, ref_id, block_uid, **_given(conn=tx)
+        )
+
+    def set_current_state(
+        self,
+        ref_id: int,
+        block_uid: int,
+        state_name: str,
+        *,
+        set_by: str | None = _UNSET,
+        tx: Tx = _UNSET,
+    ) -> None:
+        return block_states.set_current_state(
+            self._store, ref_id, block_uid, state_name, **_given(set_by=set_by, conn=tx)
+        )
+
+    def current_state(
+        self, ref_id: int, block_uid: int, *, tx: Tx = _UNSET
+    ) -> str | None:
+        return block_states.current_state(
+            self._store, ref_id, block_uid, **_given(conn=tx)
+        )
+
+    def get_scenario(
+        self, scenario_id: str, *, tx: Tx = _UNSET
+    ) -> design_scenarios.Scenario | None:
+        return design_scenarios.get_scenario(
+            self._store, scenario_id, **_given(conn=tx)
+        )
+
+    def list_scenarios(self, *, tx: Tx = _UNSET) -> list[design_scenarios.Scenario]:
+        return design_scenarios.list_scenarios(self._store, **_given(conn=tx))
+
+    def set_design_scenario(
+        self,
+        ref_id: int,
+        scenario_id: str,
+        *,
+        set_by: str | None = _UNSET,
+        tx: Tx = _UNSET,
+    ) -> None:
+        return design_scenarios.set_design_scenario(
+            self._store, ref_id, scenario_id, **_given(set_by=set_by, conn=tx)
+        )
+
+    def design_scenario(
+        self, ref_id: int, *, tx: Tx = _UNSET
+    ) -> design_scenarios.Scenario | None:
+        return design_scenarios.design_scenario(self._store, ref_id, **_given(conn=tx))
 
 
 class _Records(_Need):
@@ -544,6 +826,14 @@ class PrecisHost(Host):
         return _Designs(self.store)
 
     @property
+    def history(self) -> _History:  # type: ignore[override]
+        return _History(self.store)
+
+    @property
+    def states(self) -> _States:  # type: ignore[override]
+        return _States(self.store)
+
+    @property
     def records(self) -> _Records:  # type: ignore[override]
         return _Records(self.store)
 
@@ -579,6 +869,8 @@ class PrecisHost(Host):
 
 NEEDS: dict[str, type[_Need]] = {
     "designs": _Designs,
+    "history": _History,
+    "states": _States,
     "records": _Records,
     "structures": _Structures,
     "cad": _Cad,

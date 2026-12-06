@@ -79,34 +79,6 @@ SQL_MODULES: dict[str, str] = {
 #: give it. They are not operations of ``precis_se.host``: a host other
 #: than precis-mcp cannot serve them yet.
 HANDED_ON: dict[str, int] = {
-    # the history of a design: revisions, branches, checkpoints
-    "precis.design.history.copy_core_rows": 1,
-    "precis.design.history.current_revision": 1,
-    "precis.design.history.get_branch": 2,
-    "precis.design.history.list_branches": 1,
-    "precis.design.history.list_checkpoints": 2,
-    "precis.design.history.list_revisions": 7,
-    "precis.design.history.load_checkpoint": 3,
-    "precis.design.history.mint_envelope_revision": 1,
-    "precis.design.history.record_branch": 2,
-    "precis.design.history.record_revision": 1,
-    "precis.design.history.revision": 1,
-    "precis.design.history.revision_log": 1,
-    "precis.design.history.save_checkpoint": 2,
-    # scenarios and states of a design
-    "precis.design.scenarios.design_scenario": 1,
-    "precis.design.scenarios.get_scenario": 2,
-    "precis.design.scenarios.list_scenarios": 2,
-    "precis.design.scenarios.set_design_scenario": 2,
-    "precis.design.states.current_state": 1,
-    "precis.design.states.design_states": 2,
-    "precis.design.states.set_current_state": 1,
-    "precis.design.states.set_state_pose": 1,
-    "precis.design.states.set_states": 1,
-    "precis.design.states.set_transitions": 1,
-    "precis.design.states.state_carrying_uids": 2,
-    "precis.design.states.states_for": 8,
-    "precis.design.states.transitions_for": 7,
     "precis.design.uids.mint_uids": 1,
     # finding a record by what a caller wrote
     "precis.cad_resolve.design_resolver": 5,
@@ -275,7 +247,8 @@ def test_sql_is_run_in_the_modules_that_are_stores() -> None:
 
 def test_the_handle_is_handed_to_the_functions_that_are_counted() -> None:
     found: Counter[str] = Counter()
-    for _rel, tree in _modules():
+    in_adapter: Counter[str] = Counter()
+    for rel, tree in _modules():
         imported: dict[str, str] = {}
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module:
@@ -297,8 +270,15 @@ def test_the_handle_is_handed_to_the_functions_that_are_counted() -> None:
                 callee = callee.value
             origin = imported.get(callee.id) if isinstance(callee, ast.Name) else None
             if origin is not None and _outside(origin):
-                found[".".join([origin, *reversed(attributes)])] += 1
+                calls = in_adapter if rel == ADAPTER else found
+                calls[".".join([origin, *reversed(attributes)])] += 1
     assert dict(found) == HANDED_ON
+    assert in_adapter == Counter(
+        target
+        for need in host_precis.NEEDS.values()
+        for target in need._OPS.values()
+        if target.startswith("precis.")
+    )
 
 
 def test_what_goes_around_the_handle_is_counted() -> None:

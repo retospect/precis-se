@@ -19,6 +19,7 @@ from typing import Any
 
 from precis.design import states as design_states
 from precis.errors import BadInput, NotFound
+from precis_se.host import host_of
 from precis_se.identity import AmbiguousLabel, resolve_block
 from precis_se.ops import SeTree
 
@@ -69,7 +70,9 @@ def resolve_state_arg(
                 f"{what}: block {node.name!r} has no uid yet — states are "
                 "declared against a SAVED design (put first, then edit)"
             )
-        by_name = {s.name: s for s in design_states.states_for(store, ref_id, node.uid)}
+        by_name = {
+            s.name: s for s in host_of(store).states.states_for(ref_id, node.uid)
+        }
         if not by_name:
             raise BadInput(
                 f"{what}: block {node.name!r} has no declared states "

@@ -122,7 +122,6 @@ from precis.cad.relate import component_sdf_np
 from precis.cad.scene import NodeSpec, SceneSpec
 from precis.cad.vec import as_vec3
 from precis.cad.vec import pose as cad_pose
-from precis.design import history as design_history
 from precis.errors import BadInput
 from precis.structsolve.simp import (
     ENGINE_VERSION,
@@ -1612,8 +1611,8 @@ def realize_simp(
             # The envelope revision this result was scored under, read at
             # bind time inside the lock (design-state-core.md item 5): a
             # later tightening makes the run detectably stale.
-            summary["envelope_revision"] = design_history.current_revision(
-                store, ref_id, conn=conn
+            summary["envelope_revision"] = host_of(store).history.current_revision(
+                ref_id, tx=conn
             )
             existing = dict(meta_now.get(META_KEY) or {})
             runs = [r for r in (existing.get("runs") or []) if isinstance(r, dict)]

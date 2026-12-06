@@ -63,16 +63,16 @@ def op_make_steps(store: Any, tree: Any, op: dict[str, Any], design_slug: str) -
             "the design (declare_stations / declare_transitions) first, then "
             "edit it with make_steps"
         )
-    transitions = design_states.transitions_for(store, ref.id, uid)
+    transitions = host_of(store).states.transitions_for(ref.id, uid)
     if not transitions:
         raise BadInput(
             f"make_steps: block {block!r} has no transitions — declare_stations "
             "or declare_transitions first"
         )
-    states = {s.name: s for s in design_states.states_for(store, ref.id, uid)}
+    states = {s.name: s for s in host_of(store).states.states_for(ref.id, uid)}
     start = str(op.get("start") or "").strip()
     if not start:
-        start = design_states.current_state(store, ref.id, uid) or (
+        start = host_of(store).states.current_state(ref.id, uid) or (
             "st0" if "st0" in states else transitions[0].from_state
         )
     if start not in states:

@@ -108,7 +108,6 @@ from typing import Any, Literal
 
 from psycopg.errors import IntegrityError
 
-from precis.design import history as design_history
 from precis.dispatch import Hub
 from precis.errors import BadInput, NotFound
 from precis.handlers.conversation import ConversationHandler
@@ -968,9 +967,7 @@ def pending_proposal(
     if ref is None:
         return None
     applied = {
-        r.turn
-        for r in design_history.list_revisions(store, ref.id, conn=conn)
-        if r.turn
+        r.turn for r in host_of(store).history.list_revisions(ref.id, tx=conn) if r.turn
     }
     return None if last.handle in applied else last
 
@@ -1003,7 +1000,7 @@ def _router_call(ref_id: int) -> ModelCall:
 
 
 def _revision_of(store: Any, ref_id: int) -> int | None:
-    revs = design_history.list_revisions(store, ref_id)
+    revs = host_of(store).history.list_revisions(ref_id)
     return revs[-1].rev if revs else None
 
 

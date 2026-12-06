@@ -31,7 +31,6 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from precis.design import states as design_states
 from precis.errors import BadInput
 from precis.mcpd.verbcall import render_verb
 from precis.quest import frontier
@@ -260,15 +259,15 @@ class _ReadCache:
     def transitions(self, ref_id: int, uid: int) -> list[Any]:
         key = (ref_id, uid)
         if key not in self._transitions:
-            self._transitions[key] = design_states.transitions_for(
-                self.store, ref_id, uid
+            self._transitions[key] = host_of(self.store).states.transitions_for(
+                ref_id, uid
             )
         return self._transitions[key]
 
     def states(self, ref_id: int, uid: int) -> list[Any]:
         # One query per DESIGN (design_states), not per block.
         if ref_id not in self._states:
-            self._states[ref_id] = design_states.design_states(self.store, ref_id)
+            self._states[ref_id] = host_of(self.store).states.design_states(ref_id)
         return self._states[ref_id].get(uid, [])
 
     def component(self, slug: str) -> tuple[Any, dict[str, Any], list[Any]] | None:

@@ -60,6 +60,7 @@ from precis.cad import dsl as cad_dsl
 from precis.cad.vec import aabb_corners, axis_angle_from_matrix
 from precis.cad.vec import rotation as cad_rotation
 from precis.design import states as design_states
+from precis_se.host import host_of
 from precis_se.library import (
     _Candidate,
     _ReadCache,
@@ -199,11 +200,11 @@ def derive(store: Any, tree: SeTree, ref_id: int) -> DeriveResult:
             continue
         if node.uid is None:
             continue
-        states = design_states.states_for(store, ref_id, node.uid)
+        states = host_of(store).states.states_for(ref_id, node.uid)
         if not states:
             continue
         state_carrying.add(name)
-        transitions = design_states.transitions_for(store, ref_id, node.uid)
+        transitions = host_of(store).states.transitions_for(ref_id, node.uid)
         if not transitions:
             continue
         by_name = {s.name: s for s in states}

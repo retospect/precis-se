@@ -34,7 +34,6 @@ from __future__ import annotations
 from typing import Any
 
 from precis.blocktree.types import parse_template_ref
-from precis.design import states as design_states
 from precis.mcpd.verbcall import render_verb
 from precis_se.atomic.vocab import _complementary_pair, _joining_name
 from precis_se.host import host_of
@@ -91,7 +90,7 @@ def _endpoint_reaction_slugs(
     uid = getattr(template_node, "uid", None)
     if uid is None:
         return set()
-    transitions = design_states.transitions_for(store, owner_ref_id, uid)
+    transitions = host_of(store).states.transitions_for(owner_ref_id, uid)
     return {
         t.driver_ref
         for t in transitions

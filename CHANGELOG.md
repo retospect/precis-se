@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Design history, block states and design scenarios now go through the host.
+The `history` and `states` needs have 13 operations each, bringing the
+total to 91 operations across nine needs. This moves 56 calls behind the
+host. Outside the adapter, 34 calls still hand the store to 19 functions
+directly.
+
 ## 0.2.0 (6 Dec 2026)
 
 The package names what it needs of its host, can keep designs as files, and

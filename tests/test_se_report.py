@@ -122,9 +122,7 @@ def test_block_view_folds_geom_angle_dev_rows(
 ) -> None:
     """gr503025: view='block' folds repeated ``geom.angle.dev`` WARN rows
     into one count+worst+where row; view='report' keeps every row."""
-    monkeypatch.setattr(
-        "precis_se.handler.design_states.states_for", lambda *a, **k: []
-    )
+    monkeypatch.setattr("precis.design.states.states_for", lambda *a, **k: [])
     handler, store, _ = setup_report
     store.generated = {
         "generator": "hexfold_scene",
