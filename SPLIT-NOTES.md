@@ -282,6 +282,32 @@ What a design gets:
 - A retired design whose slug a later design took has no slug in the
   database. It is at `by-id/retired-<id>.json`, the index names that
   folder for its id, and it is found by its id.
+- What the document host reads beside the tree is written in its form
+  (`precis_se.archive_documents`), under the slug or under
+  `by-id/retired-<id>/`:
+  - `revisions/<rev>.json`, one per row of `design_revisions`, with the
+    headline and the envelope revision of the checkpoint the row names
+    and `state: null`. The tree of an old save (the `payload` of its
+    checkpoint) stays in the archive: an old save is listed, loading it
+    answers nothing, and undo starts at the port. A new save takes the
+    next number.
+  - `history.json`: the checkpoints no save names, numbered -1, -2, ...
+    in the order of their old ids, each with `state: null`; the envelope
+    revisions; the branch, which names its parent by folder and its
+    parent branch by the design that owns it. A checkpoint labelled
+    `rev-N` that no save names is kept as `archived-rev-N`, because
+    `rev-N` is the label of save N.
+  - `states.json`: the states, transitions and current state of each
+    block, and the scenario the design is linked to.
+  - `traces/op.json`: the first stored trace whose root frame is the op
+    root. `traces/runs/<n>.json`: one per import manifest, with the trace
+    stored right after it; a trace with no manifest before it is a run
+    with an empty manifest. The runs are numbered in the order of the
+    chunks, and a time that would not come after the one before is moved
+    on by a microsecond, so the newest is found as the database finds it.
+  - Structures are not exported and there is no code for them: a block
+    bound to a structure names it, and the structure is made again in
+    the new layout.
 - `<folder>/archive/<id>/rows/<table>.json`: every row of the design,
   retired rows too, with all columns, from the 10 `se_*` tables that hang
   on a design and the 10 `design_*` tables of precis-mcp that are keyed
@@ -295,17 +321,20 @@ What a design gets:
   chunk on the record (the card and the op trace among them), and the
   bytes of a chunk that has some.
 
-Written once: `archive/rows/se_hexfold_catalogue.json`, the catalogue
-whole, and `archive/export.json` with the counts. The archive is by
-design id because a folder can hold more than one design. The document
-store does not read the archives.
+Beside the designs folder, `catalogue/<key_hash>.json` holds one catalogue
+row and `scenarios.json` holds every scenario with its service environment.
+The full catalogue stays in `archive/rows/se_hexfold_catalogue.json`.
+The report in `archive/export.json` counts the documents and lists what
+only the archive holds. Each archive uses the design id because a folder
+can hold more than one design. The document store does not read the archives.
 
 The index of the designs is the last document written, so an export
 that died reads as a store without designs. An export goes to a place of
-its own: one that has a document under the folder of the designs or under
-`archive` is refused, because the copy is of one moment and documents of
-an earlier run would stay among it. What an export that died left is
-removed and the export run again.
+its own: one that has a document under the folder of the designs, under
+`archive` or under `catalogue`, or that has a `scenarios.json`, is
+refused, because the copy is of one moment and documents of an earlier
+run would stay among it. What an export that died left is removed and
+the export run again.
 
 The ids go on from the database: the next design id comes after every
 record id there, the next block uid after the sequence of the uids and

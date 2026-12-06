@@ -32,6 +32,17 @@ otherwise:
     Every chunk of the record, the op trace among them, without the
     generated search column. The bytes of a chunk that has a blob are in
     ``blobs/<chunk id>.bin`` beside it.
+
+Each design also keeps its recorded saves in ``revisions/<rev>.json``,
+its checkpoints, envelope revisions and branch in ``history.json``, and
+its block states and scenario link in ``states.json``. The op trace is in
+``traces/op.json``. Each import has a document in ``traces/runs/``.
+For a retired design without a slug these sit under ``by-id/retired-<id>/``.
+Old saves can be listed. Their trees stay in the archive and cannot be restored.
+
+Beside the designs folder, ``catalogue/<key_hash>.json`` holds one catalogue
+row and ``scenarios.json`` holds the scenario library.
+
 ``archive/rows/se_hexfold_catalogue.json``
     The catalogue, which belongs to no design, whole.
 ``archive/export.json``
@@ -42,7 +53,8 @@ otherwise:
     documents read as a store without designs.
 
 **An export goes to a place of its own.** A place that has a document
-under ``<prefix>/`` or under ``archive/`` is refused: the copy is of one
+under ``<prefix>/``, ``archive/`` or the shared catalogue, or a scenario
+library at the destination, is refused: the copy is of one
 moment of the database, and documents of an earlier run would stay among
 it. What an export that did not finish left is removed, or another place
 given, and the export run again.
@@ -75,13 +87,14 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 from typing import Any, Final
 
 from psycopg import sql
 
 from precis.errors import Conflict
 from precis.utils.handle_registry import try_format
-from precis_se import persist
+from precis_se import archive_documents, persist
 from precis_se.design_documents import DESIGN_FORMAT, INDEX_FORMAT, is_slug
 from precis_se.docstore import ANY, BadName, DocumentStore, Write, check_name
 
@@ -253,6 +266,18 @@ SELECT col.table_name::text, col.column_name::text
 """
 
 
+def _conversion_counts() -> dict[str, int]:
+    return dict(
+        revisions=0,
+        history=0,
+        states=0,
+        traces_op=0,
+        traces_runs=0,
+        catalogue=0,
+        scenarios=0,
+    )
+
+
 @dataclass(frozen=True)
 class Exported:
     """What an export read, and wrote when it was given a place to write.
@@ -260,7 +285,9 @@ class Exported:
     ``by_id``: the retired designs without a slug. ``renamed``: by the id
     of each design whose slug could not name a folder, the slug in the
     database and the slug in the documents. ``rows``: per table, the rows
-    that are in the documents. ``left_out`` and ``elsewhere``: module
+    that are in the documents. ``converted`` counts host documents by kind.
+    ``archive_only`` describes data kept only in the archive.
+    ``left_out`` and ``elsewhere``: module
     docstring.
     """
 
@@ -274,6 +301,8 @@ class Exported:
     left_out: tuple[str, ...]
     elsewhere: dict[str, int]
     written: bool
+    archive_only: tuple[str, ...] = ()
+    converted: dict[str, int] = field(default_factory=_conversion_counts)
 
     @property
     def complete(self) -> bool:
@@ -421,6 +450,9 @@ def _read(
     plan = _Plan()
     rows_sql = _rows_sql(tables)
     counts: dict[str, int] = {}
+    pending = []
+    branch_owner = {}
+    folders = {ref_id: place[0] for ref_id, place in placed.items()}
     for ref, slug in refs:
         ref_id = int(ref["ref_id"])
         folder, kept_slug = placed[ref_id]
@@ -428,23 +460,23 @@ def _read(
         unit: dict[str, Any] = {}
 
         of_the_design = conn.execute(rows_sql, {"ref": ref_id}).fetchone()
-        for table, rows in zip(tables, of_the_design, strict=True):
+        archive_rows = {
+            t.name: rows for t, rows in zip(tables, of_the_design, strict=True)
+        }
+        for table_name, rows in archive_rows.items():
             if rows:
-                unit[f"{archive}/rows/{table.name}.json"] = {
-                    "table": table.name,
+                unit[f"{archive}/rows/{table_name}.json"] = {
+                    "table": table_name,
                     "rows": rows,
                 }
-                counts[table.name] = counts.get(table.name, 0) + len(rows)
+                counts[table_name] = counts.get(table_name, 0) + len(rows)
         record = _record(conn, ref, "chunk_blobs" in schema)
         for name, content in record.items():
             unit[f"{archive}/{name}"] = content
 
+        chunks = record.get("chunks.json", {}).get("chunks", [])
         card = next(
-            (
-                str(chunk["text"])
-                for chunk in record.get("chunks.json", {}).get("chunks", [])
-                if chunk["ord"] == -1
-            ),
+            (str(chunk["text"]) for chunk in chunks if chunk["ord"] == -1),
             "",
         )
         body: dict[str, Any] = {
@@ -478,11 +510,37 @@ def _read(
                     f"se design {ref_id} ({slug!r}): its tree was not read: "
                     f"{type(exc).__name__}: {exc}"
                 )
+        side_folder = f"{prefix}/{folder}"
         if folder == BY_ID:
-            unit[f"{prefix}/{folder}/retired-{ref_id}.json"] = body
+            side_folder += f"/retired-{ref_id}"
+            unit[f"{side_folder}.json"] = body
         else:
-            unit[f"{prefix}/{folder}/design.json"] = body
+            unit[f"{side_folder}/design.json"] = body
         plan.units.append(unit)
+        pending.append((ref_id, side_folder, unit, archive_rows, chunks))
+        for branch in archive_rows.get("design_branches", []):
+            branch_owner[branch["id"]] = ref_id
+
+    converted = _conversion_counts()
+    archive_only = []
+    for ref_id, side_folder, unit, archive_rows, chunks in pending:
+        docs, notes = archive_documents.converted(
+            folder=side_folder,
+            ref_id=ref_id,
+            rows=archive_rows,
+            chunks=chunks,
+            folders=folders,
+            branch_owner=branch_owner,
+        )
+        unit.update(docs)
+        archive_only.extend(f"se design {ref_id}: {note}" for note in notes)
+        for name in docs:
+            relative = name.removeprefix(side_folder + "/")
+            if relative.startswith("traces/"):
+                kind = "traces_op" if relative == "traces/op.json" else "traces_runs"
+            else:
+                kind = relative.split("/")[0].removesuffix(".json")
+            converted[kind] += 1
 
     # The rows of the package's tables that no design above reached.
     for table in tables:
@@ -502,6 +560,26 @@ def _read(
             "rows": catalogue,
         }
         counts[CATALOGUE.name] = len(catalogue)
+        catalogue_folder = PurePosixPath(prefix).with_name("catalogue")
+        for row in catalogue:
+            plan.top[f"{catalogue_folder}/{row['key_hash']}.json"] = (
+                archive_documents.catalogue_document(row)
+            )
+        converted["catalogue"] = len(catalogue)
+
+    if {"design_scenarios", "design_service_environments"} <= schema:
+        library = conn.execute(
+            "SELECT to_jsonb(s), to_jsonb(e) FROM design_scenarios s "
+            "LEFT JOIN design_service_environments e ON e.env_id = s.service_env_id "
+            "ORDER BY (s.status = 'core') DESC, s.quantity ASC NULLS LAST, s.scenario_id"
+        )
+        plan.top[str(PurePosixPath(prefix).with_name("scenarios.json"))] = {
+            "format": 1,
+            "scenarios": [
+                archive_documents.scenario_document(s, e) for s, e in library
+            ],
+        }
+        converted["scenarios"] = 1
 
     ids = [int(ref["ref_id"]) for ref, _ in refs]
     uids = [
@@ -540,6 +618,8 @@ def _read(
         "rows": dict(sorted(counts.items())),
         "left_out": left_out,
         "elsewhere": _elsewhere(conn, ids, known),
+        "archive_only": archive_only,
+        "converted": converted,
     }
     plan.top["archive/export.json"] = {
         "format": EXPORT_FORMAT,
@@ -565,8 +645,7 @@ def export(
     nothing is written and the answer is the same but for ``written``.
 
     :class:`precis.errors.Conflict` when the place already has documents
-    under ``prefix`` or under ``archive``: an export goes to a place of
-    its own.
+    in the designs folder, the archive, the shared catalogue or the scenario library.
     :class:`precis_se.docstore.BadName` for a ``prefix`` that is no name,
     or that is ``archive`` or under it, where the export keeps what
     belongs to no design.
@@ -577,16 +656,26 @@ def export(
             f"the designs cannot go under {prefix!r}: 'archive' holds what "
             "belongs to no design"
         )
+    path = PurePosixPath(prefix)
+    if path.name in {"catalogue", "scenarios.json"}:
+        raise BadName(f"the designs folder {prefix!r} is reserved for shared documents")
     if documents is not None:
         if documents.revision(index_name) is not None:
             raise Conflict(
                 f"{index_name!r} is there: these documents already hold designs. "
                 "An export is written to a place that holds none"
             )
-        there = [*documents.names(f"{prefix}/"), *documents.names("archive/")]
+        there = [
+            *documents.names(f"{prefix}/"),
+            *documents.names("archive/"),
+            *documents.names(f"{path.with_name('catalogue')}/"),
+        ]
+        library = str(path.with_name("scenarios.json"))
+        if documents.revision(library) is not None:
+            there.append(library)
         if there:
             raise Conflict(
-                f"{len(there)} documents are under {prefix!r} and 'archive' "
+                f"{len(there)} documents occupy the export destination "
                 f"with no index of designs ({there[0]!r} is one): an export "
                 "that did not finish. Remove them or give another place, and "
                 "run the export again"
@@ -616,6 +705,8 @@ def export(
         left_out=tuple(report["left_out"]),
         elsewhere=report["elsewhere"],
         written=documents is not None,
+        archive_only=tuple(report["archive_only"]),
+        converted=report["converted"],
     )
 
 
@@ -631,6 +722,9 @@ def report_lines(done: Exported, where: str) -> list[str]:
     if done.rows:
         rows = ", ".join(f"{table} {count}" for table, count in done.rows.items())
         lines.append(f"  rows: {rows}")
+    totals = ", ".join(f"{kind} {count}" for kind, count in done.converted.items())
+    lines.append(f"  as documents of the host: {totals}")
+    lines.extend(f"  in the archive only: {note}" for note in done.archive_only)
     for ref_id, (was, now) in sorted(done.renamed.items()):
         lines.append(f"  renamed: se design {ref_id}: {was!r} is {now!r}")
     for what in done.left_out:

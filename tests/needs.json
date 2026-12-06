@@ -692,6 +692,15 @@
    "test_se_in_server_overview"
   ]
  },
+ "tests/test_se_archive_documents.py": {
+  "kernel": [
+   "test_document_host_reads_the_export_and_continues_history",
+   "test_only_adjacent_trace_pairs_and_unpaired_trace_becomes_a_run",
+   "test_only_the_first_live_op_root_is_the_op_document",
+   "test_timestamps_in_first_chunk_order_across_op_and_runs",
+   "test_unparsable_trace_alone_and_after_a_manifest"
+  ]
+ },
  "tests/test_se_args_keys.py": {
   "host": [
    "test_declared_args_key_not_rejected",
@@ -1731,6 +1740,7 @@
  },
  "tests/test_se_export_documents.py": {
   "host": [
+   "test_every_kind_of_statement_the_command_sends",
    "test_the_command_fails_when_the_copy_is_not_complete",
    "test_the_command_reads_and_writes_nothing_when_asked",
    "test_the_command_says_why_it_does_not_write_to_a_place",
@@ -1743,7 +1753,12 @@
    "test_a_table_the_export_does_not_know_is_named",
    "test_an_export_goes_to_a_place_without_designs",
    "test_an_export_that_did_not_finish_is_no_store_of_designs",
+   "test_every_kind_of_statement_the_command_sends",
    "test_every_row_is_in_the_archive_of_one_design",
+   "test_exported_catalogue_answers_as_the_database_does",
+   "test_exported_history_answers_as_the_database_does",
+   "test_exported_states_answer_as_the_database_does",
+   "test_exported_traces_answer_as_the_database_does",
    "test_rows_that_hang_on_no_se_design_are_named",
    "test_the_catalogue_is_exported_whole",
    "test_the_command_fails_when_the_copy_is_not_complete",

@@ -118,6 +118,13 @@ the command opens it read-only. Under DIR:
 designs/index.json                 the folder of every design id, the next ids
 designs/<slug>/design.json         a design: its record, its card, its tree
 designs/by-id/retired-<id>.json    a retired design whose slug a later design took
+designs/<side folder>/revisions/<rev>.json   one recorded save
+designs/<side folder>/history.json           checkpoints, envelope revisions and branch
+designs/<side folder>/states.json            block states, transitions and scenario link
+designs/<side folder>/traces/op.json         the op trace of the design
+designs/<side folder>/traces/runs/<n>.json   one import manifest and its trace, if present
+catalogue/<key_hash>.json                    one hexfold catalogue row
+scenarios.json                               all scenarios and their service environments
 designs/<folder>/archive/<id>/
   rows/<table>.json                every row of the design in that table, all columns
   ref.json                         its record, identifiers, tags and links
@@ -129,11 +136,18 @@ archive/export.json                what was exported: counts, tables, what was l
 
 The tables are the `se_*` tables of this package and the `design_*` tables
 of precis-mcp. A link names its other end by handle and title; the other
-record is not exported. The report counts designs, rows and documents and
-names what the database holds of the designs that no document carries: a
-table the export does not know, rows that hang on a record that is not an
-se design, a tree that could not be read. The command ends with status 3
-when it names something and 0 when the copy is complete.
+record is not exported. The side folder of a design is its slug, or
+`by-id/retired-<id>` for a retired design that gave up its slug. Old saves
+and named checkpoints are listed; their trees stay in the archive and
+cannot be restored. New saves go on from the last number. Structures are
+not exported: a block bound to one names it, and the structure is made
+again on the other side.
+
+The report counts designs, rows and documents, lists what only the archive
+holds, and names what the database holds of the designs that no document
+carries: a table the export does not know, rows that hang on a record that
+is not an se design, a tree that could not be read. The command ends with
+status 3 when it names something and 0 when the copy is complete.
 
 ## Tests
 

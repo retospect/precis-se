@@ -2,7 +2,8 @@
 
 A save adds revisions/<N>.json. Its snapshot, like a named checkpoint,
 is a revision of design.json. Only history.json changes when a label,
-envelope tightening or branch is recorded.
+envelope tightening or branch is recorded. Saves from a database export
+are listed. Their trees stay in the archive and cannot be loaded here.
 """
 
 from __future__ import annotations
@@ -262,7 +263,7 @@ class DocumentHistory:
         if row is None:
             match = re.fullmatch(r"rev-([1-9][0-9]{0,18})", label)
             row = self._row(unit, match[1]) if match else None
-        if row is None:
+        if row is None or row["state"] is None:
             return None
         state = row["state"]
         if label in unit.snapshots:

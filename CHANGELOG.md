@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+The database export now writes design history, block states, workspace runs,
+op traces, the hexfold catalogue and the scenario library. Old saves and
+checkpoints can be listed. Their trees stay in the archive and cannot be
+restored. New saves continue the revision numbers.
+
 Jobs and models now go through the host. With a precis-mcp store the
 package can record a completed job and ask a language model. With the hub
 it can also queue jobs and embed search queries. These four operations

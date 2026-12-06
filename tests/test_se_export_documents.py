@@ -20,13 +20,18 @@ import argparse
 import copy
 import hashlib
 import json
+from collections import Counter
+from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
 from precis.design import history
+from precis.design.states import BlockState, Transition
 from precis.errors import Conflict
 from precis.store.types import Tag
 from precis_se import export_documents, persist
@@ -43,8 +48,9 @@ from precis_se.export_documents import (
     report_lines,
 )
 from precis_se.host import host_of
-from precis_se.ops import apply_ops
-from tests.test_se_design_stores import EDITS, SAMPLES, _json, _saved
+from precis_se.ops import OP_TRACE_ROOT, apply_ops
+from tests.test_se_design_stores import EDITS, SAMPLES, _json, _new, _saved
+from tests.test_se_trace_stores import _run
 
 #: What the fixture leaves: the live designs, the retired ones, and of
 #: those the one whose slug a later design took.
@@ -65,6 +71,7 @@ def filled(store: Any) -> dict[str, int]:
     designs.save(ref_id=ids["caster"], tree=tree, card_text="card of caster, edited")
 
     designs.retire(ids["hairpin"])  # retired, and keeps its slug
+    host_of(store).history.checkpoint(ids["cart"], label="before retirement")
     designs.retire(ids["cart"])  # retired, and a later design takes its slug
     ids["cart-again"] = _saved(designs, "cart")
 
@@ -247,6 +254,12 @@ def test_what_the_export_counts(store: Any, filled: dict[str, int]) -> None:
     assert (manifest["designs"], manifest["live"], manifest["retired"]) == (6, 4, 2)
     assert manifest["by_id"] == [filled["cart"]]
     assert manifest["rows"] == done.rows and manifest["left_out"] == []
+    assert manifest["converted"] == done.converted
+    assert manifest["archive_only"] == list(done.archive_only)
+    assert (
+        f"se design {filled['caster']}: ws_trace at ord 9001: could not parse trace"
+        in done.archive_only
+    )
     assert manifest["tables"] == sorted(
         [*(table.name for table in TABLES), CATALOGUE.name]
     )
@@ -283,6 +296,12 @@ def test_where_the_documents_of_a_design_are(
     assert documents.read_json("designs/cart/design.json")["id"] == filled["cart-again"]
 
     # Its rows are there all the same.
+    assert (
+        documents.read_json(f"designs/{BY_ID}/retired-{cart}/history.json")[
+            "checkpoints"
+        ]["before retirement"]["state"]
+        is None
+    )
     assert documents.read_json(f"designs/{BY_ID}/archive/{cart}/rows/se_blocks.json")[
         "rows"
     ]
@@ -491,7 +510,14 @@ def test_the_designs_do_not_go_where_the_rest_of_the_export_is(
     """Under ``archive`` a design named ``export.json`` would make the
     report of the export a directory."""
     documents = MemoryStore()
-    for prefix in ("archive", "archive/designs", "Designs", "a//b"):
+    for prefix in (
+        "archive",
+        "archive/designs",
+        "Designs",
+        "a//b",
+        "catalogue",
+        "a/scenarios.json",
+    ):
         with pytest.raises(BadName):
             export(store, documents, prefix=prefix)
     assert documents.names() == []
@@ -537,23 +563,90 @@ def test_without_a_place_nothing_is_written_and_the_report_is_the_same(
     dry = export(store, None)
     wet = export(store, MemoryStore())
     assert not dry.written and wet.written
-    for name in ("designs", "live", "retired", "by_id", "rows", "documents"):
+    for name in (
+        "designs",
+        "live",
+        "retired",
+        "by_id",
+        "rows",
+        "documents",
+        "converted",
+        "archive_only",
+    ):
         assert getattr(dry, name) == getattr(wet, name), name
     assert dry.left_out == wet.left_out == ()
 
 
 def test_the_export_writes_nothing_into_the_database(
-    store: Any, filled: dict[str, int]
+    store: Any, filled: dict[str, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def held() -> dict[str, list[Any]]:
-        tables = [table.name for table in TABLES] + ["refs", "chunks", "links"]
+        tables = [table.name for table in TABLES] + [
+            CATALOGUE.name,
+            "refs",
+            "chunks",
+            "links",
+        ]
         return {
             table: sorted(map(canonical_json, _in_database(store, table)))
             for table in tables
         }
 
     before = held()
-    export(store, MemoryStore())
+    statements = []
+    execute = psycopg.Cursor.execute
+
+    def observed(cursor, query, *args, **kwargs):
+        statement = (
+            query.as_string(cursor.connection)
+            if isinstance(query, psycopg.sql.Composable)
+            else query
+        )
+        statements.append(statement)
+        return execute(cursor, query, *args, **kwargs)
+
+    # psycopg sends its transaction boundaries directly, outside Cursor.execute.
+    command = psycopg.Connection._exec_command
+
+    def transaction_command(conn, query, *args, **kwargs):
+        if query not in (b"BEGIN", b"COMMIT"):
+            statements.append(query.decode())
+        return command(conn, query, *args, **kwargs)
+
+    # Start observing after the pool has run its connection health check.
+    with store.pool.connection() as conn, monkeypatch.context() as patch:
+        patch.setattr(store.pool, "connection", lambda: nullcontext(conn))
+        patch.setattr(psycopg.Cursor, "execute", observed)
+        patch.setattr(psycopg.Connection, "_exec_command", transaction_command)
+        done = export(store, MemoryStore())
+    assert done.complete
+    allowed = (
+        "SELECT",
+        "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
+        "SAVEPOINT",
+        "RELEASE",
+        "ROLLBACK TO",
+    )
+    counts = Counter(dict.fromkeys(allowed, 0))
+    for statement in statements:
+        sql = " ".join(statement.upper().split()).removesuffix(";")
+        assert ";" not in sql, statement
+        if sql == allowed[1]:
+            counts[sql] += 1
+        else:
+            kind = next(
+                (
+                    k
+                    for k in ("SELECT", "SAVEPOINT", "RELEASE", "ROLLBACK TO")
+                    if sql.startswith(k + " ")
+                ),
+                None,
+            )
+            assert kind is not None, statement
+            counts[kind] += 1
+    print(", ".join(f"{kind}: {count}" for kind, count in counts.items()))
+    assert counts["SELECT"] > 0 and counts[allowed[1]] == 1
+    assert counts["SAVEPOINT"] == counts["RELEASE"] >= done.live
     assert held() == before
 
 
@@ -753,6 +846,73 @@ def test_the_session_of_the_command_cannot_write(store: Any) -> None:
         reader.close()
 
 
+#: Every kind of statement the command may send, pool and driver included.
+#: A statement of another kind fails the test below, which also prints the
+#: counts (``-s``): they are what the runbook of a production run quotes.
+SENT_BY_THE_COMMAND = {
+    "SELECT",
+    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
+    "SET TIME ZONE 'UTC'",
+    "(the empty statement)",
+    "BEGIN",
+    "COMMIT",
+    "ROLLBACK",
+    "SAVEPOINT",
+    "RELEASE",
+    "ROLLBACK TO",
+}
+
+
+def test_every_kind_of_statement_the_command_sends(
+    store: Any,
+    filled: dict[str, int],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: Counter[str] = Counter()
+
+    def kind(query: Any, conn: Any) -> str:
+        if isinstance(query, psycopg.sql.Composable):
+            query = query.as_string(conn)
+        if isinstance(query, bytes):
+            query = query.decode()
+        text = " ".join(str(query).split()).removesuffix(";")
+        assert ";" not in text, text
+        if not text:
+            return "(the empty statement)"
+        upper = text.upper()
+        if upper.startswith("SET "):
+            return text
+        if upper.startswith("ROLLBACK TO "):
+            return "ROLLBACK TO"
+        return upper.split()[0]
+
+    def spy(owner: type, name: str, connection: Any) -> None:
+        real = getattr(owner, name)
+
+        def observed(this: Any, query: Any, *args: Any, **kwargs: Any) -> Any:
+            sent[kind(query, connection(this))] += 1
+            return real(this, query, *args, **kwargs)
+
+        monkeypatch.setattr(owner, name, observed)
+
+    for name in ("execute", "executemany", "copy", "stream"):
+        spy(psycopg.Cursor, name, lambda cursor: cursor.connection)
+    # The driver sends the bounds of a transaction itself, past the cursor.
+    spy(psycopg.Connection, "_exec_command", lambda conn: conn)
+
+    se_cli.run(_args(store.dsn, root=str(tmp_path / "out")))
+    assert capsys.readouterr().out.splitlines()[-1] == "  the copy is complete"
+    with capsys.disabled():
+        print("\n" + "; ".join(f"{k}: {n}" for k, n in sorted(sent.items())))
+    assert set(sent) <= SENT_BY_THE_COMMAND, sorted(set(sent) - SENT_BY_THE_COMMAND)
+    assert sent["SELECT"] > 0
+    assert sent["SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"] == 1
+    # a savepoint is released also when it was rolled back to
+    assert sent["SAVEPOINT"] == sent["RELEASE"] >= sent["ROLLBACK TO"]
+
+
 def test_read_only_dsn_keeps_the_options_it_was_given() -> None:
     from psycopg.conninfo import conninfo_to_dict
 
@@ -794,14 +954,221 @@ def test_the_report_of_an_export_that_is_not_complete() -> None:
         documents=9,
         left_out=("table se_extra: not known to this export",),
         elsewhere={"findings.ref_id": 2},
+        converted={"revisions": 1, "history": 1},
+        archive_only=("se design 3: field: 1 chunk",),
         written=False,
     )
     assert report_lines(done, "(dry run)") == [
         "se export-documents: 2 designs (1 live, 1 retired, 1 of them by id), "
         "9 documents to write (dry run)",
         "  rows: se_blocks 5",
+        "  as documents of the host: revisions 1, history 1",
+        "  in the archive only: se design 3: field: 1 chunk",
         "  renamed: se design 3: 'My Box' is 'my-box'",
         "  NOT IN THE DOCUMENTS: table se_extra: not known to this export",
         "  left with precis-mcp (rows that hang on a design): findings.ref_id 2",
         "  the copy is NOT complete: see above",
     ]
+
+
+@pytest.fixture
+def unlinked_scenario(store):
+    # The database fixture preserves the scenario library between tests.
+    with store.pool.connection() as conn:
+        conn.execute(
+            "INSERT INTO design_scenarios (scenario_id, name) VALUES ('export-unused', 'Unused')"
+        )
+    yield
+    with store.pool.connection() as conn:
+        conn.execute("DELETE FROM design_scenarios WHERE scenario_id = 'export-unused'")
+
+
+@pytest.fixture
+def host_export(store, unlinked_scenario):
+    sql = host_of(store)
+    # The branch comes first in the export, before its parent's branch row.
+    branch = _new(sql.designs, "trial")
+    ref = _new(sql.designs, "wheel")
+    for n in (1, 2):
+        ops = ([{"op": "add_block", "name": "rim"}] if n == 1 else []) + [
+            {"op": "set_pose", "block": "rim", "pose": f"[0 0 {n}] m"}
+        ]
+        with sql.designs.mutation(ref) as tx:
+            tree = sql.designs.load(ref, tx=tx)
+            apply_ops(tree, ops)
+            sql.designs.save(ref_id=ref, tree=tree, card_text="wheel", tx=tx)
+            sql.history.mint_envelope_revision(ref, reason=f"limit {n}", tx=tx)
+            sql.history.record_save(ref, ops=ops, turn=f"turn {n}", tx=tx)
+        if n == 1:
+            sql.history.checkpoint(
+                ref,
+                label="first",
+                headline={"stage": 1},
+                reason="before moving the rim",
+                set_by="tech",
+            )
+    parent = sql.history.record_branch(ref, reason="original")
+    sql.history.record_branch(
+        branch, reason="trial", parent_ref_id=ref, parent_branch_id=parent.id
+    )
+    uid = sql.designs.block_uids(ref)["rim"]
+    sql.states.set_states(
+        ref,
+        uid,
+        [
+            BlockState(uid, "open", descr="released", occupancy={"a": None}),
+            BlockState(uid, "closed"),
+        ],
+    )
+    sql.states.set_state_pose(ref, uid, "open", {"xyz": [1, 0, 0]})
+    sql.states.set_transitions(
+        ref,
+        uid,
+        [
+            Transition(
+                uid,
+                "open",
+                "closed",
+                "mechanical",
+                driver_ref="latch",
+                params={"force": 1},
+                requires={"cycles": 10},
+            )
+        ],
+    )
+    sql.states.set_current_state(ref, uid, "open", set_by="tech")
+    sql.states.set_design_scenario(ref, "mass_production", set_by="tech")
+    sql.designs.keep_run(
+        ref, workspace="mill", manifest="first", trace=_run("build", 1), truncated=True
+    )
+    sql.designs.keep_run(ref, workspace="mill", manifest="second", trace=None)
+    sql.hexfold.put(
+        [
+            dict(
+                key_hash="h1",
+                key={"a": 1},
+                row={"b": 2},
+                zone="edge",
+                source="fixture",
+                hexfold_version="1",
+            )
+        ]
+    )
+
+    docs = MemoryStore()
+    prefix = "a/designs"
+    done = export(store, docs, prefix=prefix)
+    assert done.complete
+    assert done.converted == dict(
+        revisions=2,
+        history=2,
+        states=1,
+        traces_op=1,
+        traces_runs=2,
+        catalogue=1,
+        scenarios=1,
+    )
+    return sql, DocumentHost(docs, prefix=prefix), ref, branch, uid, docs
+
+
+def test_exported_history_answers_as_the_database_does(host_export):
+    sql, kept, ref, child, _, _ = host_export
+    old = sql.history
+    new = kept.history
+    cps = {c.id: c.label for c in old.list_checkpoints(ref)}
+
+    def document_revision(r):
+        assert cps[r.checkpoint_id] == f"rev-{r.rev}"
+        return replace(r, checkpoint_id=r.rev)
+
+    assert new.list_revisions(ref) == [
+        document_revision(r) for r in old.list_revisions(ref)
+    ]
+    for n in (1, 2):
+        assert new.revision(ref, n) == document_revision(old.revision(ref, n))
+    checkpoints = old.list_checkpoints(ref)
+    ids = {"rev-1": 1, "rev-2": 2, "first": -1}
+    assert new.list_checkpoints(ref) == [
+        replace(c, id=ids[c.label]) for c in checkpoints
+    ]
+    for c in checkpoints:
+        assert old.load_checkpoint(ref, c.label).payload
+        assert new.load_checkpoint(ref, c.label) is None
+    assert new.revision_log(ref) == old.revision_log(ref)
+    assert new.current_revision(ref) == old.current_revision(ref) == 2
+    assert new.get_branch(ref) == replace(old.get_branch(ref), id=ref)
+    assert old.get_branch(child).parent_branch_id == old.get_branch(ref).id
+    assert new.get_branch(child) == replace(
+        old.get_branch(child), id=child, parent_branch_id=ref
+    )
+    assert new.record_save(ref, ops=[]) == 3
+    assert new.checkpoint(ref, label="next").id == -2
+
+
+def test_exported_states_answer_as_the_database_does(host_export):
+    sql, kept, ref, _, uid, _ = host_export
+    assert kept.states.design_states(ref) == sql.states.design_states(ref)
+    assert kept.states.transitions_for(ref, uid) == sql.states.transitions_for(ref, uid)
+    assert (
+        kept.states.current_state(ref, uid)
+        == sql.states.current_state(ref, uid)
+        == "open"
+    )
+    assert kept.states.design_scenario(ref) == sql.states.design_scenario(ref)
+    assert kept.states.list_scenarios() == sql.states.list_scenarios()
+    assert kept.states.get_scenario("export-unused").service_environment is None
+
+
+def test_exported_traces_answer_as_the_database_does(host_export):
+    sql, kept, ref, _, _, docs = host_export
+    traces = kept.designs.load(ref).traces
+    old = sql.designs.load(ref).traces
+    for record in (
+        {},
+        {"root": OP_TRACE_ROOT},
+        {"run_job": ref, "root": "build"},
+        {"root": "missing"},
+    ):
+        assert traces(record) == old(record)
+    assert traces({}) == _run("build", 1)
+    assert traces({"root": OP_TRACE_ROOT})["frames"][-1]["qual"] == "set_pose"
+    one, two = [docs.read_json(f"a/designs/wheel/traces/runs/{n}.json") for n in (1, 2)]
+    assert (one["manifest"], one["truncated"], one["workspace"]) == (
+        "first",
+        True,
+        "mill",
+    )
+    assert (two["manifest"], two["trace"]) == ("second", None)
+
+
+def test_exported_catalogue_answers_as_the_database_does(host_export):
+    sql, kept, _, _, _, docs = host_export
+    assert kept.hexfold.rows() == sql.hexfold.rows() == [("edge", {"b": 2})]
+    assert kept.hexfold.get("h1") == sql.hexfold.get("h1")
+    (raw,) = docs.read_json("archive/rows/se_hexfold_catalogue.json")["rows"]
+    assert docs.read_json("a/catalogue/h1.json") == {
+        "format": 1,
+        "key": {"a": 1},
+        "row": {"b": 2},
+        "zone": "edge",
+        "source": "fixture",
+        "hexfold_version": "1",
+        "updated_at": raw["updated_at"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("prefix", "name"),
+    [
+        ("designs", "catalogue/row.json"),
+        ("designs", "scenarios.json"),
+        ("a/designs", "a/catalogue/row.json"),
+        ("a/designs", "a/scenarios.json"),
+    ],
+)
+def test_export_refuses_an_existing_library(store, prefix, name):
+    docs = MemoryStore()
+    docs.write_json(name, {"original": 1}, expect=None)
+    with pytest.raises(Conflict, match="an export that did not finish"):
+        export(store, docs, prefix=prefix)
+    assert docs.names() == [name] and docs.read_json(name) == {"original": 1}
