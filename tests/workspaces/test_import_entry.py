@@ -18,6 +18,7 @@ import json
 import runpy
 import tarfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -31,11 +32,12 @@ from precis.store import Store
 from precis_se import persist, workspace_import
 from precis_se.design_documents import DocumentHost
 from precis_se.handler import SeHandler
-from precis_se.host import host_of
+from precis_se.host import Host, host_of
 from precis_se.workspace_import import MAX_WS_FILES, import_workspace_run
 from tests._documents import LoggingStore
 from tests._host import host_path
 from tests._things import ThingStore
+from tests.test_se_design_stores import _comparable
 
 DATA = Path(__file__).resolve().parent / "data"
 FIXTURE = DATA / "two_blocks" / "out"
@@ -98,6 +100,19 @@ def test_edit_op_imports_run_and_files(store: Store) -> None:
     tree = persist.load_tree(store, se_ref.id)
     assert {"p", "plate", "pin"} <= set(tree.blocks)
     assert (se_ref.meta or {}).get("workspaces", {}).get("hcol-op")
+
+    # Replayed connects have a design op trace. The bound geometry still
+    # points at its workspace run after the design has committed.
+    root = next(
+        f["key"]
+        for f in json.loads(_run_dict()["trace.json"])["frames"]
+        if f["parent"] is None
+    )
+    generated = store.get_ref(kind="structure", id=tree.blocks["p"].bound).meta[
+        "generated"
+    ]
+    assert generated["trace"] == {"run_job": None, "root": root}
+    assert persist._read_ws_trace(store, se_ref.id, "op") is not None
 
     # The folder ref + plaintext children, part-of the design.
     assert set(_file_paths(store)) == {"main.py", "lib/util.py"}
@@ -201,16 +216,311 @@ def test_reimport_after_import_is_allowed(store: Store) -> None:
     assert "block(s) written" in resp.body
 
 
-def test_dry_run_writes_nothing(store: Store) -> None:
-    se = _se(store)
-    _design(se)
-    resp = se.edit(id="ws-op", ops=[_op(dry_run=True, files={"main.py": MAIN_PY})])
-    assert "DRY RUN" in resp.body
-    se_ref = store.get_ref(kind="se", id="ws-op")
-    assert se_ref is not None
-    assert persist.load_tree(store, se_ref.id).blocks == {}
+class _WriteSpy:
+    def __init__(self, need, name, writes, calls):
+        self.need, self.name, self.writes, self.calls = need, name, writes, calls
+
+    def __getattr__(self, name):
+        if name in self.writes:
+
+            def write(*args, **kwargs):
+                self.calls.append(f"{self.name}.{name}")
+                return getattr(self.need, name)(*args, **kwargs)
+
+            return write
+        return getattr(self.need, name)
+
+
+class _WatchedHost(Host):
+    def __init__(self, host):
+        self.calls = []
+        writes = {
+            "designs": "create creation stamp_meta save set_ray_digests keep_run retire set_header merge_meta",
+            "records": "create stamp_meta patch_meta retire restore",
+            "cad": "save delete put_field",
+            "structures": "save record_run delete",
+            "links": "add remove apply_tags add_tag",
+            "text": "bump_salience insert_chunks create_draft add_draft_chunks",
+            "states": "set_states set_state_pose set_transitions set_current_state set_design_scenario",
+            "jobs": "queue record",
+        }
+        for name, methods in writes.items():
+            setattr(
+                self,
+                name,
+                _WriteSpy(getattr(host, name), name, methods.split(), self.calls),
+            )
+        self.catalogue = host.catalogue
+
+
+@pytest.mark.parametrize("target", ["design", "fork"])
+def test_dry_run_writes_nothing(store: Store, target: str) -> None:
+    _design(_se(store))
+    host = _WatchedHost(host_of(store))
+    op = _op(dry_run=True, files={"main.py": MAIN_PY}, target=target)
+    body = workspace_import.import_workspace_op(host, design="ws-op", op=op)
+    assert "DRY RUN, nothing written" in body
+    assert "2 block(s) written" in body and "+main.py" in body
+    if target == "fork":
+        assert "import into 'ws-op--hcol-op'" in body
+    assert host.calls == []
+    se_ref = host.designs.find("ws-op")
+    assert host.designs.load(se_ref.id).blocks == {}
     assert _file_paths(store) == {}
     assert "workspaces" not in (se_ref.meta or {})
+    assert host.designs.find("ws-op--hcol-op") is None
+
+
+@pytest.mark.parametrize("target", ["design", "fork"])
+def test_document_dry_run_and_single_design_apply(target):
+    backend = LoggingStore()
+    host = DocumentHost(ThingStore(backend))
+    host.designs.create(slug="box", title="Box", meta={})
+    watched = _WatchedHost(host)
+    scenario = host.states.list_scenarios()[0].scenario_id
+    op = _op(
+        target=target,
+        run={
+            "manifest.json": json.dumps(
+                {"schema": 1, "blocks": [], "scenario": scenario}
+            )
+        },
+    )
+    count = backend.apply_calls
+    body = workspace_import.import_workspace_op(
+        watched, design="box", op={**op, "dry_run": True}
+    )
+    assert "DRY RUN, nothing written" in body
+    assert watched.calls == []
+    assert backend.apply_calls == count
+    assert host.designs.find("box--hcol-op") is None
+
+    workspace_import.import_workspace_op(host, design="box", op=op)
+    assert backend.apply_calls == count + 1
+    slug = "box" if target == "design" else "box--hcol-op"
+    ref = host.designs.find(slug)
+    assert "hcol-op" in ref.meta["workspaces"]
+    assert host.states.design_scenario(ref.id).scenario_id == scenario
+    assert (
+        host.documents().read_json(f"designs/{slug}/traces/runs/1.json")["manifest"]
+        == op["run"]["manifest.json"]
+    )
+
+
+class _CadRecords:
+    """A document host's cad need with records keyed by slug and stable ids."""
+
+    def __init__(self):
+        self.by_slug = {}
+        self.specs = {}
+
+    def fills(self, *operations):
+        return all(
+            op in {"get", "save", "load", "retire", "restore"} for op in operations
+        )
+
+    def get(self, kind, slug, *, include_retired=False):
+        ref = self.by_slug.get(slug)
+        if kind == "cad" and ref and (include_retired or ref.retired_at is None):
+            return ref
+        return None
+
+    def save(self, *, slug, title, spec, card_text):
+        ref = self.get("cad", slug)
+        if ref is None:
+            assert slug not in self.by_slug, (
+                "a retired slug must be restored before save"
+            )
+            ref = self.by_slug[slug] = SimpleNamespace(
+                id=len(self.by_slug) + 1, slug=slug, retired_at=None
+            )
+        self.specs[ref.id] = spec
+        ref.meta = spec.meta
+
+    def retire(self, ref_id):
+        next(ref for ref in self.by_slug.values() if ref.id == ref_id).retired_at = True
+
+    def restore(self, ref_id):
+        next(ref for ref in self.by_slug.values() if ref.id == ref_id).retired_at = None
+
+    def load(self, ref_id):
+        return self.specs[ref_id], {}
+
+
+@pytest.fixture
+def import_clock(monkeypatch):
+    from precis_se import fit, rays
+
+    frozen = fit.datetime.now(fit.UTC)
+
+    class Clock(fit.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen
+
+    monkeypatch.setattr(fit, "datetime", Clock)
+    monkeypatch.setattr(rays, "datetime", Clock)
+
+
+@pytest.mark.parametrize(
+    "existing", [False, True], ids=["first-import", "changed-geometry"]
+)
+def test_retry_matches_a_clean_document_apply(monkeypatch, import_clock, existing):
+    first = _op(run=_run_dict(DATA / "bracket" / "out"))
+    moved = {**first, "run": dict(first["run"])}
+    path = "blocks/base.cad.json"
+    payload = json.loads(moved["run"][path])
+    hole = next(node for node in payload["nodes"] if node["name"] == "h2")
+    hole["loc"][0] += 0.001
+    moved["run"][path] = json.dumps(payload)
+
+    def import_twice(stop):
+        backend = LoggingStore()
+        host = DocumentHost(ThingStore(backend))
+        host.records = host.cad = _CadRecords()
+        ref = host.designs.create(slug="mount", title="Mount", meta={})
+        if existing:
+            workspace_import.import_workspace_op(host, design="mount", op=first)
+        revision = host.designs.reference(ref.id)
+        if stop:
+            with monkeypatch.context() as patch:
+                real_apply = backend.apply
+
+                def interrupt(changes):
+                    changes = list(changes)
+                    if not any(change.name == revision["path"] for change in changes):
+                        # The uids of new blocks go out in a write of their own.
+                        return real_apply(changes)
+                    spec = host.cad.specs[host.records.get("cad", "mount-base").id]
+                    assert (
+                        next(n for n in spec.nodes if n.name == "h2").loc[0]
+                        == hole["loc"][0]
+                    )
+                    raise RuntimeError("interrupted apply")
+
+                patch.setattr(backend, "apply", interrupt)
+                with pytest.raises(RuntimeError, match="interrupted apply"):
+                    workspace_import.import_workspace_op(host, design="mount", op=moved)
+            assert host.designs.reference(ref.id) == revision
+        design_applies = sum(
+            1 for op, name in backend.log if op == "write" and name == revision["path"]
+        )
+        result = workspace_import.import_workspace_op(host, design="mount", op=moved)
+        assert design_applies + 1 == sum(
+            1 for op, name in backend.log if op == "write" and name == revision["path"]
+        )
+        if existing:
+            assert "ray.changed: bolt-a2" in result
+        tree = host.designs.load(ref.id)
+        # An interrupted first import spent uids that no block has, so the
+        # numbers differ from a clean import; their order does not.
+        return (
+            _comparable(persist.tree_to_json(tree)),
+            host.designs.find(ref.id).meta["workspaces"],
+            sorted((r.slug, r.id) for r in host.records.by_slug.values()),
+        )
+
+    assert import_twice(True) == import_twice(False)
+
+
+def test_retry_reuses_committed_host_records(store, monkeypatch, import_clock):
+    from tests.test_se_design_stores import _comparable
+
+    # Compare two imports of exactly the same design and workspace slugs.
+    # Roll back only the clean control to release those names for the retry.
+    class EndControl(Exception):
+        pass
+
+    host = host_of(store)
+    op = _op(files={"main.py": MAIN_PY})
+
+    def live_records():
+        with store.pool.connection() as conn:
+            return conn.execute(
+                "SELECT r.kind, i.id_value, r.ref_id FROM refs r "
+                "LEFT JOIN ref_identifiers i ON i.ref_id = r.ref_id AND i.id_kind = 'cite_key' "
+                "WHERE r.retired_at IS NULL AND r.kind IN ('folder','plaintext','structure','cad') "
+                "ORDER BY r.kind, i.id_value, r.ref_id"
+            ).fetchall()
+
+    def snapshot():
+        ref = host.designs.find("ws-op")
+        return (
+            _comparable(persist.tree_to_json(host.designs.load(ref.id))),
+            ref.meta["workspaces"],
+            [(k, slug) for k, slug, _ in live_records()],
+        )
+
+    with pytest.raises(EndControl), store.atomic():
+        _design(_se(store))
+        workspace_import.import_workspace_op(host, design="ws-op", op=op)
+        clean = snapshot()
+        raise EndControl
+
+    _design(_se(store))
+    with monkeypatch.context() as patch:
+
+        def stop(*args, **kwargs):
+            raise RuntimeError("stop before design save")
+
+        patch.setattr(type(host.designs), "save", stop)
+        with pytest.raises(RuntimeError, match="stop before design save"):
+            workspace_import.import_workspace_op(host, design="ws-op", op=op)
+    orphans = live_records()
+    assert [kind for kind, _, _ in orphans] == [
+        "cad",
+        "folder",
+        "plaintext",
+        "structure",
+    ]
+    assert _file_paths(store).keys() == {"main.py"}
+    assert "workspaces" not in (host.designs.find("ws-op").meta or {})
+    assert not host.designs.load(host.designs.find("ws-op").id).blocks
+    workspace_import.import_workspace_op(host, design="ws-op", op=op)
+    assert live_records() == orphans
+    assert snapshot() == clean
+    assert (
+        "".join(c.text for c in host.text.chunks_of(_file_paths(store)["main.py"]))
+        == MAIN_PY
+    )
+
+
+@pytest.mark.parametrize(
+    "backend", ["documents", pytest.param("sql", marks=pytest.mark.db)]
+)
+def test_dropped_block_restores_the_cad_record_taken_by_its_successor(request, backend):
+    if backend == "sql":
+        host = host_of(request.getfixturevalue("store"))
+    else:
+        host = DocumentHost(ThingStore(LoggingStore()))
+        host.records = host.cad = _CadRecords()
+    host.designs.create(slug="ws-op", title="Workspace", meta={})
+    op = _op(
+        run={
+            "manifest.json": json.dumps(
+                {
+                    "schema": 1,
+                    "blocks": [
+                        {"name": "plate", "file": "plate.cad", "scale": "macro"}
+                    ],
+                }
+            ),
+            "plate.cad": "plate add box:w10mmd10mmh10mm\n",
+        }
+    )
+    workspace_import.import_workspace_op(host, design="ws-op", op=op)
+    ref = host.designs.find("ws-op")
+    prior = host.records.get("cad", "ws-op-plate")
+    with host.designs.mutation(ref.id) as tx:
+        tree = host.designs.load(ref.id, tx=tx)
+        plate = tree.blocks.pop("plate")
+        plate.name = "old-plate"
+        tree.blocks[plate.name] = plate
+        host.designs.save(ref_id=ref.id, tree=tree, card_text="relabeled plate", tx=tx)
+    body = workspace_import.import_workspace_op(host, design="ws-op", op=op)
+    assert "retired: old-plate" in body
+    assert host.records.get("cad", "ws-op-plate").id == prior.id
+    assert set(host.designs.load(ref.id).blocks) == {"plate"}
 
 
 def test_files_py_must_compile(store: Store) -> None:

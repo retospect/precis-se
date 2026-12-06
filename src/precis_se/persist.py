@@ -1328,8 +1328,16 @@ def sync_realized_by(store: Any, ref_id: int, tree: SeTree) -> None:
     all leave the design saved and the projection incomplete. A design
     must never fail to save because a derived index could not be
     updated."""
+    for dst, add in realized_by_changes(store, ref_id, tree):
+        write_realized_by(store, ref_id, dst, add=add)
+
+
+def realized_by_changes(
+    store: Any, ref_id: int | None, tree: SeTree
+) -> list[tuple[int, bool]]:
+    """Pending (component id, add) changes. A new design has no links yet."""
     if not host_of(store).links.fills("of", "add", "remove"):
-        return
+        return []
     try:
         want: set[int] = set()
         for slug in sorted(
@@ -1342,25 +1350,40 @@ def sync_realized_by(store: Any, ref_id: int, tree: SeTree) -> None:
             comp = host_of(store).records.get("component", slug)
             if comp is not None:
                 want.add(int(comp.id))
-        have = {
-            int(lk.dst_ref_id): lk
-            for lk in host_of(store).links.of(
-                ref_id, direction="out", relation="realized-by"
-            )
-        }
-        for dst in sorted(want - set(have)):
+        have = (
+            {
+                int(lk.dst_ref_id): lk
+                for lk in host_of(store).links.of(
+                    ref_id, direction="out", relation="realized-by"
+                )
+            }
+            if ref_id is not None
+            else {}
+        )
+        return [(dst, True) for dst in sorted(want - have.keys())] + [
+            (dst, False)
+            for dst, lk in sorted(have.items())
+            if dst not in want and (lk.meta or {}).get(_SE_MANAGED)
+        ]
+    except Exception:  # the binding in the tree is authoritative
+        log.warning("se: realized-by link lookup failed for ref %s", ref_id)
+        return []
+
+
+def write_realized_by(store: Any, ref_id: int, dst: int, *, add: bool) -> None:
+    try:
+        if add:
             host_of(store).links.add(
                 src_ref_id=ref_id,
                 dst_ref_id=dst,
                 relation="realized-by",
                 meta={_SE_MANAGED: True},
             )
-        for dst, lk in sorted(have.items()):
-            if dst not in want and (lk.meta or {}).get(_SE_MANAGED):
-                host_of(store).links.remove(
-                    src_ref_id=ref_id, dst_ref_id=dst, relation="realized-by"
-                )
-    except Exception:  # pragma: no cover — defensive, mirrors cad's sync
+        else:
+            host_of(store).links.remove(
+                src_ref_id=ref_id, dst_ref_id=dst, relation="realized-by"
+            )
+    except Exception:
         log.warning("se: realized-by link sync failed for ref %s", ref_id)
 
 
@@ -1616,6 +1639,7 @@ def save_tree(
     ref_id: int,
     tree: SeTree,
     card_text: str,
+    index_op_frames: bool = True,
     conn: Connection | None = None,
 ) -> None:
     """Retire every live row for ``ref_id`` then reinsert the whole tree,
@@ -1973,7 +1997,7 @@ def save_tree(
                 ),
             )
         store.chunks.upsert_card_combined(ref_id, card_text, conn=c)
-        _flush_op_trace(store, c, ref_id, tree)
+        _flush_op_trace(store, c, ref_id, tree, index_op_frames=index_op_frames)
 
     if conn is not None:
         _do(conn)
@@ -2101,7 +2125,9 @@ def patch_op_record(
     records.patch_meta(int(bref.id), {"frames": frames_map, "generated": gen}, tx=tx)
 
 
-def _flush_op_trace(store: Any, c: Any, ref_id: int, tree: SeTree) -> None:
+def _flush_op_trace(
+    store: Any, c: Any, ref_id: int, tree: SeTree, *, index_op_frames: bool
+) -> None:
     """Fold ``tree.op_frames`` (minted by :func:`precis_se.ops.apply_ops`
     since the last save) into the design's op-trace — a ``ws_trace``
     chunk on the design ref whose root frame key is
@@ -2152,7 +2178,8 @@ def _flush_op_trace(store: Any, c: Any, ref_id: int, tree: SeTree) -> None:
             Jsonb({"chunk_kind": "ws_trace", "op_trace": True}),
         ),
     )
-    patch_op_records(host_of(store).records, ref_id, tree, new_frames, tx=c)
+    if index_op_frames:
+        patch_op_records(host_of(store).records, ref_id, tree, new_frames, tx=c)
     tree.op_frames.clear()
 
 
@@ -2205,12 +2232,16 @@ def set_ray_digests(
 def observe_all_rays(store: Any, ref_id: int) -> dict[str, Any]:
     """``{ray name: Observation}`` for every ray of a design as it stands
     — the "before" a rebuild/import compares against (read-only)."""
-    from precis_se import rays as se_rays
-
     designs = host_of(store).designs
     tree = designs.load(int(ref_id))
     ref = designs.find(int(ref_id))
-    slug = str(ref.slug) if ref is not None else ""
+    return observe_tree_rays(tree, slug=str(ref.slug) if ref is not None else "")
+
+
+def observe_tree_rays(tree: SeTree, *, slug: str) -> dict[str, Any]:
+    """Observe the rays against the geometry and traces supplied by this tree."""
+    from precis_se import rays as se_rays
+
     out: dict[str, Any] = {}
     for block, spec in se_rays.all_rays(tree):
         try:

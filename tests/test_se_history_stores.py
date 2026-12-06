@@ -229,7 +229,7 @@ def test_a_repeated_revision_refuses_the_whole_save(backend):
     _save(host, ref, "hub")
     # Leave a gap. The next revision is count + 1, which is already taken.
     if documents is None:
-        with host.transaction() as tx:
+        with host.designs.mutation(ref) as tx:
             tx.execute(
                 "DELETE FROM design_revisions WHERE ref_id = %s AND rev = 1", (ref,)
             )

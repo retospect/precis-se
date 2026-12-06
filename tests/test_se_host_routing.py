@@ -207,6 +207,22 @@ def test_an_attribute_of_a_store_is_read_where_it_is_pinned() -> None:
     assert found == {rel: set(pins) for rel, pins in REACHES.items()}
 
 
+def test_host_has_no_host_wide_unit_of_work() -> None:
+    removed = {"transaction", "atomic", "reading"}
+    for name in removed:
+        assert not hasattr(host_precis.Host, name)
+        assert not hasattr(host_precis.PrecisHost, name)
+    assert not [
+        (rel, node.lineno, node.attr)
+        for rel, tree in _modules()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and node.attr in removed
+        and isinstance(node.value, ast.Call)
+        and _last_name(node.value.func) == "host_of"
+    ]
+
+
 def test_no_operation_of_a_store_is_named_outside_the_adapter() -> None:
     """The first test knows a store by the name of its variable. This one
     knows the operations by their names, whatever holds the store. An

@@ -1451,9 +1451,8 @@ def _wait_no_transactions(timeout_s: float = 60.0, poll_s: float = 0.1) -> int:
 def test_flow_op_door_solves_with_no_transaction_open(
     store: Any, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With ``files`` passed the door writes rows inside ``store.atomic()``,
-    so a solve in there sits idle in transaction with row locks held: the
-    solve has to come first. The control shows the spy sees a transaction
+    """The solve precedes the design lock and the independent file writes.
+    The control shows the spy sees a transaction
     when one is open. The spy counts every client backend on this worker's
     clone, so the reading is only the door's verdict when no earlier
     test's late background thread still holds one open — wait for quiet

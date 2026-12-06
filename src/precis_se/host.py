@@ -49,8 +49,9 @@ for an existing one. Pass the token as ``tx=`` and look up a new design's
 number after the unit ends. A document host applies the staged documents
 together. Job lane queries, chat ownership checks and appends, and structure
 saves with metadata and tags use units opened by the host. Workspace import
-still uses :meth:`Host.atomic` on the SQL host. Put validates tags
-before the design unit and applies them afterwards. A workspace fork
+plans its changes in memory, writes the host records through their needs,
+and publishes the tree, scenario, workspace metadata and run in the design unit.
+Put validates tags before the design unit and applies them afterwards. A workspace fork
 records its origin in the design unit and adds the host link afterwards.
 
 Most callers hold a store. The handler also has the hub, which it gives to
@@ -145,8 +146,9 @@ class Designs(Need, Protocol):
         gives the design with its number."""
         ...
 
-    def reference(self, ref_id: int) -> dict[str, str | None]:
-        """The design's path and revision (None on SQL). Raises NotFound
+    def reference(self, ref_id: int, *, tx: Tx | None = None) -> dict[str, str | None]:
+        """The design's path and revision (None on SQL), as held when given
+        a design token. Raises NotFound
         when the id names no design with a slug."""
         ...
 
@@ -166,10 +168,19 @@ class Designs(Need, Protocol):
         ...
 
     def save(
-        self, *, ref_id: int, tree: SeTree, card_text: str, tx: Tx | None = None
+        self,
+        *,
+        ref_id: int,
+        tree: SeTree,
+        card_text: str,
+        index_op_frames: bool = True,
+        tx: Tx | None = None,
     ) -> None:
         """Store the whole tree. Every block of ``tree`` comes out with the
-        uid it was saved under."""
+        uid it was saved under. The op trace is kept in the design; with
+        ``index_op_frames`` the records the new frames bound also point back
+        to them. A workspace import passes False: it writes those records
+        itself, with the other host writes, before the design."""
         ...
 
     def uses(self, kind: str, slug: str, *, tx: Tx | None = None) -> list[int]:
@@ -721,10 +732,10 @@ class Text(Need, Protocol):
         ...
 
     def workspace_folders(
-        self, workspace: str, *, tx: Tx | None = None
+        self, workspace: str, *, include_retired: bool = False, tx: Tx | None = None
     ) -> list[tuple[int, dict[str, Any] | None]]:
-        """``(id, meta)`` of the live folders that may be the folder of
-        this workspace: named for it in their meta, or by their slug."""
+        """``(id, meta)`` of folders named for this workspace in meta or by slug.
+        Live folders come first when retired folders are included."""
         ...
 
     def workspace_files(
@@ -913,19 +924,6 @@ class Host:
         """The documents of the namespace `se`. The host builds the store with the actor who
         acts; se passes no transaction."""
         raise NotSetUp("this host keeps no documents")
-
-    def transaction(self) -> AbstractContextManager[Tx]:
-        """A host-wide unit of work for operations given the token as ``tx=``."""
-        raise NotSetUp("this host has no host-wide units of work")
-
-    def atomic(self) -> AbstractContextManager[Any]:
-        """A unit of work that every operation in its scope joins."""
-        raise NotSetUp("this host has no host-wide units of work")
-
-    def reading(self) -> AbstractContextManager[Tx]:
-        """One view for several reads: the operations that take the
-        yielded token as ``tx=`` read the same state."""
-        raise NotSetUp("this host has no host-wide units of work")
 
 
 @dataclass(frozen=True)

@@ -6,10 +6,12 @@ A workspace script never writes the DB: it writes ``out/manifest.json``
 plus one geometry file per block (and ``out/trace.json``, the run's
 construction trace — :mod:`precis_geom.trace_schema`, the module
 sw-s2's capture writes against). This module is the
-trust boundary: it validates the harvested tree and imports it into the
-linked se design inside ONE :func:`precis_se.persist.tree_mutation`, so
-the minted designs, the block writes and the trace chunk commit or roll
-back together.
+trust boundary. It validates the run, computes the tree and plans the host
+writes in memory. A dry run ends there. A real import writes the host
+records through their needs, then publishes the tree, scenario, workspace
+record and run together. A retry reuses records left by an interrupted
+import. A fork records its origin in that same creation unit and indexes
+the link once the host has assigned the fork a number.
 
 Manifest shape (``additionalProperties: false`` — an unknown key is the
 run's failure, refused naming the key)::
@@ -121,8 +123,10 @@ import math
 import re
 import tarfile
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -137,7 +141,7 @@ from precis.cad.scene import (
     coerce_pattern,
     parse_source,
 )
-from precis.errors import BadInput, NotFound
+from precis.errors import BadInput, Conflict, NotFound
 from precis.mcpd.verbcall import render_verb
 from precis.provenance import refs as prov_refs
 from precis.store.types import ChunkInsert
@@ -151,12 +155,13 @@ from precis_se import datums as se_datums
 from precis_se import persist, traceview
 from precis_se.atomic.generate import (
     PendingGenerate,
-    finish_generate,
+    bind_generated,
     generated_record,
+    save_generated,
 )
-from precis_se.host import host_of
+from precis_se.host import Host, Record, host_of
 from precis_se.measures import MeasureError
-from precis_se.ops import OpError, SeTree, _find_measure, apply_ops
+from precis_se.ops import BoundScene, OpError, SeTree, _find_measure, apply_ops
 from precis_se.pockets import stamp_class_hashes
 from precis_se.rays import DEFAULT_REACH_A, DEFAULT_STEP_A
 
@@ -1372,6 +1377,9 @@ class TraceView:
                 return f["key"]
         return None
 
+    def document(self) -> dict[str, Any]:
+        return {"schema": self.schema, "run": self.run, "frames": self.frames}
+
     def key_set(self) -> list[str]:
         """Every frame key in file order — what goldens compare."""
         return [f["key"] for f in self.frames]
@@ -1430,6 +1438,8 @@ class ImportResult:
     verified: list[str] = field(default_factory=list)
     findings: list[str] = field(default_factory=list)
     trace: TraceView | None = None
+
+    files_echo: str | None = None
 
     def echo(self) -> str:
         lines = [
@@ -1550,8 +1560,7 @@ def _vec_close(a: list[float], b: list[float]) -> bool:
 
 
 def _solve_physics(
-    store: Any,
-    ref_id: int,
+    tree: SeTree | None,
     rows: list[dict[str, Any]],
     parsed: dict[str, tuple[Any, Any]],
 ) -> list[tuple[dict[str, float], dict[str, str]]]:
@@ -1565,12 +1574,6 @@ def _solve_physics(
     its reason."""
     from precis_se.flow import FlowSpec, flow_outcome, parse_flow_shape
 
-    # Only a ``patch:`` reads the tree; a ``rect:`` is plain coordinates.
-    tree = (
-        host_of(store).designs.load(ref_id)
-        if any(r.startswith("patch:") for row in rows for r in row["regions"])
-        else None
-    )
     solved: list[tuple[dict[str, float], dict[str, str]]] = []
     for row in rows:
         spec = parse_flow_shape(row["shape"])
@@ -1746,9 +1749,7 @@ def _apply(tree: SeTree, ops: list[dict[str, Any]], *, what: str, at: str = "") 
         ) from exc
 
 
-def _foreign_blocks(
-    store: Any, ref: Any, tree: SeTree, workspace: str, *, conn: Any = None
-) -> list[str]:
+def _foreign_blocks(store: Any, ref: Record, tree: SeTree, workspace: str) -> list[str]:
     """Block names of ``tree`` this workspace did NOT make.
 
     A bound node is owned when the bound structure/cad ref's
@@ -1757,19 +1758,14 @@ def _foreign_blocks(
     imported block's name does not inherit the record's ownership. An
     unbound node (an instance) is owned when the design's
     ``meta.workspaces[workspace]`` record lists the name — it carries no
-    binding to stamp-check. ``conn`` re-reads the design row under the
-    caller's lock so the record is the committed-latest, not a stale
-    pre-lock snapshot."""
-    live = (
-        host_of(store).designs.find(int(ref.id), tx=conn) if conn is not None else ref
-    )
-    record = (((live or ref).meta or {}).get("workspaces") or {}).get(workspace) or {}
+    binding to stamp-check. The caller reads the record and tree in the same unit."""
+    record = ((ref.meta or {}).get("workspaces") or {}).get(workspace) or {}
     owned_names = set(record.get("blocks") or []) | set(record.get("instances") or [])
     foreign = []
     for name, node in tree.blocks.items():
         if node.bound_kind in ("structure", "cad") and node.bound:
             bref = host_of(store).records.get(
-                node.bound_kind, node.bound, include_retired=True, tx=conn
+                node.bound_kind, node.bound, include_retired=True
             )
             if (
                 bref is not None
@@ -2003,6 +1999,122 @@ def _add_fork_link(
         result.findings.append(f"derived-from link not added: {exc}")
 
 
+@dataclass(frozen=True)
+class _RecordState:
+    ref_id: int
+    retired: bool
+
+
+@dataclass(frozen=True)
+class _CadSave:
+    slug: str
+    title: str
+    spec: SceneSpec
+    card: str
+
+
+@dataclass(frozen=True)
+class _Folder:
+    existing_id: int | None
+    workspace: str
+    design: str
+    design_id: int
+    created_by: str
+    needs_design_link: bool
+
+
+@dataclass(frozen=True)
+class _FileWrite:
+    existing_id: int | None
+    slug: str
+    path: str
+    text: str
+
+
+@dataclass(frozen=True)
+class _RealizedBy:
+    design_id: int
+    component_id: int
+    add: bool
+
+
+@dataclass
+class _HostWrites:
+    actions: list[
+        _RecordState | _CadSave | PendingGenerate | _Folder | _FileWrite | _RealizedBy
+    ] = field(default_factory=list)
+    retired: dict[int, bool] = field(default_factory=dict)
+
+    def set_retired(self, ref_id: int, retired: bool, *, was_retired: bool) -> bool:
+        """Plan a transition only if it changes the state at this point in the plan."""
+        if self.retired.get(ref_id, was_retired) == retired:
+            return False
+        self.actions.append(_RecordState(ref_id, retired))
+        self.retired[ref_id] = retired
+        return True
+
+
+def _write_host(host: Host, plan: _HostWrites) -> None:
+    """Execute in plan order. A newly assigned folder number feeds its files."""
+    folder_id = None
+    for action in plan.actions:
+        match action:
+            case _RecordState(ref_id, True):
+                host.records.retire(ref_id)
+            case _RecordState(ref_id, False):
+                host.records.restore(ref_id)
+            case _Folder():
+                folder_id = action.existing_id
+                if folder_id is None:
+                    folder_id = host.records.create(
+                        "folder",
+                        slug=None,
+                        title=f"workspace {action.workspace}",
+                        meta={
+                            "workspace": {
+                                "slug": action.workspace,
+                                "design": action.design,
+                                "created_by": action.created_by,
+                            }
+                        },
+                    ).id
+                if action.needs_design_link:
+                    host.links.add(
+                        src_ref_id=folder_id,
+                        dst_ref_id=action.design_id,
+                        relation="part-of",
+                        set_by="workspace_import",
+                    )
+            case _FileWrite():
+                child_id = action.existing_id
+                if child_id is None:
+                    assert folder_id is not None
+                    child_id = host.records.create(
+                        "plaintext",
+                        slug=action.slug,
+                        title=action.path,
+                        parent_id=folder_id,
+                        meta={
+                            "workspace_path": action.path,
+                            "harvest_orig_path": action.path,
+                        },
+                    ).id
+                host.text.insert_chunks(
+                    child_id, [ChunkInsert(ord=0, text=action.text)], replace=True
+                )
+            case _RealizedBy(design_id, component_id, add):
+                persist.write_realized_by(host, design_id, component_id, add=add)
+            case PendingGenerate():
+                save_generated(host, action)
+            case _CadSave():
+                host.cad.save(
+                    slug=action.slug,
+                    title=action.title,
+                    spec=action.spec,
+                    card_text=action.card,
+                )
+
+
 def import_workspace_run(
     store: Any,
     *,
@@ -2019,101 +2131,75 @@ def import_workspace_run(
     loaded: _LoadedRun | None = None,
     physics_solved: list[tuple[dict[str, float], dict[str, str]]] | None = None,
     pending_fork_links: list[tuple[int, int]] | None = None,
+    files: dict[str, str] | None = None,
+    dry_run: bool = False,
 ) -> ImportResult:
     """Import one workspace run's ``out/`` tree into an se design.
 
     ``design`` is the linked design's slug; ``target='fork'`` imports into
     a copy ``<slug>--<run_job|workspace>`` linked ``derived-from`` instead.
-    Manifest and file validation precede the writes. A fork saves its
-    origin and initial tree together. The import updates the target in a
-    design mutation and reports a failed fork link in its findings.
-
-    A caller already inside a transaction passes ``loaded`` and
-    ``physics_solved``, made before it opened one: a solve takes seconds
-    and must not hold that transaction idle (:func:`import_workspace_op`).
-    It collects ``pending_fork_links`` to apply after its own commit.
+    A dry run computes the same plan against the held source tree. Host
+    records commit individually before the target design's single save.
     """
+    host = host_of(store)
+    designs = host.designs
     run = loaded if loaded is not None else _load_run(store, workspace, out_dir)
-    manifest_text, manifest, parsed = run.manifest_text, run.manifest, run.parsed
-    trace, _tv, _site = run.trace, run.trace_view, run.site
-    scenario_id = manifest["scenario"]
-    result = ImportResult(design_slug=design, trace=trace, run_ref=run_job)
-    result.findings.extend(run.findings)
-    result.verified.extend(run.verified)
-
-    designs = host_of(store).designs
-    ref = designs.find(design)
-    if ref is None:
+    source = designs.find(design)
+    if source is None:
         raise persist.design_not_found(store, design)
-    # A fork's ref carries no workspace record, but its tree is a copy of
-    # what this one's physics record describes.
-    source_record = ((ref.meta or {}).get("workspaces") or {}).get(workspace) or {}
-    source_physics = source_record.get("physics") or {}
-    if target == "fork":
-        fork_slug = f"{design}--{run_job if run_job is not None else workspace}"
-        with designs.creation(
-            slug=fork_slug,
-            title=f"{ref.title or design} (workspace {workspace} fork)",
-            meta={
-                "description": f"workspace fork of {design}",
-                "forked_from": designs.reference(ref.id),
-            },
-        ) as (conn, fork_ref):
-            designs.save(
-                ref_id=fork_ref.id,
-                tree=persist.tree_from_json(
-                    persist.tree_to_json(designs.load(ref.id)),
-                    store=store,
-                ),
-                card_text=f"workspace fork of {design}",
-                tx=conn,
-            )
-        fork_ref = designs.find(fork_slug)
-        if fork_ref is None:
-            raise persist.design_not_found(store, fork_slug)
-        if pending_fork_links is None:
-            _add_fork_link(store, fork_ref.id, ref.id, result)
-        else:
-            pending_fork_links.append((fork_ref.id, ref.id))
-        ref = fork_ref
-        design = result.design_slug = fork_slug
-    elif target != "design":
+    if target not in ("design", "fork"):
         raise BadInput(
             f"workspace import target must be 'design' or 'fork', got {target!r}",
             options=["design", "fork"],
         )
-
-    # The rays as the design stands BEFORE this import — a ray whose
-    # events differ afterwards is ``ray.changed`` (slice 2r.2).
-    rays_before = persist.observe_all_rays(store, int(ref.id))
-    block_entries = {e.name: e for e in manifest["blocks"]}
-    inst_entries = {
-        str(i["name"]): i
-        for i in manifest["instances"]
-        if str(i.get("name") or "").strip()
-    }
-
-    # Outside the lock (see _solve_physics).
+    fork = target == "fork"
+    slug = (
+        f"{design}--{run_job if run_job is not None else workspace}" if fork else design
+    )
+    physics_snapshot = None
     if physics_solved is None:
-        physics_solved = _solve_physics(store, int(ref.id), manifest["physics"], parsed)
-
-    with designs.mutation(ref.id) as conn:
-        tree = designs.load(ref.id, tx=conn)
-        tree.own_slug = design
-        tree.foreign = persist.foreign_resolver(store)
-
-        # The foreign-block gate (the gripe's safety rule): an import on
-        # 'design' replaces the workspace's whole record, so a design
-        # holding blocks this workspace did not make is refused outright
-        # — it could never replace or retire them anyway, and a silent
-        # co-exist hides exactly the hexfold-dogfood-r4 mix-up the gate
-        # exists for. It runs here — under the tree advisory lock, inside
-        # the write transaction — so the check serializes with every
-        # other writer of this design and guards every caller of this
-        # function, not only the ``import_workspace`` op door. 'fork' is
-        # the sanctioned escape: the copy may carry anything.
-        if target == "design":
-            foreign = _foreign_blocks(store, ref, tree, workspace, conn=conn)
+        rows = run.manifest["physics"]
+        physics_tree = None
+        if any(
+            region.startswith("patch:") for row in rows for region in row["regions"]
+        ):
+            # A patch reads the pre-import tree. Release the unit for the slow
+            # solve and check that snapshot under the import's lock below.
+            with designs.mutation(source.id) as read:
+                physics_tree = designs.load(source.id, tx=read)
+                physics_snapshot = persist.tree_to_json(physics_tree)
+        physics_solved = _solve_physics(physics_tree, rows, run.parsed)
+    result = ImportResult(
+        design_slug=slug,
+        trace=run.trace,
+        run_ref=run_job,
+        findings=list(run.findings),
+        verified=list(run.verified),
+    )
+    plan = _HostWrites()
+    # Hold the source design through planning and host writes. On SQL its
+    # per-design advisory lock serializes imports while each host operation
+    # commits independently. Documents check the held revision at apply.
+    with ExitStack() as units:
+        tx = units.enter_context(designs.mutation(source.id))
+        ref = designs.find(source.id, tx=tx)
+        if ref is None:
+            raise persist.design_not_found(store, design)
+        tree = designs.load(ref.id, tx=tx)
+        if (
+            physics_snapshot is not None
+            and persist.tree_to_json(tree) != physics_snapshot
+        ):
+            raise Conflict(
+                "workspace import: the design changed during the physics solve; repeat the import"
+            )
+        tree.own_slug = slug
+        if fork:
+            if designs.find(slug) is not None:
+                raise Conflict(f"workspace fork {slug!r} already exists")
+            origin = designs.reference(ref.id, tx=tx)
+        else:
+            foreign = _foreign_blocks(store, ref, tree, workspace)
             if foreign:
                 raise BadInput(
                     f"workspace import: design {design!r} has blocks "
@@ -2124,809 +2210,934 @@ def import_workspace_run(
                         "'target': 'fork' imports into a derived copy instead",
                     ],
                 )
-
-        # Which live blocks does THIS workspace own? Via the bound ref's
-        # generated.workspace — one lookup per bound slug.
-        bound_meta: dict[tuple[str, str], dict[str, Any] | None] = {}
-        for node in tree.blocks.values():
-            if node.bound_kind in ("structure", "cad") and node.bound:
-                key = (node.bound_kind, node.bound)
-                if key not in bound_meta:
-                    bref = host_of(store).records.get(
-                        key[0], key[1], include_retired=True, tx=conn
-                    )
-                    bound_meta[key] = dict(bref.meta) if bref is not None else None
-        owned = {
-            n
-            for n, node in tree.blocks.items()
-            if node.bound_kind in ("structure", "cad")
-            and node.bound
-            and (bound_meta.get((node.bound_kind, node.bound)) or {})
-            .get("generated", {})
-            .get("workspace")
-            == workspace
-        }
-        prev = ((ref.meta or {}).get("workspaces") or {}).get(workspace) or {}
-        prev_blocks = set(prev.get("blocks") or []) | owned
-        prev_instances = set(prev.get("instances") or [])
-        prev_connects = {
-            tuple(sorted((str(c.get("a")), str(c.get("b")))))
-            for c in prev.get("connects") or []
-        }
-        # Per-port pose snapshot as of the last import — the only way to
-        # tell "nothing touched this since we wrote it" from "an agent
-        # moved it" when both write pose_source='declared' (§2r follow-up
-        # (a)). Keyed by block, then port name; refreshed below after each
-        # block's ops land, off the live tree, so a pose we deliberately
-        # kept (agent edit) still snapshots as itself, not as the manifest's
-        # unapplied intent.
-        prev_ports: dict[str, dict[str, dict[str, Any]]] = prev.get("ports") or {}
-        ports_snapshot: dict[str, dict[str, dict[str, Any]]] = {}
-
-        manifest_blocks = set(block_entries)
-        manifest_connects = {
-            tuple(sorted((str(c.get("a", "")), str(c.get("b", "")))))
-            for c in manifest["connects"]
-        }
-
-        # ── retire what the new manifest omits ──
-        for name in sorted(prev_blocks - manifest_blocks):
-            drop_node = tree.blocks.get(name)
-            if drop_node is None:
-                continue
-            subtree = {name} | {n for n, b in tree.blocks.items() if b.parent == name}
-            tree.connects = [
-                c
-                for c in tree.connects
-                if c.a_block not in subtree and c.b_block not in subtree
-            ]
-            # Measures ride the block that owns them — the same vacancy
-            # rule _op_remove_block applies (this retire pops blocks
-            # directly, so the cascade is spelled out here).
-            tree.measures = [m for m in tree.measures if m.block not in subtree]
-            for n in subtree:
-                gone = tree.blocks.pop(n)
-                if gone.bound and gone.bound_kind in ("structure", "cad"):
-                    bref = host_of(store).records.get(
-                        gone.bound_kind, gone.bound, tx=conn
-                    )
-                    if bref is not None:
-                        host_of(store).records.retire(bref.id, tx=conn)
-                        result.retired.append(
-                            {
-                                "name": n,
-                                "kind": gone.bound_kind,
-                                "slug": gone.bound,
-                                "ref_id": int(bref.id),
-                            }
-                        )
-        # stale instances + connects the manifest dropped
-        for name in sorted(prev_instances - set(inst_entries)):
-            inst_node = tree.blocks.get(name)
-            if inst_node is not None and inst_node.template is not None:
-                tree.connects = [
-                    c for c in tree.connects if c.a_block != name and c.b_block != name
-                ]
-                tree.blocks.pop(name)
-                result.retired.append(
-                    {"name": name, "kind": "block", "slug": name, "ref_id": None}
-                )
-        drop_pairs = prev_connects - manifest_connects
-        if drop_pairs:
-            tree.connects = [
-                c
-                for c in tree.connects
-                if tuple(sorted((f"{c.a_block}.{c.a_port}", f"{c.b_block}.{c.b_port}")))
-                not in drop_pairs
-            ]
-
-        # ── write the manifest's blocks ──
-        pendings: list[PendingGenerate] = []
-        cad_saves: list[tuple[str, str, SceneSpec, str]] = []
-        # Manifest-declared notes collect here and apply once, after
-        # every block — a ``re`` may name a note a later block declares.
-        note_decls: list[tuple[BlockEntry, dict[str, Any]]] = []
-        for entry in manifest["blocks"]:
-            kind, payload = parsed[entry.name]
-            bsite = _site(entry.frame)
-            # gr514205 — the run's Geom findings ride the block row;
-            # echo them so an import, not just manifest.json, shows a
-            # mirrored hand.
-            result.findings.extend(f"block {entry.name!r}: {f}" for f in entry.findings)
-            if kind == "atomic":
-                # The DB-free chemistry check ``Run.finish()`` ran at the
-                # script — same function, same text, nearest user frame.
-                result.findings.extend(
-                    f"block {entry.name!r}: {f.text()}"
-                    for f in chem_check.locate(
-                        chem_check.check(
-                            payload, ports=entry.ports, block_frame=entry.frame
-                        ),
-                        trace.frames if trace is not None else None,
-                    )
-                )
-            existing = tree.blocks.get(entry.name)
-            if existing is not None and entry.name not in owned:
-                raise BadInput(
-                    f"workspace import: block name {entry.name!r} is taken by a "
-                    f"block this workspace does not own{bsite}",
-                    next="rename the block, or remove the other block first",
-                )
-            gen_ctx = _generated_ctx(
+        if files is not None:
+            result.files_echo = _plan_workspace_files(
+                host,
+                plan,
                 workspace=workspace,
-                run_job=run_job,
-                script_sha=script_sha,
-                lock_sha=lock_sha,
-                sha=entry.sha,
-                image_digest=image_digest,
-                params=params,
+                design_slug=design,
+                design_ref_id=ref.id,
+                files=files,
                 requested_by=requested_by,
-                trace_root=trace.root_key if trace else None,
-                frame=entry.frame,
-                relax=entry.relax,
-                relaxed_by=entry.relaxed_by,
             )
-            ops: list[dict[str, Any]] = []
-            if existing is None:
-                ops.append(
-                    {
-                        "op": "add_block",
-                        "name": entry.name,
-                        "desc": entry.desc or f"workspace {workspace} block",
-                    }
+        source_record = ((ref.meta or {}).get("workspaces") or {}).get(workspace) or {}
+        patch = _compute_import(
+            store,
+            tree,
+            plan,
+            run,
+            result,
+            workspace=workspace,
+            source_record=source_record,
+            fork=fork,
+            physics_solved=physics_solved,
+            run_job=run_job,
+            script_sha=script_sha,
+            lock_sha=lock_sha,
+            image_digest=image_digest,
+            params=params,
+            requested_by=requested_by,
+        )
+        component_links = persist.realized_by_changes(
+            store, None if fork else ref.id, tree
+        )
+        if not fork:
+            plan.actions.extend(
+                _RealizedBy(ref.id, dst, add) for dst, add in component_links
+            )
+        if dry_run:
+            return result
+        _write_host(host, plan)
+        if fork:
+            tx, ref = units.enter_context(
+                designs.creation(
+                    slug=slug,
+                    title=f"{ref.title or design} (workspace {workspace} fork)",
+                    meta={
+                        "description": f"workspace fork of {design}",
+                        "forked_from": origin,
+                    },
                 )
-            else:
-                if entry.desc is not None:
-                    ops.append(
-                        {"op": "set_desc", "block": entry.name, "desc": entry.desc}
+            )
+        if (scenario := run.manifest["scenario"]) is not None:
+            host.states.set_design_scenario(
+                ref.id, scenario, set_by="workspace_import", tx=tx
+            )
+        designs.save(
+            ref_id=ref.id,
+            tree=tree,
+            index_op_frames=False,
+            card_text=f"{slug}: workspace {workspace} import ({len(result.imported)} blocks)",
+            tx=tx,
+        )
+        designs.merge_meta(ref.id, patch, tx=tx)
+        trace = run.trace
+        designs.keep_run(
+            ref.id,
+            workspace=workspace,
+            manifest=run.manifest_text,
+            trace=trace.document() if trace else None,
+            truncated=bool(trace and trace.truncated),
+            run_job=run_job,
+            tx=tx,
+        )
+    if fork:
+        # A document host first assigns the fork its number at apply.
+        kept = designs.find(slug)
+        if kept is None:
+            raise persist.design_not_found(store, slug)
+        for dst, add in component_links:
+            persist.write_realized_by(host, kept.id, dst, add=add)
+        if pending_fork_links is None:
+            _add_fork_link(store, kept.id, source.id, result)
+        else:
+            pending_fork_links.append((kept.id, source.id))
+    return result
+
+
+def _observe_planned_rays(
+    tree: SeTree,
+    before: dict[str, Any],
+    structures: list[PendingGenerate],
+    cad: list[_CadSave],
+    result: ImportResult,
+    workspace: str,
+) -> None:
+    """Observe the incoming scenes and trace before either has been stored."""
+    from precis.structure.probe import pi_perceive
+    from precis_se import rays
+
+    if not rays.all_rays(tree):
+        return
+    scenes = {
+        p.struct_slug: BoundScene(p.scene, {"version": 1, "generated": p.generated})
+        for p in structures
+    }
+    specs = {c.slug: c.spec for c in cad}
+    stored_scene, stored_cad, stored_pi, stored_trace = (
+        tree.structures,
+        tree.cad_designs,
+        tree.structure_pi,
+        tree.traces,
+    )
+
+    @cache
+    def cad_of(slug):
+        if slug in specs:
+            spec = specs[slug]
+            return build_design(spec), spec.meta
+        return stored_cad(slug) if stored_cad else None
+
+    @cache
+    def pi_of(slug):
+        if slug in scenes:
+            try:
+                return pi_perceive(scenes[slug].scene)
+            except Exception as exc:
+                return {"skipped": f"perception failed: {exc}"}
+        return stored_pi(slug) if stored_pi else None
+
+    def trace_of(ref):
+        trace = result.trace
+        if (
+            trace
+            and ref
+            and ref.get("run_job") == result.run_ref
+            and ref.get("root") in (None, trace.root_key)
+        ):
+            return trace.document()
+        return stored_trace(ref) if stored_trace else None
+
+    def scene_of(slug: str) -> BoundScene | None:
+        if slug in scenes:
+            return scenes[slug]
+        return stored_scene(slug) if stored_scene else None
+
+    tree.structures = scene_of
+    tree.cad_designs = cad_of
+    tree.structure_pi = pi_of
+    tree.traces = trace_of
+    after = persist.observe_tree_rays(tree, slug=result.design_slug)
+    for block, spec in rays.all_rays(tree):
+        obs = after.get(spec.name)
+        if obs is None:
+            continue
+        dg = rays.digest(
+            obs, service={"import": result.run_ref, "workspace": workspace}
+        )
+        old = before.get(spec.name)
+        # A retry may already see the new host geometry. The digest on the
+        # committed design still describes the last published observation.
+        last = spec.digests[-1] if spec.digests else {}
+        prev_hash = last.get("hash") or (rays.event_hash(old) if old else None)
+        if prev_hash and prev_hash != dg["hash"]:
+            prev_hits = (last.get("key") or {}).get("hits", len(old.hits) if old else 0)
+            summary = f"{prev_hits} hits before, {len(obs.hits)} after"
+            dg["changed"] = {"summary": summary, "prev_hash": prev_hash}
+            observed_before = old is not None and rays.event_hash(old) == prev_hash
+            if observed_before:
+                summary = rays.diff_lines(old, obs)[0]
+            result.findings.append(f"ray.changed: {spec.name} on {block} — {summary}")
+            if observed_before:
+                result.findings.append("  before:")
+                result.findings.extend(f"  {ln}" for ln in rays.hit_lines(old))
+            result.findings.append("  after:")
+            result.findings.extend(f"  {ln}" for ln in rays.hit_lines(obs))
+        rays.push_digest(spec, dg)
+
+
+def _compute_import(
+    store: Any,
+    tree: SeTree,
+    plan: _HostWrites,
+    run: _LoadedRun,
+    result: ImportResult,
+    *,
+    workspace: str,
+    source_record: dict[str, Any],
+    fork: bool,
+    physics_solved: list[tuple[dict[str, float], dict[str, str]]],
+    run_job: int | None,
+    script_sha: str | None,
+    lock_sha: str | None,
+    image_digest: str | None,
+    params: dict[str, Any] | None,
+    requested_by: str | None,
+) -> dict[str, Any]:
+    """Edit the held tree in memory and return its workspace metadata patch."""
+    design = result.design_slug
+    manifest, parsed = run.manifest, run.parsed
+    trace, _tv, _site = run.trace, run.trace_view, run.site
+    manifest_blocks = {e.name for e in manifest["blocks"]}
+    manifest_instances = {i["name"] for i in manifest["instances"]}
+    prev = {} if fork else source_record
+    records = host_of(store).records
+    before = persist.observe_tree_rays(tree, slug=design)
+    # Which live blocks does THIS workspace own? Via the bound ref's
+    # generated.workspace — one lookup per bound slug.
+    bound_meta: dict[tuple[str, str], dict[str, Any] | None] = {}
+    for node in tree.blocks.values():
+        if node.bound_kind in ("structure", "cad") and node.bound:
+            key = (node.bound_kind, node.bound)
+            if key not in bound_meta:
+                bref = records.get(key[0], key[1], include_retired=True)
+                bound_meta[key] = dict(bref.meta or {}) if bref is not None else None
+    owned = {
+        n
+        for n, node in tree.blocks.items()
+        if node.bound_kind in ("structure", "cad")
+        and node.bound
+        and (bound_meta.get((node.bound_kind, node.bound)) or {})
+        .get("generated", {})
+        .get("workspace")
+        == workspace
+    }
+    prev_blocks = set(prev.get("blocks") or []) | owned
+    prev_instances = set(prev.get("instances") or [])
+    prev_connects = {
+        tuple(sorted((str(c.get("a")), str(c.get("b")))))
+        for c in prev.get("connects") or []
+    }
+    # Per-port pose snapshot as of the last import — the only way to
+    # tell "nothing touched this since we wrote it" from "an agent
+    # moved it" when both write pose_source='declared' (§2r follow-up
+    # (a)). Keyed by block, then port name; refreshed below after each
+    # block's ops land, off the live tree, so a pose we deliberately
+    # kept (agent edit) still snapshots as itself, not as the manifest's
+    # unapplied intent.
+    prev_ports: dict[str, dict[str, dict[str, Any]]] = prev.get("ports") or {}
+    ports_snapshot: dict[str, dict[str, dict[str, Any]]] = {}
+
+    manifest_connects = {
+        tuple(sorted((str(c.get("a", "")), str(c.get("b", "")))))
+        for c in manifest["connects"]
+    }
+
+    # ── retire what the new manifest omits ──
+    for name in sorted(prev_blocks - manifest_blocks):
+        drop_node = tree.blocks.get(name)
+        if drop_node is None:
+            continue
+        subtree = {name} | {n for n, b in tree.blocks.items() if b.parent == name}
+        tree.connects = [
+            c
+            for c in tree.connects
+            if c.a_block not in subtree and c.b_block not in subtree
+        ]
+        # Measures ride the block that owns them — the same vacancy
+        # rule _op_remove_block applies (this retire pops blocks
+        # directly, so the cascade is spelled out here).
+        tree.measures = [m for m in tree.measures if m.block not in subtree]
+        for n in sorted(subtree):
+            gone = tree.blocks.pop(n)
+            if gone.bound and gone.bound_kind in ("structure", "cad"):
+                bref = records.get(gone.bound_kind, gone.bound, include_retired=True)
+                if (
+                    bref is not None
+                    and not fork
+                    and plan.set_retired(
+                        bref.id, True, was_retired=bref.retired_at is not None
                     )
-                result.replaced.append(entry.name)
-                # gr514249 — a same-named block is a replace either way;
-                # what the echo owes the reader is whether anything
-                # actually moved: the prior bound ref's
-                # ``meta.generated.sha`` vs this manifest's ``sha`` (the
-                # bound_meta snapshot predates this loop's writes), plus
-                # the port-name set the file sha cannot see.
-                prior_meta: dict[str, Any] | None = None
-                if existing.bound_kind and existing.bound:
-                    prior_meta = bound_meta.get((existing.bound_kind, existing.bound))
-                prior_sha = ((prior_meta or {}).get("generated") or {}).get("sha")
-                ports_same = set(existing.ports) == {
-                    str(p["name"]) for p in entry.ports
+                ):
+                    result.retired.append(
+                        {
+                            "name": n,
+                            "kind": gone.bound_kind,
+                            "slug": gone.bound,
+                            "ref_id": int(bref.id),
+                        }
+                    )
+    # stale instances + connects the manifest dropped
+    for name in sorted(prev_instances - manifest_instances):
+        inst_node = tree.blocks.get(name)
+        if inst_node is not None and inst_node.template is not None:
+            tree.connects = [
+                c for c in tree.connects if c.a_block != name and c.b_block != name
+            ]
+            tree.blocks.pop(name)
+            result.retired.append(
+                {"name": name, "kind": "block", "slug": name, "ref_id": None}
+            )
+    drop_pairs = prev_connects - manifest_connects
+    if drop_pairs:
+        tree.connects = [
+            c
+            for c in tree.connects
+            if tuple(sorted((f"{c.a_block}.{c.a_port}", f"{c.b_block}.{c.b_port}")))
+            not in drop_pairs
+        ]
+
+    # ── write the manifest's blocks ──
+    pendings: list[PendingGenerate] = []
+    cad_saves: list[_CadSave] = []
+    # Manifest-declared notes collect here and apply once, after
+    # every block — a ``re`` may name a note a later block declares.
+    note_decls: list[tuple[BlockEntry, dict[str, Any]]] = []
+    for entry in manifest["blocks"]:
+        kind, payload = parsed[entry.name]
+        bsite = _site(entry.frame)
+        # gr514205 — the run's Geom findings ride the block row;
+        # echo them so an import, not just manifest.json, shows a
+        # mirrored hand.
+        result.findings.extend(f"block {entry.name!r}: {f}" for f in entry.findings)
+        if kind == "atomic":
+            # The DB-free chemistry check ``Run.finish()`` ran at the
+            # script — same function, same text, nearest user frame.
+            result.findings.extend(
+                f"block {entry.name!r}: {f.text()}"
+                for f in chem_check.locate(
+                    chem_check.check(
+                        payload, ports=entry.ports, block_frame=entry.frame
+                    ),
+                    trace.frames if trace is not None else None,
+                )
+            )
+        existing = tree.blocks.get(entry.name)
+        if existing is not None and entry.name not in owned:
+            raise BadInput(
+                f"workspace import: block name {entry.name!r} is taken by a "
+                f"block this workspace does not own{bsite}",
+                next="rename the block, or remove the other block first",
+            )
+        gen_ctx = _generated_ctx(
+            workspace=workspace,
+            run_job=run_job,
+            script_sha=script_sha,
+            lock_sha=lock_sha,
+            sha=entry.sha,
+            image_digest=image_digest,
+            params=params,
+            requested_by=requested_by,
+            trace_root=trace.root_key if trace else None,
+            frame=entry.frame,
+            relax=entry.relax,
+            relaxed_by=entry.relaxed_by,
+        )
+        ops: list[dict[str, Any]] = []
+        if existing is None:
+            ops.append(
+                {
+                    "op": "add_block",
+                    "name": entry.name,
+                    "desc": entry.desc or f"workspace {workspace} block",
                 }
-                if prior_sha is not None and entry.sha is not None:
-                    (
-                        result.unchanged
-                        if prior_sha == entry.sha and ports_same
-                        else result.changed
-                    ).append(entry.name)
-                elif ports_same:
-                    result.sha_unknown.append(entry.name)
-                else:
-                    result.changed.append(entry.name)
-            port_ops = []
-            for p in entry.ports:
-                po: dict[str, Any] = {
-                    "op": "add_port",
-                    "block": entry.name,
-                    "name": p["name"],
-                    "roles": p.get("roles") or [],
-                }
-                if p.get("direction") is not None:
-                    po["direction"] = p["direction"]
-                if p.get("expected_element") is not None:
-                    po["expected_element"] = p["expected_element"]
-                if p.get("expected_hybridization") is not None:
-                    po["expected_hybridization"] = p["expected_hybridization"]
+            )
+        else:
+            if entry.desc is not None:
+                ops.append({"op": "set_desc", "block": entry.name, "desc": entry.desc})
+            result.replaced.append(entry.name)
+            # gr514249 — a same-named block is a replace either way;
+            # what the echo owes the reader is whether anything
+            # actually moved: the prior bound ref's
+            # ``meta.generated.sha`` vs this manifest's ``sha`` (the
+            # bound_meta snapshot predates this loop's writes), plus
+            # the port-name set the file sha cannot see.
+            prior_meta: dict[str, Any] | None = None
+            if existing.bound_kind and existing.bound:
+                prior_meta = bound_meta.get((existing.bound_kind, existing.bound))
+            prior_sha = ((prior_meta or {}).get("generated") or {}).get("sha")
+            ports_same = set(existing.ports) == {str(p["name"]) for p in entry.ports}
+            if prior_sha is not None and entry.sha is not None:
+                (
+                    result.unchanged
+                    if prior_sha == entry.sha and ports_same
+                    else result.changed
+                ).append(entry.name)
+            elif ports_same:
+                result.sha_unknown.append(entry.name)
+            else:
+                result.changed.append(entry.name)
+        port_ops = []
+        for p in entry.ports:
+            po: dict[str, Any] = {
+                "op": "add_port",
+                "block": entry.name,
+                "name": p["name"],
+                "roles": p.get("roles") or [],
+            }
+            if p.get("direction") is not None:
+                po["direction"] = p["direction"]
+            if p.get("expected_element") is not None:
+                po["expected_element"] = p["expected_element"]
+            if p.get("expected_hybridization") is not None:
+                po["expected_hybridization"] = p["expected_hybridization"]
+            ann = dict(p.get("annotations") or {})
+            if p.get("frame") is not None:
+                ann["frame"] = int(p["frame"])
+            if ann:
+                po["annotations"] = ann
+            if p.get("pose") is not None:
+                po["pose"] = p["pose"]
+            if p.get("atom") is not None:
+                po["atom"] = p["atom"]  # consumed below, not an op key
+            port_ops.append((p, po))
+        if existing is not None:
+            for pname in set(existing.ports) - {p["name"] for p in entry.ports}:
+                ops.append({"op": "remove_port", "block": entry.name, "name": pname})
+        for p, po in port_ops:
+            atom = po.pop("atom", None)
+            pname = p["name"]
+            if existing is not None and pname in existing.ports:
+                # Re-import of a port already on this block: roles,
+                # direction and annotations re-sync in full (the
+                # manifest re-declares them, same as desc) — but pose
+                # only moves if nothing wrote it since the LAST import;
+                # an agent's own set_port_pose since then is kept, never
+                # silently overwritten (§2r follow-up (a)). Binding
+                # (the atom map) refreshes below regardless.
                 ann = dict(p.get("annotations") or {})
                 if p.get("frame") is not None:
                     ann["frame"] = int(p["frame"])
-                if ann:
-                    po["annotations"] = ann
-                if p.get("pose") is not None:
-                    po["pose"] = p["pose"]
-                if p.get("atom") is not None:
-                    po["atom"] = p["atom"]  # consumed below, not an op key
-                port_ops.append((p, po))
-            if existing is not None:
-                for pname in set(existing.ports) - {p["name"] for p in entry.ports}:
-                    ops.append(
-                        {"op": "remove_port", "block": entry.name, "name": pname}
+                ops.append(
+                    {
+                        "op": "update_port",
+                        "block": entry.name,
+                        "name": pname,
+                        "roles": p.get("roles") or [],
+                        "direction": p.get("direction"),
+                        "annotations": ann or None,
+                    }
+                )
+                new_pose = p.get("pose")
+                if new_pose is not None:
+                    live_port = existing.ports[pname]
+                    live_pose = (
+                        list(live_port.pose) if live_port.pose is not None else None
                     )
-            for p, po in port_ops:
-                atom = po.pop("atom", None)
-                pname = p["name"]
-                if existing is not None and pname in existing.ports:
-                    # Re-import of a port already on this block: roles,
-                    # direction and annotations re-sync in full (the
-                    # manifest re-declares them, same as desc) — but pose
-                    # only moves if nothing wrote it since the LAST import;
-                    # an agent's own set_port_pose since then is kept, never
-                    # silently overwritten (§2r follow-up (a)). Binding
-                    # (the atom map) refreshes below regardless.
-                    ann = dict(p.get("annotations") or {})
-                    if p.get("frame") is not None:
-                        ann["frame"] = int(p["frame"])
-                    ops.append(
-                        {
-                            "op": "update_port",
-                            "block": entry.name,
-                            "name": pname,
-                            "roles": p.get("roles") or [],
-                            "direction": p.get("direction"),
-                            "annotations": ann or None,
-                        }
+                    last_rec = (prev_ports.get(entry.name) or {}).get(pname) or {}
+                    last_pose = (
+                        list(last_rec["pose"])
+                        if last_rec.get("pose") is not None
+                        else None
                     )
-                    new_pose = p.get("pose")
-                    if new_pose is not None:
-                        live_port = existing.ports[pname]
-                        live_pose = (
-                            list(live_port.pose) if live_port.pose is not None else None
+                    if live_pose is None or live_pose == last_pose:
+                        ops.append(
+                            {
+                                "op": "set_port_pose",
+                                "block": entry.name,
+                                "name": pname,
+                                "pose": new_pose,
+                            }
                         )
-                        last_rec = (prev_ports.get(entry.name) or {}).get(pname) or {}
-                        last_pose = (
-                            list(last_rec["pose"])
-                            if last_rec.get("pose") is not None
-                            else None
+                    else:
+                        result.findings.append(
+                            f"port.pose_kept: {entry.name}.{pname} — the "
+                            "manifest moved this port but its pose was "
+                            "changed since the last import; the live "
+                            f"pose is kept (manifest wants pose={new_pose!r})"
                         )
-                        if live_pose is None or live_pose == last_pose:
-                            ops.append(
-                                {
-                                    "op": "set_port_pose",
-                                    "block": entry.name,
-                                    "name": pname,
-                                    "pose": new_pose,
-                                }
-                            )
-                        else:
-                            result.findings.append(
-                                f"port.pose_kept: {entry.name}.{pname} — the "
-                                "manifest moved this port but its pose was "
-                                "changed since the last import; the live "
-                                f"pose is kept (manifest wants pose={new_pose!r})"
-                            )
+                continue
+            ops.append(po)
+        if kind == "atomic":
+            ops.append({"op": "set_mode", "block": entry.name, "mode": "atomic"})
+        else:
+            # gr514242: a macro block's envelope is derived from the
+            # bound cad geometry's AABB — without it clearance/drc/
+            # validate could not answer a fit or size question.
+            try:
+                envelope = _macro_envelope(entry.name, payload)
+            except BadInput as exc:
+                _with_site(exc, bsite)
+                raise
+            ops.append(
+                {
+                    "op": "set_envelope",
+                    "block": entry.name,
+                    "envelope": envelope,
+                    "origin": "generated",
+                }
+            )
+        # gr514245 — the manifest's declared facets replay as ops
+        # after the scale defaults, so an explicit ``mode`` wins over
+        # the atomic one and ``loads`` gets clear+set (replace, not
+        # merge) semantics on a re-import.
+        if entry.mode is not None:
+            ops.append({"op": "set_mode", "block": entry.name, "mode": entry.mode})
+        if entry.material is not None:
+            ops.append(
+                {
+                    "op": "set_material",
+                    "block": entry.name,
+                    "material": entry.material,
+                }
+            )
+        if entry.loads is not None:
+            ops.append({"op": "set_load", "block": entry.name, "clear": True})
+            ops.append({"op": "set_load", "block": entry.name, **entry.loads})
+        for m in entry.measures:
+            mname = str(m["name"])
+            existing_measure = any(
+                x.block == entry.name and x.name == mname for x in tree.measures
+            )
+            if existing_measure:
+                ops.append(
+                    {
+                        "op": "remove_measure",
+                        "block": entry.name,
+                        "name": mname,
+                    }
+                )
+            ops.append({"op": "add_measure", "block": entry.name, **m, "name": mname})
+        note_decls.extend((entry, n) for n in entry.notes)
+        _apply(tree, ops, what=f"block {entry.name!r}", at=bsite)
+        node = tree.blocks[entry.name]
+        node.template_only = entry.template
+        # Snapshot every manifest port's pose as it now stands (just
+        # written, or deliberately kept) — the next import's "did
+        # anything touch this since we wrote it" check.
+        ports_snapshot[entry.name] = {
+            p["name"]: (
+                {"pose": list(live_pose)}
+                if (live_pose := node.ports[p["name"]].pose) is not None
+                else {}
+            )
+            for p in entry.ports
+            if p["name"] in node.ports
+        }
+        bound_kind = "structure" if kind == "atomic" else "cad"
+        bound_slug = f"{design}-{entry.name}"
+        prior = records.get(bound_kind, bound_slug, include_retired=True)
+        if prior is not None:
+            generated = (prior.meta or {}).get("generated") or {}
+            if generated.get("workspace") != workspace:
+                raise BadInput(
+                    f"workspace import: {bound_kind} slug {bound_slug!r} is held by a "
+                    f"design this workspace did not make{bsite}",
+                    next="rename the block",
+                )
+            # Both save needs replace a live slug in place.
+            plan.set_retired(prior.id, False, was_retired=prior.retired_at is not None)
+        if kind == "atomic":
+            scene = payload
+            ports_map: dict[str, str] = {}
+            for p in entry.ports:
+                atom = p.get("atom")
+                if atom is None:
                     continue
-                ops.append(po)
-            if kind == "atomic":
-                ops.append({"op": "set_mode", "block": entry.name, "mode": "atomic"})
-            else:
-                # gr514242: a macro block's envelope is derived from the
-                # bound cad geometry's AABB — without it clearance/drc/
-                # validate could not answer a fit or size question.
-                try:
-                    envelope = _macro_envelope(entry.name, payload)
-                except BadInput as exc:
-                    _with_site(exc, bsite)
-                    raise
-                ops.append(
-                    {
-                        "op": "set_envelope",
-                        "block": entry.name,
-                        "envelope": envelope,
-                        "origin": "generated",
-                    }
-                )
-            # gr514245 — the manifest's declared facets replay as ops
-            # after the scale defaults, so an explicit ``mode`` wins over
-            # the atomic one and ``loads`` gets clear+set (replace, not
-            # merge) semantics on a re-import.
-            if entry.mode is not None:
-                ops.append({"op": "set_mode", "block": entry.name, "mode": entry.mode})
-            if entry.material is not None:
-                ops.append(
-                    {
-                        "op": "set_material",
-                        "block": entry.name,
-                        "material": entry.material,
-                    }
-                )
-            if entry.loads is not None:
-                ops.append({"op": "set_load", "block": entry.name, "clear": True})
-                ops.append({"op": "set_load", "block": entry.name, **entry.loads})
-            for m in entry.measures:
-                mname = str(m["name"])
-                existing_measure = any(
-                    x.block == entry.name and x.name == mname for x in tree.measures
-                )
-                if existing_measure:
-                    ops.append(
-                        {
-                            "op": "remove_measure",
-                            "block": entry.name,
-                            "name": mname,
-                        }
+                if str(atom) not in scene.atoms:
+                    raise BadInput(
+                        f"manifest blocks[{entry.name!r}]: port "
+                        f"{p['name']!r} atom {atom!r} is not in "
+                        f"{entry.file}{bsite}"
                     )
-                ops.append(
-                    {"op": "add_measure", "block": entry.name, **m, "name": mname}
-                )
-            note_decls.extend((entry, n) for n in entry.notes)
-            _apply(tree, ops, what=f"block {entry.name!r}", at=bsite)
-            node = tree.blocks[entry.name]
-            # Snapshot every manifest port's pose as it now stands (just
-            # written, or deliberately kept) — the next import's "did
-            # anything touch this since we wrote it" check.
-            ports_snapshot[entry.name] = {
-                p["name"]: (
-                    {"pose": list(live_pose)}
-                    if (live_pose := node.ports[p["name"]].pose) is not None
-                    else {}
-                )
-                for p in entry.ports
-                if p["name"] in node.ports
-            }
-            if kind == "atomic":
-                scene = payload
-                struct_slug = f"{design}-{entry.name}"
-                ports_map: dict[str, str] = {}
-                for p in entry.ports:
-                    atom = p.get("atom")
-                    if atom is None:
-                        continue
-                    if str(atom) not in scene.atoms:
+                ports_map[str(p["name"])] = str(atom)
+            # Port element gate — the same check prepare_generate runs.
+            for p in entry.ports:
+                exp = p.get("expected_element")
+                if exp and p.get("atom") is not None:
+                    got = scene.atoms[str(p["atom"])].element
+                    if got != exp:
                         raise BadInput(
                             f"manifest blocks[{entry.name!r}]: port "
-                            f"{p['name']!r} atom {atom!r} is not in "
-                            f"{entry.file}{bsite}"
+                            f"{p['name']!r} expects {exp!r}, atom "
+                            f"{p['atom']!r} is {got!r}{bsite}"
                         )
-                    ports_map[str(p["name"])] = str(atom)
-                # Port element gate — the same check prepare_generate runs.
-                for p in entry.ports:
-                    exp = p.get("expected_element")
-                    if exp and p.get("atom") is not None:
-                        got = scene.atoms[str(p["atom"])].element
-                        if got != exp:
-                            raise BadInput(
-                                f"manifest blocks[{entry.name!r}]: port "
-                                f"{p['name']!r} expects {exp!r}, atom "
-                                f"{p['atom']!r} is {got!r}{bsite}"
-                            )
-                prior = host_of(store).records.get(
-                    "structure", struct_slug, include_retired=True, tx=conn
+            if prior is not None and (before or manifest["rays"]):
+                # Ray hits name atoms by the numbers retained across saves.
+                numbers = (prior.meta or {}).get("atom_numbers")
+                if numbers is None:
+                    previous, _ = host_of(store).structures.load(prior.id)
+                    numbers = previous.atom_numbers
+                staged = sorted(scene.atom_numbers, key=scene.atom_numbers.__getitem__)
+                scene.atom_numbers = dict(numbers)
+                scene.number_atoms(staged)
+            pendings.append(
+                PendingGenerate(
+                    block_name=entry.name,
+                    struct_slug=bound_slug,
+                    title=f"{entry.name} (workspace {workspace})",
+                    scene=scene,
+                    card_text=(
+                        f"{entry.name} (atomistic structure). "
+                        f"{len(scene.atoms)} atoms, {len(scene.bonds)} bonds."
+                    ),
+                    provenance=entry.desc or "",
+                    ports_map=ports_map,
+                    generated=generated_record("workspace", {}, extra=gen_ctx),
                 )
-                if prior is not None:
-                    prior_ws = ((prior.meta or {}).get("generated") or {}).get(
-                        "workspace"
-                    )
-                    if prior_ws != workspace:
-                        raise BadInput(
-                            f"workspace import: structure slug {struct_slug!r} "
-                            "is held by a design this workspace did not "
-                            f"make{bsite}",
-                            next="rename the block",
-                        )
-                    host_of(store).records.restore(prior.id, tx=conn)
-                pendings.append(
-                    PendingGenerate(
-                        block_name=entry.name,
-                        struct_slug=struct_slug,
-                        title=f"{entry.name} (workspace {workspace})",
-                        scene=scene,
-                        card_text=(
-                            f"{entry.name} (atomistic structure). "
-                            f"{len(scene.atoms)} atoms, {len(scene.bonds)} bonds."
-                        ),
-                        provenance=entry.desc or "",
-                        ports_map=ports_map,
-                        generated=generated_record("workspace", {}, extra=gen_ctx),
-                    )
-                )
-            else:
-                spec = payload
-                cad_slug = f"{design}-{entry.name}"
-                prior = host_of(store).records.get(
-                    "cad", cad_slug, include_retired=True, tx=conn
-                )
-                if prior is not None:
-                    prior_ws = ((prior.meta or {}).get("generated") or {}).get(
-                        "workspace"
-                    )
-                    if prior_ws != workspace:
-                        raise BadInput(
-                            f"workspace import: cad slug {cad_slug!r} is "
-                            "held by a design this workspace did not "
-                            f"make{bsite}",
-                            next="rename the block",
-                        )
-                    if prior.retired_at is not None:
-                        host_of(store).records.restore(prior.id, tx=conn)
-                spec.meta["generated"] = generated_record(
-                    "workspace", {}, extra=gen_ctx
-                )
-                cad_saves.append(
-                    (
-                        cad_slug,
-                        f"{entry.name} (workspace {workspace})",
-                        spec,
-                        f"{entry.name} (cad design, workspace {workspace}).",
-                    )
-                )
-                node.bound_kind = "cad"
-                node.bound = cad_slug
-
-        # ── physics rows (out.physics → the flow: pocket + port
-        # measures, carrying the pre-lock re-check) — before the
-        # drop-facet pass, which must not drop what they just wrote
-        # (se-flow-kernel 4a) ──
-        declared_measures = {
-            f"{e.name}.{m['name']}" for e in manifest["blocks"] for m in e.measures
-        }
-        physics_measures, physics_record = _import_physics(
-            tree,
-            manifest["physics"],
-            physics_solved,
-            source_physics,
-            set(source_record.get("measures") or []),
-            declared_measures,
-            workspace=workspace,
-            result=result,
-        )
-
-        # ── declared facets the manifest dropped (gr514245): the
-        # manifest is the workspace's whole state, so a mode/loads/
-        # measure this run no longer declares is cleared on the block it
-        # was declared on — when that block still exists ──
-        new_loads = {e.name for e in manifest["blocks"] if e.loads is not None}
-        new_modes = {e.name for e in manifest["blocks"] if e.mode is not None}
-        new_materials = {e.name for e in manifest["blocks"] if e.material is not None}
-        new_measures = declared_measures | physics_measures
-        drop_ops: list[dict[str, Any]] = []
-        for blk in sorted(set(prev.get("loads") or []) - new_loads):
-            if blk in tree.blocks:
-                drop_ops.append({"op": "set_load", "block": blk, "clear": True})
-        # Atomic blocks keep mode='atomic' — the import's own default,
-        # not a manifest declaration (the block loop re-stamps it every
-        # run, so clearing here would only strip the default back off).
-        atomic_names = {e.name for e in manifest["blocks"] if e.scale == "atomic"}
-        for blk in sorted(set(prev.get("modes") or []) - new_modes - atomic_names):
-            prev_node = tree.blocks.get(blk)
-            if (
-                prev_node is not None
-                and prev_node.template is None
-                and prev_node.mode is not None
-            ):
-                drop_ops.append({"op": "set_mode", "block": blk, "mode": None})
-        for blk in sorted(set(prev.get("materials") or []) - new_materials):
-            prev_node = tree.blocks.get(blk)
-            if (
-                prev_node is not None
-                and prev_node.template is None
-                and prev_node.material is not None
-            ):
-                drop_ops.append({"op": "set_material", "block": blk, "material": None})
-        for key in sorted(set(prev.get("measures") or []) - new_measures):
-            blk, _sep, mname = key.partition(".")
-            if blk in tree.blocks and any(
-                m.block == blk and m.name == mname for m in tree.measures
-            ):
-                drop_ops.append({"op": "remove_measure", "block": blk, "name": mname})
-        if drop_ops:
-            _apply(tree, drop_ops, what="dropped manifest facets")
-
-        # ── instances + connects ──
-        for inst in manifest["instances"]:
-            name = str(inst["name"]).strip()
-            existing_inst = tree.blocks.get(name)
-            if existing_inst is not None and existing_inst.template is None:
-                # A same-named ordinary block survived retirement — one
-                # this workspace does not own (a manifest-owned sibling
-                # is already refused by _vet_manifest). The op layer
-                # would only say "duplicate block name" (gr514240).
-                raise BadInput(
-                    f"workspace import: instance {name!r} shares a name "
-                    f"with block {name!r} already in the design — "
-                    "templates and instances share one namespace"
-                    f"{_site(inst.get('frame'))}",
-                    next="rename the instance, or rename the block and "
-                    "point the instance's template at it (the t_ prefix "
-                    "convention)",
-                )
-            was_pose = (
-                (list(existing_inst.local_pose), list(existing_inst.local_rot))
-                if existing_inst is not None
-                else None
             )
-            if existing_inst is not None:
-                del tree.blocks[name]  # re-created below (pose/template update)
-            # linear/polar make the row an array_block — the script-side
-            # ``pga.tile(block, n, pitch=…)`` packed form, replayed through
-            # the same op as a hand-authored array so the trees compare
-            # byte-for-byte (structure-workspaces 2a).
-            op: dict[str, Any] = {
-                "op": (
-                    "array_block"
-                    if inst.get("linear") is not None or inst.get("polar") is not None
-                    else "instance_block"
-                ),
-                "name": name,
-                "template": inst["template"],
-            }
-            for k in (
-                "parent",
-                "pose",
-                "rot",
-                "pose_unit",
-                "rot_unit",
-                "linear",
-                "polar",
-            ):
-                if inst.get(k) is not None:
-                    op[k] = inst[k]
-            _apply(
-                tree,
-                [op],
-                what=f"instance {name!r}",
-                at=_site(inst.get("frame")),
-            )
-            # gr514249 — a re-placed instance reports its pose/rot move
-            # numerically (local_* are SI), where a byte-compare of the
-            # manifest strings would flag float noise as a move.
-            if was_pose is not None:
-                new_inst = tree.blocks[name]
-                if not (
-                    _vec_close(was_pose[0], new_inst.local_pose)
-                    and _vec_close(was_pose[1], new_inst.local_rot)
-                ):
-                    result.moved.append(name)
-        for c in manifest["connects"]:
-            pair = tuple(sorted((str(c["a"]), str(c["b"]))))
-            have = {
-                tuple(sorted((f"{x.a_block}.{x.a_port}", f"{x.b_block}.{x.b_port}")))
-                for x in tree.connects
-            }
-            if pair in have:
-                continue
-            op = {"op": "connect", "a": c["a"], "b": c["b"]}
-            for k in ("kind", "joint", "objectives"):
-                if c.get(k) is not None:
-                    op[k] = c[k]
-            _apply(
-                tree,
-                [op],
-                what=f"connect {c['a']}—{c['b']}",
-                at=_site(c.get("frame")),
-            )
-
-        # ── declared notes (gr514245): the design's ledger is
-        # append-only, so notes replay additive — an identical one
-        # already on the ledger is skipped (a re-import replays its
-        # manifest verbatim), a same-named different one refuses (the
-        # run cannot rewrite the record — the ledger's own rule) ──
-        for entry, n in note_decls:
-            nname = str(n["name"]).strip()
-            raw_about = n.get("about")
-            about = (
-                [str(raw_about)]
-                if isinstance(raw_about, str)
-                else ([str(a) for a in raw_about] if raw_about is not None else [])
-            ) or [entry.name]
-            op_n: dict[str, Any] = {
-                "op": "add_note",
-                "name": nname,
-                "kind": str(n["kind"]).strip(),
-                "text": n["text"],
-                "about": about,
-                "origin": str(n.get("origin") or "generated").strip(),
-            }
-            if n.get("re") is not None:
-                op_n["re"] = n["re"]
-            ex = next((x for x in tree.notes if x.name == nname), None)
-            if ex is not None:
-                if (
-                    ex.kind == op_n["kind"]
-                    and ex.body == str(n["text"]).strip()
-                    and ex.re
-                    == (str(n["re"]).strip() if n.get("re") is not None else None)
-                    and sorted(ex.about) == sorted(about)
-                    and ex.origin == op_n["origin"]
-                ):
-                    continue
-                raise BadInput(
-                    f"manifest blocks[{entry.name!r}] notes: {nname!r} is "
-                    f"already on the design's ledger with different "
-                    f"text{_site(entry.frame)}",
-                    next="notes are append-only — add a NEW note to amend, "
-                    "or rename this one",
+        else:
+            spec = payload
+            spec.meta["generated"] = generated_record("workspace", {}, extra=gen_ctx)
+            cad_saves.append(
+                _CadSave(
+                    bound_slug,
+                    f"{entry.name} (workspace {workspace})",
+                    spec,
+                    f"{entry.name} (cad design, workspace {workspace}).",
                 )
-            _apply(tree, [op_n], what=f"note {nname!r}", at=_site(entry.frame))
-
-        # ── rays (slice 2r): the manifest's rays replace this workspace's
-        # previous ones IN PLACE — a ray the run still writes keeps its
-        # digest ring (the history ``against`` and ``ray.changed`` read);
-        # a ray this run no longer writes retires ──
-        prev_rays = {str(r) for r in prev.get("rays") or []}
-        manifest_rays = {f"{r['block']}.{r['name']}" for r in manifest["rays"]}
-        for ray_key in sorted(prev_rays - manifest_rays):
-            rblock, _sep, rname = ray_key.partition(".")
-            rnode = tree.blocks.get(rblock)
-            if rnode is not None and rname in rnode.rays:
-                _apply(
-                    tree,
-                    [{"op": "remove_ray", "block": rblock, "name": rname}],
-                    what=f"ray {ray_key!r}",
-                )
-        for r in manifest["rays"]:
-            rnode = tree.blocks[r["block"]]
-            # every definition key, absent ones reset — a set_ray that
-            # leaves out a key would keep the previous run's value
-            fields_op: dict[str, Any] = {
-                "block": r["block"],
-                "name": r["name"],
-                "length": r["length"],
-                "origin": r.get("origin") or [0.0, 0.0, 0.0],
-                "direction": r.get("direction") or [0.0, 0.0, 1.0],
-                "kind": r.get("kind") or "probe",
-                "fields": r.get("fields"),
-                "step": r.get("step") if r.get("step") is not None else DEFAULT_STEP_A,
-                "reach": r.get("reach")
-                if r.get("reach") is not None
-                else DEFAULT_REACH_A,
-                "anchor": r.get("anchor"),
-                "bundle": r.get("bundle"),
-                "frame": r.get("in"),
-            }
-            if r["name"] in rnode.rays:
-                _apply(
-                    tree,
-                    [{"op": "set_ray", **fields_op}],
-                    what=f"ray {r['name']!r}",
-                    at=_site(r.get("frame")),
-                )
-            else:
-                _apply(
-                    tree,
-                    [{"op": "add_ray", **fields_op}],
-                    what=f"ray {r['name']!r}",
-                    at=_site(r.get("frame")),
-                )
-            ray_spec = rnode.rays[r["name"]]
-            ray_spec.made_by = (
-                {"frame": int(r["frame"])} if r.get("frame") is not None else None
             )
+            node.bound_kind = "cad"
+            node.bound = bound_slug
 
-        # port.missing: connects whose endpoint port vanished on replace
-        for cx in tree.connects:
-            for blk, port in ((cx.a_block, cx.a_port), (cx.b_block, cx.b_port)):
-                cx_node = tree.blocks.get(blk)
-                if (
-                    cx_node is not None
-                    and cx_node.template is None
-                    and port not in cx_node.ports
-                ):
-                    result.findings.append(
-                        f"port.missing: {blk}.{port} — connect endpoint has no "
-                        "matching port in this manifest"
-                    )
-
-        # The minted designs join this transaction (finish_generate/cad_save
-        # conn=), then the tree — one commit for the whole import.
-        for pending in pendings:
-            finish_generate(store, tree, pending, conn=conn)
-            result.imported.append(pending.block_name)
-        for slug, title, spec, card in cad_saves:
-            host_of(store).cad.save(
-                slug=slug, title=title, spec=spec, card_text=card, tx=conn
-            )
-            result.imported.append(slug.rsplit("-", 1)[-1])
-
-        # gr514245: a declared scenario governs the design (vet ran
-        # pre-write, above); absent → the existing link stands.
-        if scenario_id is not None:
-            host_of(store).states.set_design_scenario(
-                int(ref.id),
-                scenario_id,
-                set_by="workspace_import",
-                tx=conn,
-            )
-        host_of(store).designs.save(
-            ref_id=ref.id,
-            tree=tree,
-            card_text=f"{design}: workspace {workspace} import "
-            f"({len(result.imported)} blocks)",
-            tx=conn,
-        )
-        # se-fit-check-and-probe Decisions 8/9: the manifest's own ``fit``
-        # payload is untrusted input — the importer recomputes on the
-        # just-applied tree and stores the server's report at
-        # ``workspaces[<ws>].fit`` (JSON, no migration). Specs come from
-        # ``parsed``: the cad_saves above are still uncommitted in this
-        # transaction, so ``store.cad_load`` could not see them. A failed
-        # recompute is a finding, never a skipped silent store.
-        fit_record: dict[str, Any] | None = None
-        try:
-            from precis_se import fit as se_fit
-
-            specs_by_slug = {
-                f"{design}-{e.name}": parsed[e.name][1]
-                for e in manifest["blocks"]
-                if parsed[e.name][0] == "macro"
-            }
-
-            def _fit_spec_of(owner: Any) -> tuple[Any, dict[str, Any] | None]:
-                spec = specs_by_slug.get(owner.bound or "")
-                if spec is None:
-                    return None, None
-                return spec, dict(spec.meta or {})
-
-            fit_sites = se_fit.entry_sites(
-                manifest, trace.frames if trace is not None else None
-            )
-            fit_run = se_fit.compute(
-                store,
-                tree,
-                spec_of=_fit_spec_of,
-                site_of=lambda f: (
-                    traceview.site(_tv, int(f))
-                    if (_tv is not None and f is not None)
-                    else None
-                ),
-                sites=fit_sites,
-                min_clearance=se_fit.min_clearance_of(manifest["fit_rules"]),
-            )
-            prev_fit = prev.get("fit")
-            fit_record = se_fit.stored_record(
-                fit_run.report.to_json(),
-                workspace=workspace,
-                run_job=run_job,
-                fit_rules=manifest["fit_rules"],
-                prev=prev_fit if isinstance(prev_fit, dict) else None,
-                sites=fit_sites,
-            )
-        except Exception as exc:
-            result.findings.append(f"fit: recompute failed: {exc}")
-
-        # Ownership record for the next import's drop set.
-        host_of(store).designs.merge_meta(
-            ref.id,
-            {
-                "workspaces": {
-                    workspace: {
-                        "blocks": sorted(manifest_blocks),
-                        "instances": sorted(inst_entries),
-                        "connects": [
-                            {"a": c["a"], "b": c["b"]} for c in manifest["connects"]
-                        ],
-                        "rays": sorted(manifest_rays),
-                        "measures": sorted(declared_measures),
-                        "physics": physics_record,
-                        "loads": sorted(new_loads),
-                        "modes": sorted(new_modes),
-                        "materials": sorted(new_materials),
-                        "templates": sorted(
-                            e.name for e in manifest["blocks"] if e.template
-                        ),
-                        "run_job": run_job,
-                        "script_sha": script_sha,
-                        **({"fit": fit_record} if fit_record else {}),
-                        "ports": ports_snapshot,
-                    }
-                }
-            },
-            tx=conn,
-        )
-        host_of(store).designs.keep_run(
-            ref.id,
-            workspace=workspace,
-            manifest=manifest_text,
-            trace={"schema": trace.schema, "run": trace.run, "frames": trace.frames}
-            if trace is not None
-            else None,
-            truncated=trace.truncated if trace is not None else False,
-            run_job=run_job,
-            tx=conn,
-        )
-
-    persist.sync_realized_by(store, ref.id, tree)
-    # Every import re-observes; the comparison needs the committed
-    # geometry, so it runs after the import's transaction.
-    result.findings.extend(
-        persist.reobserve_after_rebuild(
-            store,
-            int(ref.id),
-            rays_before,
-            service={"import": run_job, "workspace": workspace},
-        )
+    # ── physics rows (out.physics → the flow: pocket + port
+    # measures, carrying the pre-lock re-check) — before the
+    # drop-facet pass, which must not drop what they just wrote
+    # (se-flow-kernel 4a) ──
+    declared_measures = {
+        f"{e.name}.{m['name']}" for e in manifest["blocks"] for m in e.measures
+    }
+    physics_measures, physics_record = _import_physics(
+        tree,
+        manifest["physics"],
+        physics_solved,
+        source_record.get("physics") or {},
+        set(source_record.get("measures") or []),
+        declared_measures,
+        workspace=workspace,
+        result=result,
     )
-    return result
+
+    # ── declared facets the manifest dropped (gr514245): the
+    # manifest is the workspace's whole state, so a mode/loads/
+    # measure this run no longer declares is cleared on the block it
+    # was declared on — when that block still exists ──
+    new_loads = {e.name for e in manifest["blocks"] if e.loads is not None}
+    new_modes = {e.name for e in manifest["blocks"] if e.mode is not None}
+    new_materials = {e.name for e in manifest["blocks"] if e.material is not None}
+    new_measures = declared_measures | physics_measures
+    drop_ops: list[dict[str, Any]] = []
+    for blk in sorted(set(prev.get("loads") or []) - new_loads):
+        if blk in tree.blocks:
+            drop_ops.append({"op": "set_load", "block": blk, "clear": True})
+    # Atomic blocks keep mode='atomic' — the import's own default,
+    # not a manifest declaration (the block loop re-stamps it every
+    # run, so clearing here would only strip the default back off).
+    atomic_names = {e.name for e in manifest["blocks"] if e.scale == "atomic"}
+    for blk in sorted(set(prev.get("modes") or []) - new_modes - atomic_names):
+        prev_node = tree.blocks.get(blk)
+        if (
+            prev_node is not None
+            and prev_node.template is None
+            and prev_node.mode is not None
+        ):
+            drop_ops.append({"op": "set_mode", "block": blk, "mode": None})
+    for blk in sorted(set(prev.get("materials") or []) - new_materials):
+        prev_node = tree.blocks.get(blk)
+        if (
+            prev_node is not None
+            and prev_node.template is None
+            and prev_node.material is not None
+        ):
+            drop_ops.append({"op": "set_material", "block": blk, "material": None})
+    for key in sorted(set(prev.get("measures") or []) - new_measures):
+        blk, _sep, mname = key.partition(".")
+        if blk in tree.blocks and any(
+            m.block == blk and m.name == mname for m in tree.measures
+        ):
+            drop_ops.append({"op": "remove_measure", "block": blk, "name": mname})
+    if drop_ops:
+        _apply(tree, drop_ops, what="dropped manifest facets")
+
+    # ── instances + connects ──
+    for inst in manifest["instances"]:
+        name = str(inst["name"]).strip()
+        existing_inst = tree.blocks.get(name)
+        if existing_inst is not None and existing_inst.template is None:
+            # A same-named ordinary block survived retirement — one
+            # this workspace does not own (a manifest-owned sibling
+            # is already refused by _vet_manifest). The op layer
+            # would only say "duplicate block name" (gr514240).
+            raise BadInput(
+                f"workspace import: instance {name!r} shares a name "
+                f"with block {name!r} already in the design — "
+                "templates and instances share one namespace"
+                f"{_site(inst.get('frame'))}",
+                next="rename the instance, or rename the block and "
+                "point the instance's template at it (the t_ prefix "
+                "convention)",
+            )
+        was_pose = (
+            (list(existing_inst.local_pose), list(existing_inst.local_rot))
+            if existing_inst is not None
+            else None
+        )
+        if existing_inst is not None:
+            del tree.blocks[name]  # re-created below (pose/template update)
+        # linear/polar make the row an array_block — the script-side
+        # ``pga.tile(block, n, pitch=…)`` packed form, replayed through
+        # the same op as a hand-authored array so the trees compare
+        # byte-for-byte (structure-workspaces 2a).
+        op: dict[str, Any] = {
+            "op": (
+                "array_block"
+                if inst.get("linear") is not None or inst.get("polar") is not None
+                else "instance_block"
+            ),
+            "name": name,
+            "template": inst["template"],
+        }
+        for k in (
+            "parent",
+            "pose",
+            "rot",
+            "pose_unit",
+            "rot_unit",
+            "linear",
+            "polar",
+        ):
+            if inst.get(k) is not None:
+                op[k] = inst[k]
+        _apply(
+            tree,
+            [op],
+            what=f"instance {name!r}",
+            at=_site(inst.get("frame")),
+        )
+        # gr514249 — a re-placed instance reports its pose/rot move
+        # numerically (local_* are SI), where a byte-compare of the
+        # manifest strings would flag float noise as a move.
+        if was_pose is not None:
+            new_inst = tree.blocks[name]
+            if not (
+                _vec_close(was_pose[0], new_inst.local_pose)
+                and _vec_close(was_pose[1], new_inst.local_rot)
+            ):
+                result.moved.append(name)
+    for c in manifest["connects"]:
+        pair = tuple(sorted((str(c["a"]), str(c["b"]))))
+        have = {
+            tuple(sorted((f"{x.a_block}.{x.a_port}", f"{x.b_block}.{x.b_port}")))
+            for x in tree.connects
+        }
+        if pair in have:
+            continue
+        op = {"op": "connect", "a": c["a"], "b": c["b"]}
+        for k in ("kind", "joint", "objectives"):
+            if c.get(k) is not None:
+                op[k] = c[k]
+        _apply(
+            tree,
+            [op],
+            what=f"connect {c['a']}—{c['b']}",
+            at=_site(c.get("frame")),
+        )
+
+    # ── declared notes (gr514245): the design's ledger is
+    # append-only, so notes replay additive — an identical one
+    # already on the ledger is skipped (a re-import replays its
+    # manifest verbatim), a same-named different one refuses (the
+    # run cannot rewrite the record — the ledger's own rule) ──
+    for entry, n in note_decls:
+        nname = str(n["name"]).strip()
+        raw_about = n.get("about")
+        about = (
+            [str(raw_about)]
+            if isinstance(raw_about, str)
+            else ([str(a) for a in raw_about] if raw_about is not None else [])
+        ) or [entry.name]
+        op_n: dict[str, Any] = {
+            "op": "add_note",
+            "name": nname,
+            "kind": str(n["kind"]).strip(),
+            "text": n["text"],
+            "about": about,
+            "origin": str(n.get("origin") or "generated").strip(),
+        }
+        if n.get("re") is not None:
+            op_n["re"] = n["re"]
+        ex = next((x for x in tree.notes if x.name == nname), None)
+        if ex is not None:
+            if (
+                ex.kind == op_n["kind"]
+                and ex.body == str(n["text"]).strip()
+                and ex.re == (str(n["re"]).strip() if n.get("re") is not None else None)
+                and sorted(ex.about) == sorted(about)
+                and ex.origin == op_n["origin"]
+            ):
+                continue
+            raise BadInput(
+                f"manifest blocks[{entry.name!r}] notes: {nname!r} is "
+                f"already on the design's ledger with different "
+                f"text{_site(entry.frame)}",
+                next="notes are append-only — add a NEW note to amend, "
+                "or rename this one",
+            )
+        _apply(tree, [op_n], what=f"note {nname!r}", at=_site(entry.frame))
+
+    # ── rays (slice 2r): the manifest's rays replace this workspace's
+    # previous ones IN PLACE — a ray the run still writes keeps its
+    # digest ring (the history ``against`` and ``ray.changed`` read);
+    # a ray this run no longer writes retires ──
+    prev_rays = {str(r) for r in prev.get("rays") or []}
+    manifest_rays = {f"{r['block']}.{r['name']}" for r in manifest["rays"]}
+    for ray_key in sorted(prev_rays - manifest_rays):
+        rblock, _sep, rname = ray_key.partition(".")
+        rnode = tree.blocks.get(rblock)
+        if rnode is not None and rname in rnode.rays:
+            _apply(
+                tree,
+                [{"op": "remove_ray", "block": rblock, "name": rname}],
+                what=f"ray {ray_key!r}",
+            )
+    for r in manifest["rays"]:
+        rnode = tree.blocks[r["block"]]
+        # every definition key, absent ones reset — a set_ray that
+        # leaves out a key would keep the previous run's value
+        fields_op: dict[str, Any] = {
+            "block": r["block"],
+            "name": r["name"],
+            "length": r["length"],
+            "origin": r.get("origin") or [0.0, 0.0, 0.0],
+            "direction": r.get("direction") or [0.0, 0.0, 1.0],
+            "kind": r.get("kind") or "probe",
+            "fields": r.get("fields"),
+            "step": r.get("step") if r.get("step") is not None else DEFAULT_STEP_A,
+            "reach": r.get("reach") if r.get("reach") is not None else DEFAULT_REACH_A,
+            "anchor": r.get("anchor"),
+            "bundle": r.get("bundle"),
+            "frame": r.get("in"),
+        }
+        if r["name"] in rnode.rays:
+            _apply(
+                tree,
+                [{"op": "set_ray", **fields_op}],
+                what=f"ray {r['name']!r}",
+                at=_site(r.get("frame")),
+            )
+        else:
+            _apply(
+                tree,
+                [{"op": "add_ray", **fields_op}],
+                what=f"ray {r['name']!r}",
+                at=_site(r.get("frame")),
+            )
+        ray_spec = rnode.rays[r["name"]]
+        ray_spec.made_by = (
+            {"frame": int(r["frame"])} if r.get("frame") is not None else None
+        )
+
+    # port.missing: connects whose endpoint port vanished on replace
+    for cx in tree.connects:
+        for blk, port in ((cx.a_block, cx.a_port), (cx.b_block, cx.b_port)):
+            cx_node = tree.blocks.get(blk)
+            if (
+                cx_node is not None
+                and cx_node.template is None
+                and port not in cx_node.ports
+            ):
+                result.findings.append(
+                    f"port.missing: {blk}.{port} — connect endpoint has no "
+                    "matching port in this manifest"
+                )
+
+    for pending in pendings:
+        bind_generated(tree, pending)
+        result.imported.append(pending.block_name)
+    plan.actions.extend(pendings)
+    plan.actions.extend(cad_saves)
+    result.imported.extend(cad.slug.removeprefix(f"{design}-") for cad in cad_saves)
+
+    # se-fit-check-and-probe Decisions 8/9: the manifest's own ``fit``
+    # payload is untrusted input — the importer recomputes on the
+    # just-applied tree and stores the server's report at
+    # ``workspaces[<ws>].fit`` (JSON, no migration). Specs come from
+    # ``parsed``: they include the geometry planned for this import. A failed
+    # recompute is a finding, never a skipped silent store.
+    fit_record: dict[str, Any] | None = None
+    try:
+        from precis_se import fit as se_fit
+
+        specs_by_slug = {
+            f"{design}-{e.name}": parsed[e.name][1]
+            for e in manifest["blocks"]
+            if parsed[e.name][0] == "macro"
+        }
+
+        def _fit_spec_of(owner: Any) -> tuple[Any, dict[str, Any] | None]:
+            spec = specs_by_slug.get(owner.bound or "")
+            if spec is None:
+                return None, None
+            return spec, dict(spec.meta or {})
+
+        fit_sites = se_fit.entry_sites(
+            manifest, trace.frames if trace is not None else None
+        )
+        fit_run = se_fit.compute(
+            store,
+            tree,
+            spec_of=_fit_spec_of,
+            site_of=lambda f: (
+                traceview.site(_tv, int(f))
+                if (_tv is not None and f is not None)
+                else None
+            ),
+            sites=fit_sites,
+            min_clearance=se_fit.min_clearance_of(manifest["fit_rules"]),
+        )
+        prev_fit = prev.get("fit")
+        fit_record = se_fit.stored_record(
+            fit_run.report.to_json(),
+            workspace=workspace,
+            run_job=run_job,
+            fit_rules=manifest["fit_rules"],
+            prev=prev_fit if isinstance(prev_fit, dict) else None,
+            sites=fit_sites,
+        )
+    except Exception as exc:
+        result.findings.append(f"fit: recompute failed: {exc}")
+
+    _observe_planned_rays(tree, before, pendings, cad_saves, result, workspace)
+    return {
+        "workspaces": {
+            workspace: {
+                "blocks": sorted(manifest_blocks),
+                "instances": sorted(manifest_instances),
+                "connects": [{"a": c["a"], "b": c["b"]} for c in manifest["connects"]],
+                "rays": sorted(manifest_rays),
+                "measures": sorted(declared_measures),
+                "physics": physics_record,
+                "loads": sorted(new_loads),
+                "modes": sorted(new_modes),
+                "materials": sorted(new_materials),
+                "templates": sorted(e.name for e in manifest["blocks"] if e.template),
+                "run_job": run_job,
+                "script_sha": script_sha,
+                **({"fit": fit_record} if fit_record else {}),
+                "ports": ports_snapshot,
+            }
+        }
+    }
 
 
 # ── The ``import_workspace`` se op ─────────────────────────────────────
@@ -2968,11 +3179,6 @@ _IMPORT_OP_KEYS = frozenset(
 #: sole op of its edit call; ``_put_impl`` and ``pin``'s branch ops
 #: refuse both.
 WORKSPACE_DOOR_OPS = frozenset({"import_workspace", "workspace_upload_link"})
-
-
-class _DryRunDone(Exception):
-    """Sentinel unwinding the dry-run ``store.atomic()`` scope — the
-    result is already captured; raising this IS the rollback."""
 
 
 def _vet_relpath_map(raw: Any, *, what: str, total_cap: int) -> dict[str, str]:
@@ -3191,9 +3397,9 @@ def _file_slug(rel: str) -> str:
     )
 
 
-def _sync_workspace_files(
-    store: Any,
-    conn: Any,
+def _plan_workspace_files(
+    host: Host,
+    plan: _HostWrites,
     *,
     workspace: str,
     design_slug: str,
@@ -3201,120 +3407,83 @@ def _sync_workspace_files(
     files: dict[str, str],
     requested_by: str | None,
 ) -> str:
-    """Find-or-mint the workspace's ``folder`` ref (the ``_python_ws``
-    predicate), sync its ``plaintext`` children to ``files`` — a file the
-    dict drops retires; bodies rewrite by chunks DELETE+INSERT, never
-    UPDATE — and keep the folder's ``part-of`` edge to the design.
-    Returns the echo line."""
-    folder_id: int | None = None
-    folder_meta: dict[str, Any] = {}
-    rows = host_of(store).text.workspace_folders(workspace, tx=conn)
-    for ref_id, meta in rows:
+    """Plan folder ownership, file lifetimes and chunk replacements from stored identities."""
+    folder_id = None
+    for ref_id, meta in host.text.workspace_folders(workspace, include_retired=True):
         ws = (meta or {}).get("workspace")
-        if isinstance(ws, dict) and ws.get("slug", workspace) == workspace:
-            folder_id, folder_meta = int(ref_id), dict(ws)
-            break
-    if folder_id is None:
-        folder = host_of(store).records.create(
-            "folder",
-            slug=None,
-            title=f"workspace {workspace}",
-            meta={
-                "workspace": {
-                    "slug": workspace,
-                    "design": design_slug,
-                    "created_by": requested_by or "import_workspace",
-                }
-            },
-            tx=conn,
-        )
-        folder_id = int(folder.id)
-    else:
-        other = folder_meta.get("design")
+        if not isinstance(ws, dict) or ws.get("slug", workspace) != workspace:
+            continue
+        other = ws.get("design")
         if other is not None and str(other).split(":")[-1] != design_slug:
             raise BadInput(
                 f"import_workspace: workspace {workspace!r}'s folder already "
-                f"belongs to design {other!r} — two designs never share a "
-                "folder",
-                next=f"pick another 'workspace' slug, or import into "
-                f"{str(other).split(':')[-1]!r}",
+                f"belongs to design {other!r} — two designs never share a folder",
+                next=f"pick another 'workspace' slug, or import into {str(other).split(':')[-1]!r}",
             )
-    host_of(store).links.add(
-        src_ref_id=folder_id,
-        dst_ref_id=design_ref_id,
-        relation="part-of",
-        set_by="workspace_import",
-        tx=conn,
+        folder = host.records.get("folder", ref_id, include_retired=True)
+        if folder is not None:
+            plan.set_retired(
+                folder.id, False, was_retired=folder.retired_at is not None
+            )
+            folder_id = folder.id
+            break
+    plan.actions.append(
+        _Folder(
+            folder_id,
+            workspace,
+            design_slug,
+            design_ref_id,
+            requested_by or "import_workspace",
+            needs_design_link=folder_id is None
+            or design_ref_id not in host.links.targets(folder_id, "part-of"),
+        )
     )
-    existing: dict[str, int] = {}
-    for ref_id, rel in host_of(store).text.workspace_files(folder_id, tx=conn):
-        if rel:
-            existing[str(rel)] = int(ref_id)
+    existing = (
+        {rel: ref_id for ref_id, rel in host.text.workspace_files(folder_id) if rel}
+        if folder_id is not None
+        else {}
+    )
     created: list[str] = []
     updated: list[str] = []
     retired: list[str] = []
     unchanged = 0
-    for rel in sorted(files):
-        child_id = existing.get(rel)
-        state = "live"
-        if child_id is None:
-            state = "new"
-            slug = f"ws-{workspace}--{_file_slug(rel)}"
-            prior = host_of(store).records.get(
-                "plaintext", slug, include_retired=True, tx=conn
+    slugs: set[str] = set()
+    for rel, body in sorted(files.items()):
+        slug = f"ws-{workspace}--{_file_slug(rel)}"
+        if slug in slugs:
+            raise BadInput(
+                f"import_workspace: two file paths fold to the same file slug {slug!r}",
+                next="rename one of the files",
             )
+        slugs.add(slug)
+        child_id = existing.get(rel)
+        if child_id is None:
+            prior = host.records.get("plaintext", slug, include_retired=True)
             if prior is not None:
-                # A child this folder already owns that an earlier import
-                # retired — restore it and rewrite its chunks rather than
-                # refuse on the slug, so files {a,b} → {a} → {a,b}
-                # converges back. Only when its recorded path IS this
-                # file's: ``_file_slug`` folds case and punctuation, so
-                # 'Main.py' collides with 'main.py' — a same-slug ref
-                # carrying a different ``workspace_path`` is not this
-                # file and stays a refusal.
                 if (
-                    prior.retired_at is None
-                    or int(prior.parent_id or -1) != folder_id
+                    folder_id is None
+                    or getattr(prior, "parent_id", None) != folder_id
                     or (prior.meta or {}).get("workspace_path") != rel
                 ):
                     raise BadInput(
-                        f"import_workspace: file slug {slug!r} is taken outside "
-                        "this workspace",
-                        next="rename the file in 'files' (slugs fold case "
-                        "and punctuation — 'Main.py' collides with "
-                        "'main.py'), or pick another 'workspace' slug",
+                        f"import_workspace: file slug {slug!r} is taken outside this workspace",
+                        next="rename the file in 'files' (slugs fold case and punctuation), or pick another 'workspace' slug",
                     )
-                host_of(store).records.restore(int(prior.id), tx=conn)
-                child_id = int(prior.id)
-                state = "restored"
-            else:
-                child = host_of(store).records.create(
-                    "plaintext",
-                    slug=slug,
-                    title=rel,
-                    parent_id=folder_id,
-                    meta={"workspace_path": rel, "harvest_orig_path": rel},
-                    tx=conn,
+                plan.set_retired(
+                    prior.id, False, was_retired=prior.retired_at is not None
                 )
-                child_id = int(child.id)
-        prev = (
-            "".join(c.text for c in host_of(store).text.chunks_of(child_id, tx=conn))
-            if state == "live"
-            else None
-        )
-        if prev != files[rel]:
-            host_of(store).text.insert_chunks(
-                child_id, [ChunkInsert(ord=0, text=files[rel])], replace=True, tx=conn
-            )
-        if state != "live":
+                child_id = prior.id
             created.append(rel)
-        elif prev != files[rel]:
-            updated.append(rel)
         else:
-            unchanged += 1
+            chunks = host.text.chunks_of(child_id)
+            if chunks and "".join(c.text for c in chunks) == body:
+                unchanged += 1
+                continue
+            updated.append(rel)
+        plan.actions.append(_FileWrite(child_id, slug, rel, body))
     for rel, ref_id in sorted(existing.items()):
         if rel not in files:
-            host_of(store).records.retire(ref_id, tx=conn)
+            plan.set_retired(ref_id, True, was_retired=False)
             retired.append(rel)
     bits = []
     if created:
@@ -3458,11 +3627,6 @@ def import_workspace_op(store: Any, *, design: str, op: dict[str, Any]) -> str:
     script_sha = str(op["script_sha"]).strip() if op.get("script_sha") else None
     lock_sha = str(op["lock_sha"]).strip() if op.get("lock_sha") else None
     requested_by = str(op["requested_by"]).strip() if op.get("requested_by") else None
-    # The foreign-block gate runs inside ``import_workspace_run``, under
-    # the tree advisory lock its ``tree_mutation`` takes inside this
-    # ``atomic`` — the check and the writes share one serialized span.
-    result: ImportResult | None = None
-    files_echo: str | None = None
     with TemporaryDirectory() as td:
         out_dir = Path(td) / "out"
         if run is not None:
@@ -3508,54 +3672,27 @@ def import_workspace_op(store: Any, *, design: str, op: dict[str, Any]) -> str:
                 "files must be UTF-8 — re-tar the run's out/ dir "
                 "(tar cf run.tar -C out .)",
             ) from exc
-        # Before ``atomic``: a solve takes seconds, and a session idle in a
-        # transaction holds its row locks and can hit
-        # idle_in_transaction_session_timeout, losing the compute.
-        solved = _solve_physics(
-            store, int(ref.id), loaded.manifest["physics"], loaded.parsed
+        result = import_workspace_run(
+            store,
+            workspace=workspace,
+            design=design,
+            out_dir=out_dir,
+            loaded=loaded,
+            run_job=run_job,
+            script_sha=script_sha,
+            lock_sha=lock_sha,
+            params=params,
+            requested_by=requested_by,
+            target=target,
+            dry_run=dry_run,
+            files=files,
         )
-        pending_fork_links: list[tuple[int, int]] = []
-        try:
-            with host_of(store).atomic() as conn:
-                if files is not None:
-                    files_echo = _sync_workspace_files(
-                        store,
-                        conn,
-                        workspace=workspace,
-                        design_slug=design,
-                        design_ref_id=int(ref.id),
-                        files=files,
-                        requested_by=requested_by,
-                    )
-                result = import_workspace_run(
-                    store,
-                    workspace=workspace,
-                    design=design,
-                    out_dir=out_dir,
-                    run_job=run_job,
-                    script_sha=script_sha,
-                    lock_sha=lock_sha,
-                    params=params,
-                    requested_by=requested_by,
-                    target=target,
-                    loaded=loaded,
-                    physics_solved=solved,
-                    pending_fork_links=pending_fork_links,
-                )
-                if dry_run:
-                    raise _DryRunDone
-        except _DryRunDone:
-            pass
-        else:
-            for fork_id, origin_id in pending_fork_links:
-                _add_fork_link(store, fork_id, origin_id, result)
-    assert result is not None
     head = f"# se design '{result.design_slug}' — workspace {workspace!r} import" + (
         " — DRY RUN, nothing written" if dry_run else ""
     )
     parts = [head]
-    if files_echo is not None:
-        parts.append(files_echo)
+    if result.files_echo is not None:
+        parts.append(result.files_echo)
     if ref_lint:
         shown = ref_lint[:8]
         more = f" +{len(ref_lint) - len(shown)} more" if len(ref_lint) > 8 else ""

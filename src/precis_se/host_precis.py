@@ -40,11 +40,9 @@ from precis_se.host import (
     Host,
     NotSetUp,
     Queued,
-    Structures,
     Turn,
     Tx,
     conv_slug,
-    host_of,
 )
 
 if TYPE_CHECKING:
@@ -153,8 +151,8 @@ class _Designs(_Need):
         with self._store.tx() as conn:
             yield conn, self.create(slug=slug, title=title, meta=meta, tx=conn)
 
-    def reference(self, ref_id: int) -> dict[str, str | None]:
-        ref = self.find(ref_id, include_retired=True)
+    def reference(self, ref_id: int, *, tx: Tx = _UNSET) -> dict[str, str | None]:
+        ref = self.find(ref_id, include_retired=True, tx=tx)
         if ref is None or ref.slug is None:
             raise NotFound(f"se design {ref_id} not found")
         return {"path": f"designs/{ref.slug}/design.json", "revision": None}
@@ -174,14 +172,20 @@ class _Designs(_Need):
         return persist.load_tree(self._store, ref_id, **_given(conn=tx))
 
     def save(
-        self, *, ref_id: int, tree: SeTree, card_text: str, tx: Tx = _UNSET
+        self,
+        *,
+        ref_id: int,
+        tree: SeTree,
+        card_text: str,
+        index_op_frames: bool = True,
+        tx: Tx = _UNSET,
     ) -> None:
         persist.save_tree(
             self._store,
             ref_id=ref_id,
             tree=tree,
             card_text=card_text,
-            **_given(conn=tx),
+            **_given(conn=tx, index_op_frames=_UNSET if index_op_frames else False),
         )
 
     def uses(self, kind: str, slug: str, *, tx: Tx = _UNSET) -> list[int]:
@@ -663,7 +667,7 @@ class _Records(_Need):
 
 
 class _Structures(_Need):
-    __slots__ = ("_workspace_conn",)
+    __slots__ = ()
     _OPS: ClassVar[dict[str, str]] = {
         "load": "structure_load",
         "save": "structure_save",
@@ -673,10 +677,6 @@ class _Structures(_Need):
         "delete": "structure_delete",
         "pi_data": "pool",
     }
-
-    def __init__(self, store: Any, *, workspace_conn: Tx = _UNSET) -> None:
-        super().__init__(store)
-        self._workspace_conn = workspace_conn
 
     def load(self, ref_id: int, *, version: int | None = _UNSET) -> tuple[Any, Any]:
         return self._store.structure_load(ref_id, **_given(version=version))
@@ -688,12 +688,7 @@ class _Structures(_Need):
         finish: Callable[[Any], dict[str, Any]] | None = None,
         **fields: Any,
     ) -> tuple[Any, bool]:
-        unit = (
-            self._store.tx()
-            if self._workspace_conn is _UNSET
-            else nullcontext(self._workspace_conn)
-        )
-        with unit as conn:
+        with self._store.tx() as conn:
             ref, created = self._store.structure_save(**fields, conn=conn)
             if finish is not None:
                 snapshot = self.positions_snapshot(ref.id, tx=conn)
@@ -725,14 +720,6 @@ class _Structures(_Need):
             # Pre-0238 DB — the row cannot exist.
             return None
         return dict(row[0]) if row is not None else None
-
-
-def workspace_structures(store: Any, conn: Tx) -> Structures:
-    """Keep SQL structure writes inside the workspace importer's existing unit."""
-    host = host_of(store)
-    if isinstance(host, PrecisHost):
-        return _Structures(host.store, workspace_conn=conn)
-    return host.structures
 
 
 class _Cad(_Need):
@@ -931,11 +918,12 @@ class _Links(_Need):
 #: so the reader keeps its own copy; keep these aligned with it.
 _WS_FOLDER_SQL = """
 SELECT r.ref_id, r.meta FROM refs r
-WHERE r.kind = 'folder' AND r.retired_at IS NULL
+WHERE r.kind = 'folder' AND (%s OR r.retired_at IS NULL)
   AND (r.meta->'workspace'->>'slug' = %s
        OR EXISTS (SELECT 1 FROM ref_identifiers ri
                    WHERE ri.ref_id = r.ref_id AND ri.id_kind = 'cite_key'
                      AND ri.id_value = %s))
+ORDER BY r.retired_at DESC NULLS FIRST, r.ref_id
 """
 _WS_FILES_SQL = """
 SELECT ref_id,
@@ -1000,11 +988,11 @@ class _Text(_Need):
         return int(row[0])
 
     def workspace_folders(
-        self, workspace: str, *, tx: Tx = _UNSET
+        self, workspace: str, *, include_retired: bool = False, tx: Tx = _UNSET
     ) -> list[tuple[int, dict[str, Any] | None]]:
         with self._on(tx) as conn:
             rows = conn.execute(
-                _WS_FOLDER_SQL, (workspace, f"ws-{workspace}")
+                _WS_FOLDER_SQL, (include_retired, workspace, f"ws-{workspace}")
             ).fetchall()
         return [(int(r[0]), r[1]) for r in rows]
 
@@ -1325,15 +1313,6 @@ class PrecisHost(Host):
     @property
     def models(self) -> _Models:  # type: ignore[override]
         return _Models(self.store, self.hub)
-
-    def transaction(self) -> AbstractContextManager[Tx]:
-        return self.store.tx()
-
-    def atomic(self) -> AbstractContextManager[Any]:
-        return self.store.atomic()
-
-    def reading(self) -> AbstractContextManager[Tx]:
-        return self.store.pool.connection()
 
 
 NEEDS: dict[str, type[_Need]] = {

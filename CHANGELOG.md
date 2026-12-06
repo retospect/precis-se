@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Workspace imports now compute the tree, ray digests and file changes before
+writing. Dry runs preview both design and fork targets without writing.
+A real import writes the hosting records first, then saves the tree, scenario,
+workspace metadata and run together. Retrying an interrupted import reuses
+its folder, files and bound geometry.
+
 Job lane budgets and waiter checks now go through the host. A new `chat`
 need reads a design’s transcript and checks ownership when appending a turn.
 The web route reports when a host lacks design chat. Generated structures,

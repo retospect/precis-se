@@ -95,10 +95,16 @@ Both design stores offer `designs.creation` and `designs.mutation`.
 The host opens the connections for job lane queries, checks a chat’s owner
 in the same unit that appends its turn, and saves a structure, its position-bound
 metadata and its tags together. Scratch import uses `jobs.record` for its run
-record. Workspace import still uses the SQL host’s `atomic()` and includes its
-generated structures in the design transaction.
+record. Workspace import computes the tree and file changes first. Dry runs
+end there, including fork previews. Each host write goes through its need.
+A retry finds the workspace folder and reuses or restores its files and bound
+geometry by slug. On SQL the design's advisory lock spans planning and the
+independently committed host writes. The tree with its ray digests, scenario,
+workspace metadata and run then commit in one design mutation or fork creation.
+On documents that unit publishes the design documents in one apply. The
+host assigns a fork its number at apply, after which se can index its links.
 
-The package calls `host_of(handle)` in 353 places across 52 modules. A
+The package calls `host_of(handle)` in 329 places across 51 modules. A
 `Host` passes through unchanged. The precis-mcp adapter wraps a store or,
 when given a hub, keeps the hub beside its store. Either handle can
 record a job and ask a language model. The hub is needed to queue a job
@@ -169,8 +175,9 @@ use the same interface by taking the revision from the content of each record.
 `designs.creation` writes a new design, its first tree, and everything
 staged with its token in one unit. On documents, the apply also moves any
 retired holder of the slug and its side files aside. Each write expects
-the revision it replaces. The index reserves any new block uids before
-the tree is published. A competing claim on the slug raises `Conflict`
+the revision it replaces. Every save reserves new block uids in a write of
+its own before publishing the tree: an interrupted unit leaves uids no
+block has, and two designs saved at once do not refuse each other. A competing claim on the slug raises `Conflict`
 and discards the staged writes. The slug is one lower-case folder segment,
 with `by-id` and `index.json` reserved.
 
@@ -212,7 +219,8 @@ content first, then the documents that name it.
   the design that kept the run; the SQL side keeps it on the job's record,
   where any design finds it. The record of a bound structure or cad design
   learns which op frame last wrote its block only where the host keeps
-  records.
+  records. Workspace imports keep their replayed ops in the design trace
+  and keep the imported run as the provenance on the bound records.
 - `states.json` holds `format` (1), `blocks` by uid and the design's
   `scenario` or null. Each block holds its declared states in name order,
   its directed transitions in endpoint and driver order, and its current
@@ -448,8 +456,9 @@ handler that reads only a tree fails the test.
   fills `designs` apart from the completion snapshot, and all 13 operations
   of each of `history` and `states`. It fills all three operations of `hexfold`.
   Its creation and mutation units cover the design, its history, its traces,
-  the states of its blocks and its scenario. Other operations, such as a
-  workspace import with code files, still use host-wide units and `records`.
+  the states of its blocks and its scenario. A workspace import with code
+  files also needs host operations on records, text and links. Bound blocks
+  need the corresponding structure or cad operations.
   Where the SQL side raises an error class of the database
   driver for a caller's mistake (a design or a parent that does not exist,
   an envelope revision copied twice), the document side raises the same

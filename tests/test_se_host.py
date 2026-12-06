@@ -801,13 +801,6 @@ def test_handler_searches_hand_the_hubs_vector_to_the_store(
     assert store.chunks.search_chunks.call_args.kwargs["query_vec"] is vector
 
 
-def test_units_of_work_are_the_store_s() -> None:
-    store = Recorder()
-    assert host_of(store).transaction() == "result of tx"
-    assert host_of(store).atomic() == "result of atomic"
-    assert store.calls == [("tx", (), {}), ("atomic", (), {})]
-
-
 def test_the_tree_operations_are_persist_s_looked_up_when_called(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1009,7 +1002,7 @@ def test_the_statements_of_the_precis_host() -> None:
         ("n2",),
         (3, "related-to"),
         (3,),
-        ("w", "ws-w"),
+        (False, "w", "ws-w"),
         (11,),
     ]
     assert conn.ran[4][0] == (
@@ -1147,28 +1140,20 @@ def test_plain_structure_save_only_writes_the_scene():
     store.add_tag.assert_not_called()
 
 
-@pytest.mark.parametrize("workspace", [False, True])
-def test_structure_save_finishes_and_tags_on_its_write_connection(workspace):
+def test_structure_save_finishes_and_tags_on_its_write_connection():
     from precis.store.types import Tag
 
     store = Mock()
     ref = Mock(id=7)
     store.structure_save.return_value = (ref, True)
     store.tx.return_value = nullcontext(TX)
-    structures = (
-        host_precis.workspace_structures(store, TX)
-        if workspace
-        else host_of(store).structures
-    )
+    structures = host_of(store).structures
     finish = Mock(return_value={"receipt": "bound"})
     assert structures.save(slug="tube", tags=["terminated:h"], finish=finish) == (
         ref,
         True,
     )
-    if workspace:
-        store.tx.assert_not_called()
-    else:
-        store.tx.assert_called_once_with()
+    store.tx.assert_called_once_with()
     store.structure_save.assert_called_once_with(slug="tube", conn=TX)
     store.structure_positions_snapshot.assert_called_once_with(7, conn=TX)
     finish.assert_called_once_with(store.structure_positions_snapshot.return_value)
@@ -1176,14 +1161,6 @@ def test_structure_save_finishes_and_tags_on_its_write_connection(workspace):
     store.add_tag.assert_called_once_with(
         7, Tag.parse("terminated:h"), set_by="system", conn=TX
     )
-
-
-def test_reading_lends_a_connection_of_the_pool() -> None:
-    conn = Statements()
-    store = Pooled(conn)
-    with host_of(store).reading() as token:
-        assert token is conn
-    assert store.lent == 1
 
 
 def test_the_statements_on_the_row_of_a_design() -> None:
@@ -1284,9 +1261,3 @@ def test_a_need_that_is_not_filled_says_which() -> None:
         assert not getattr(bare, need).fills("anything")
     with pytest.raises(NotSetUp, match=r"keeps no structures: structures\.load"):
         bare.structures.load(3)
-    with pytest.raises(NotSetUp, match="units of work"):
-        bare.transaction()
-    with pytest.raises(NotSetUp, match="units of work"):
-        bare.atomic()
-    with pytest.raises(NotSetUp, match="units of work"):
-        bare.reading()

@@ -238,8 +238,8 @@ class _Mutation:
         self.creating = ref_id == _NEW_DESIGN and kept is not None
         self.changed = self.creating
         self.documents = documents
-        # Creation reserves uids in the same apply. Undo the changes save makes
-        # to its caller's tree if those reservations and traces are discarded.
+        # If creation fails, undo the uid and trace changes save made to the
+        # caller's tree.
         self.assigned_blocks: list[SeBlock] = []
         self.consumed_frames: list[tuple[SeTree, list[dict[str, Any]]]] = []
         self.op_record_updates: list[tuple[SeBlock, int]] = []
@@ -427,14 +427,15 @@ class DocumentDesigns:
         if not count:
             return []
 
+        # In a write of its own, also for a new design: a unit that fails
+        # afterwards leaves uids no block has, and two designs made at once
+        # do not refuse each other over the index.
+
         def take(index: dict[str, Any]) -> list[int]:
             first = int(index["next_uid"])
             index["next_uid"] = first + count
             return list(range(first, first + count))
 
-        # In a write of its own, also for a new design: a unit that fails
-        # afterwards leaves uids no block has, and two designs made at once
-        # do not refuse each other over the index.
         return self._change_index(take)
 
     def _at(self, path: str, number: int | None = None) -> _Kept | None:
@@ -607,8 +608,10 @@ class DocumentDesigns:
             raise NotFound(f"se design {slug!r} not found")
         return record
 
-    def reference(self, ref_id: int) -> dict[str, str | None]:
-        kept = self._read(ref_id, include_retired=True)
+    def reference(
+        self, ref_id: int, *, tx: _Mutation | None = None
+    ) -> dict[str, str | None]:
+        kept = self._view(ref_id, tx).kept
         if kept is None:
             raise NotFound(f"se design {ref_id} not found")
         return {"path": kept.path, "revision": kept.revision}
@@ -856,7 +859,13 @@ class DocumentDesigns:
                 spec.measurand_live = live[taxon]
 
     def save(
-        self, *, ref_id: int, tree: SeTree, card_text: str, tx: Any = None
+        self,
+        *,
+        ref_id: int,
+        tree: SeTree,
+        card_text: str,
+        index_op_frames: bool = True,
+        tx: Any = None,
     ) -> None:
         def keep(body: dict[str, Any]) -> None:
             persist.assign_uids(tree, _uids(body), self._mint)
@@ -888,7 +897,11 @@ class DocumentDesigns:
                     "trace": trace,
                 },
             )
-            if self._host is not None and self._host.records.fills("get", "patch_meta"):
+            if (
+                index_op_frames
+                and self._host is not None
+                and self._host.records.fills("get", "patch_meta")
+            ):
                 if unit.creating:
                     # The bound record needs the number assigned by apply. Capture
                     # the binding now because the caller can keep editing the tree.

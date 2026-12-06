@@ -46,7 +46,7 @@ from precis.structure.cell import Cell as StructCell
 from precis_se.atomic.generators import GENERATORS, GeneratorError
 from precis_se.atomic.validate import A_to_m
 from precis_se.chain.layout import LAYOUT_PORT_MARKER
-from precis_se.host import host_of
+from precis_se.host import Host, host_of
 from precis_se.ops import OpError, SeTree, apply_ops
 
 #: ``realize_chain``'s ``relax_loops`` default — on: a realized loop is a
@@ -133,7 +133,7 @@ def generated_cell(coords: np.ndarray) -> StructCell:
     return StructCell.from_lengths_angles(size, size, size, pbc=(False, False, False))
 
 
-@dataclass
+@dataclass(frozen=True)
 class PendingGenerate:
     """A ``generate`` op's deferred store write (:func:`prepare_generate`'s
     docstring, "orphan on partial failure") — everything needed to mint the
@@ -497,8 +497,6 @@ def finish_generate(
     store: Store,
     tree: SeTree,
     pending: PendingGenerate,
-    *,
-    conn: Any = None,
 ) -> None:
     """The store-touching half (:func:`prepare_generate`'s docstring) —
     called by :func:`precis_se.atomic.apply.apply_ops_with_atomic` only
@@ -512,13 +510,14 @@ def finish_generate(
     The structure, its bound receipt and its tags commit together. The
     design tree normally saves in a separate unit, so a crash between the
     two can leave an unbound structure. Skip the mint when a later op in
-    the same list removed the block.
+    the same list removed the block."""
+    if pending.block_name in tree.blocks:
+        save_generated(store, pending)
+        bind_generated(tree, pending)
 
-    The SQL workspace importer supplies its design transaction as ``conn``.
-    The adapter joins that unit so the structure and tree commit together."""
-    node = tree.blocks.get(pending.block_name)
-    if node is None:
-        return
+
+def save_generated(store: Store | Host, pending: PendingGenerate) -> None:
+    """Save the generated scene, receipt and tags through the structures need."""
     save_args: dict[str, Any] = dict(
         slug=pending.struct_slug,
         title=pending.title,
@@ -548,13 +547,12 @@ def finish_generate(
 
         save_args["finish"] = bind_snapshot
 
-    if conn is None:
-        structures = host_of(store).structures
-    else:
-        from precis_se.host_precis import workspace_structures
+    host_of(store).structures.save(**save_args, tags=pending.tags)
 
-        structures = workspace_structures(store, conn)
-    structures.save(**save_args, tags=pending.tags)
+
+def bind_generated(tree: SeTree, pending: PendingGenerate) -> None:
+    """Bind the block and its ports in memory using the planned structure slug."""
+    node = tree.blocks[pending.block_name]
     node.bound_kind = "structure"
     node.bound = pending.struct_slug
     for port_name, atom_label in pending.ports_map.items():
