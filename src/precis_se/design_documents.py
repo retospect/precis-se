@@ -25,6 +25,11 @@ Layout under ``prefix`` (``designs`` unless said otherwise):
     ``null`` from then on, as the SQL store has it, and ``slug_was`` says
     what it was.
 
+A design's revisions, named checkpoints, envelope log and branch are
+kept beside it by :mod:`precis_se.history_documents`. If its slug is
+taken again, these documents move into ``retired-<id>/`` in that folder.
+An earlier state of the design itself stays at the name it was saved at.
+
 **Designs that come from the SQL store.**
 :mod:`precis_se.export_documents` writes the designs of a database into
 this layout, each with the id it had. A retired design that had lost its
@@ -82,8 +87,8 @@ and so that two designs saved at once do not wait on each other.
   :class:`~precis_se.host.NotSetUp`;
 * structures: :meth:`DocumentDesigns.retire` retires the design and names
   the structures it bound as kept;
-* a unit of work over more than one design, or over a design and anything
-  else: :class:`DocumentHost` has no ``transaction``.
+* a unit of work over more than one design. A design shares its unit
+  with its history. :class:`DocumentHost` has no ``transaction``.
 """
 
 from __future__ import annotations
@@ -92,7 +97,7 @@ import copy
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final, NamedTuple, TypeVar
 
 from precis.errors import BadInput, Conflict, NotFound
@@ -100,10 +105,13 @@ from precis_se import persist
 from precis_se.docstore import (
     ANY,
     BadName,
+    Delete,
+    Document,
     DocumentMissing,
     RevisionConflict,
     Write,
     check_name,
+    revision_of,
 )
 from precis_se.host import Documents, Host, NotSetUp
 from precis_se.ops import SeTree
@@ -186,12 +194,96 @@ class _Mutation:
     and whether anything changed it. ``kept`` is ``None`` when there is no
     such design: the unit of work then holds nothing."""
 
-    __slots__ = ("changed", "kept", "ref_id")
-
-    def __init__(self, ref_id: int, kept: _Kept | None) -> None:
+    def __init__(self, ref_id: int, kept: _Kept | None, documents: Documents) -> None:
         self.ref_id = ref_id
         self.kept = kept
         self.changed = False
+        self.documents = documents
+        self.reads: dict[str, Document | None] = {}
+        self.writes: dict[str, Write] = {}
+        self.snapshots: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+
+    @property
+    def folder(self) -> str:
+        """Where the design keeps its history, also after its slug is reused."""
+        assert self.kept is not None
+        parent, name = self.kept.path.rsplit("/", 1)
+        return parent if name == "design.json" else f"{parent}/{name[:-5]}"
+
+    def read(self, name: str) -> Document | None:
+        if name not in self.reads:
+            try:
+                self.reads[name] = self.documents.read(name)
+            except DocumentMissing:
+                self.reads[name] = None
+        return self.reads[name]
+
+    def json(self, name: str) -> Any:
+        """The staged value, or the document as first read in this unit."""
+        if name in self.writes:
+            return self.writes[name].content
+        found = self.read(name)
+        return found.json if found else None
+
+    def stage(self, name: str, value: Any) -> None:
+        found = self.read(name)
+        self.writes[name] = Write(name, value, expect=found.revision if found else None)
+
+    def pin(self, label: str, row: dict[str, Any]) -> None:
+        assert self.kept is not None
+        row["state"] = (
+            revision_of(self.kept.body) if self.changed else self.kept.revision
+        )
+        # A save replaces the tree and a header edit replaces the meta.
+        # A shallow view suffices until this unit publishes the content.
+        self.snapshots[label] = row, self.kept.body.copy()
+
+    def commit(self, now: Callable[[], datetime]) -> None:
+        if self.kept is None or not (self.changed or self.writes):
+            return
+        # A reclaim moves the retired owner's side files. Even adding its
+        # first file must invalidate a move that has already read the design.
+        if (
+            self.writes
+            and self.kept.body.get("retired_at")
+            and self.kept.path.endswith("/design.json")
+            and revision_of(self.kept.body) == self.kept.revision
+        ):
+            previous = datetime.fromisoformat(self.kept.body["updated_at"])
+            self.kept.body["updated_at"] = max(
+                now(), previous + timedelta(microseconds=1)
+            ).isoformat()
+            state = revision_of(self.kept.body)
+            for row, _ in self.snapshots.values():
+                if row["state"] == self.kept.revision:
+                    row["state"] = state
+        # A unit can publish only one state of design.json. Refuse a
+        # reference to an intermediate edit that was never stored.
+        if self.snapshots:
+            final = revision_of(self.kept.body)
+            for row, body in self.snapshots.values():
+                state = row["state"]
+                if state in (final, self.kept.revision):
+                    continue
+                try:
+                    self.documents.read(self.kept.path, state)
+                except DocumentMissing:
+                    if body.get("tree") is self.kept.body.get("tree"):
+                        # A header edit after the save. The same saved tree
+                        # is published under the final document digest.
+                        row["state"] = final
+                        continue
+                    raise ValueError(
+                        "a snapshot needs a stored state of the design"
+                    ) from None
+        changes = [Write(self.kept.path, self.kept.body, expect=self.kept.revision)]
+        # On files a process can die between replacements. Content goes
+        # first, then the immutable saves, then the menu that names them.
+        history = f"{self.folder}/history.json"
+        changes.extend(write for name, write in self.writes.items() if name != history)
+        if history in self.writes:
+            changes.append(self.writes[history])
+        self.documents.apply(changes)
 
 
 class DocumentDesigns:
@@ -406,7 +498,9 @@ class DocumentDesigns:
                 "card": "",
                 "tree": None,
             }
-            unit = [Write(self._index_name, index, expect=index_revision)]
+            unit: list[Write | Delete] = [
+                Write(self._index_name, index, expect=index_revision)
+            ]
             if held is not None:
                 # The copy before the design that replaces it: were the last
                 # write lost, the retired design would be in both places,
@@ -418,6 +512,7 @@ class DocumentDesigns:
                         expect=ANY,
                     )
                 )
+                unit.extend(self._move_history(slug, int(held.body["id"])))
             unit.append(
                 Write(path, body, expect=held.revision if held is not None else None)
             )
@@ -433,6 +528,27 @@ class DocumentDesigns:
                 continue
             return self._record(body)
         raise AssertionError("unreachable")
+
+    def _move_history(self, slug: str, old_id: int) -> list[Write | Delete]:
+        """Move the retired design's history aside with its record."""
+        folder = f"{self._prefix}/{slug}/"
+        names = self._documents.names(folder + "revisions/")
+        names.extend([folder + "history.json", folder + "states.json"])
+        changes: list[Write | Delete] = []
+        for name in names:
+            found = self._at(name)
+            if found is not None:
+                aside = f"{folder}retired-{old_id}/{name.removeprefix(folder)}"
+                # A directory may already have made the copy before a
+                # previous attempt stopped. Its content must still match.
+                expect = found.revision if self._documents.revision(aside) else None
+                changes.extend(
+                    [
+                        Write(aside, found.body, expect=expect),
+                        Delete(name, expect=found.revision),
+                    ]
+                )
+        return changes
 
     def stamp_meta(
         self, ref_id: int, updates: dict[str, Any], *, tx: Any = None
@@ -503,17 +619,16 @@ class DocumentDesigns:
         kept = self._read(ref_id, include_retired=True)
         if kept is not None:
             kept = kept._replace(body=copy.deepcopy(kept.body))
-        token = _Mutation(ref_id, kept)
+        token = _Mutation(ref_id, kept, self._documents)
         yield token
-        if token.changed and token.kept is not None:
-            self._documents.write_json(
-                token.kept.path, token.kept.body, expect=token.kept.revision
-            )
+        token.commit(self._now)
 
     def load(self, ref_id: int, *, tx: Any = None) -> SeTree:
         """The live tree of a design. A design that is retired, or that is
         not there, has no live blocks, as with the SQL store."""
-        body = self._body(ref_id, tx) or {}
+        return self._tree(ref_id, self._body(ref_id, tx) or {})
+
+    def _tree(self, ref_id: int, body: dict[str, Any]) -> SeTree:
         tree = persist.tree_from_json(
             body.get("tree") or {"format": persist.TREE_JSON_FORMAT},
             store=self._host,
@@ -647,7 +762,7 @@ def _uids(body: dict[str, Any]) -> dict[str, int]:
 
 
 class DocumentHost(Host):
-    """A host that keeps designs as documents and fills no other need: a
+    """A host that keeps designs and their history as documents. A
     design that binds a structure, a cad design or a component says, where
     it is asked for one, that the host keeps none."""
 
@@ -658,4 +773,7 @@ class DocumentHost(Host):
         prefix: str = "designs",
         now: Callable[[], datetime] | None = None,
     ) -> None:
+        from precis_se.history_documents import DocumentHistory
+
         self.designs = DocumentDesigns(documents, self, prefix=prefix, now=now)
+        self.history = DocumentHistory(self.designs)

@@ -97,7 +97,7 @@ after the call; the handler queues through the hub of precis-mcp) and
 and the vector of a search query, from the embedder of the hub).
 
 The code still holds the handle it is given, which under precis-mcp is a
-store. It calls `host_of(handle)` in 380 places across 50 modules.
+store. It calls `host_of(handle)` in 376 places across 50 modules.
 `host_of` hands a `Host` back unchanged and wraps anything else in
 the adapter, `precis_se.host_precis`. The adapter is the one module that
 names what a precis-mcp store can do. A need that a host does not fill
@@ -158,6 +158,42 @@ a directory, where a unit is made file by file, a process that dies in
 between leaves an id that no design has, and not a design whose id is
 handed out again. The slug of a design names a folder, so it is one
 lower-case segment and not `index.json`.
+
+`DocumentHost` fills `history` as well. A save and its history share the
+unit of work of one design. Under `designs/<slug>/` the store writes the
+content first, then the documents that name it.
+
+- `revisions/<N>.json` is written once, expecting the name to be free.
+  It holds `format` (1), `rev`, the verbatim `ops`, the chat `turn` when
+  given, `created_at`, `headline`, `envelope_revision` and `state`.
+  The state is the SHA-256 revision of `design.json` as saved. The
+  checkpoint named `rev-<N>` has id N.
+- `history.json` holds `format` (1), `checkpoints` by label,
+  `next_checkpoint`, the `envelope` log and the design's `branch` or
+  null. A named checkpoint holds its id, state, envelope revision,
+  headline, reason, author (`set_by`) and time. Its id counts down from
+  −1 and stays with the label when it is replaced. An envelope log entry
+  holds the revision, reason, block uid, author and time.
+- A branch has the id of its design and names its parent by slug.
+  Listing branches reads the history documents and translates the slugs
+  to design ids. A new branch inherits the envelope log and a verbatim
+  copy of `states.json` when present. Copied envelope entries keep their
+  timestamps. The copy counts the envelope entries and reports zero rows
+  for the other SQL tables. Its own save history starts empty.
+
+The checkpoint list gives both kinds of label, newest first. Loading a
+label reads `design.json` at the named revision and rebuilds the tree as
+a normal load does. A state the store no longer holds answers `None`.
+On a directory even a header edit can put the old state out of reach.
+A unit can publish one version of a given document. If it records two
+different trees and the first tree was never stored, the unit is refused.
+Named checkpoints on documents reserve the positive `rev-N` labels
+that the handler already reserves for saves.
+
+When a retired design gives up its slug, its history and states move
+beside its retired record under `retired-<id>/`. The saved states of the
+tree stay under their original document name. A branch whose parent was
+a later owner of a slug also records which occurrence of the slug it meant.
 
 Every test with the `designs` fixture runs on both stores, the document
 store without a database, in memory and as files in a directory. The
@@ -298,10 +334,17 @@ handler that reads only a tree fails the test.
   `precis.structure` (68 in 26), `hexfold` (76), `precis.utils` (63),
   `precis.errors` (47), and the rest listed under "What stayed in
   precis-mcp and this package needs".
-- **A host of documents fills one need.** `DocumentHost` over a
-  `DirectoryStore` keeps designs as files, and fills `designs` only: it
-  has no `transaction`, so the handler does not run on it yet. The store
-  over records of a database is not written.
+- **A host of documents keeps designs and their history.** `DocumentHost`
+  fills `designs` apart from the completion snapshot, and all 13 operations
+  of `history`. Its mutation covers a design and that design's history.
+  The handler still needs a host-wide `transaction` and other needs such
+  as `states`. Where the SQL side raises an error class of the database
+  driver for a caller's mistake (a design or a parent that does not exist,
+  an envelope revision copied twice), the document side raises the same
+  class, so a caller that catches it works on either; the classes become
+  the package's own when the SQL side goes. The store over records of a database is in
+  precis-mcp (`precis.docstore`), after its release 9.0.1; nothing here
+  uses it yet.
 - **The handler asks a host in most of what it does.** The views that
   read only a tree are in `tree_views.py` (see below). The class
   `SeHandler` and the 25 functions left beside it name a store, and 54 of

@@ -1,0 +1,478 @@
+"""Design history beside each design document.
+
+A save adds revisions/<N>.json. Its snapshot, like a named checkpoint,
+is a revision of design.json. Only history.json changes when a label,
+envelope tightening or branch is recorded.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
+from copy import deepcopy
+from dataclasses import replace
+from datetime import datetime, timedelta
+from typing import Any
+
+from psycopg.errors import ForeignKeyViolation, UniqueViolation
+
+from precis.design.history import Branch, Checkpoint, Revision
+from precis.errors import BadInput
+from precis_se import persist
+from precis_se.design_documents import DocumentDesigns, _Mutation
+from precis_se.docstore import DocumentMissing, Write
+
+
+def _empty() -> dict[str, Any]:
+    return {
+        "format": 1,
+        "checkpoints": {},
+        "next_checkpoint": -1,
+        "envelope": [],
+        "branch": None,
+    }
+
+
+def _history(unit: _Mutation) -> dict[str, Any]:
+    if unit.kept is None:
+        return _empty()
+    return unit.json(f"{unit.folder}/history.json") or _empty()
+
+
+def _write_history(unit: _Mutation, history: dict[str, Any]) -> None:
+    unit.stage(f"{unit.folder}/history.json", history)
+
+
+def _envelope(history: dict[str, Any]) -> int:
+    log = history["envelope"]
+    return log[-1]["revision"] if log else 0
+
+
+def _revision(row: dict[str, Any]) -> Revision:
+    return Revision(
+        rev=row["rev"],
+        ops=deepcopy(row["ops"]),
+        turn=row["turn"],
+        checkpoint_id=row["rev"],
+        created_at=datetime.fromisoformat(row["created_at"]),
+    )
+
+
+def _checkpoint(ref_id: int, label: str, row: dict[str, Any]) -> Checkpoint:
+    return Checkpoint(
+        id=row["id"] if "id" in row else row["rev"],
+        ref_id=ref_id,
+        label=label,
+        envelope_revision=row["envelope_revision"],
+        headline=deepcopy(row["headline"]),
+        reason=row.get("reason"),
+        set_by=row.get("set_by"),
+        created_at=datetime.fromisoformat(row["created_at"]),
+    )
+
+
+class DocumentHistory:
+    """The history need over the same documents and unit of work as the designs."""
+
+    def __init__(self, designs: DocumentDesigns) -> None:
+        self.designs = designs
+
+    def fills(self, *operations: str) -> bool:
+        return all(
+            op
+            in {
+                "current_revision",
+                "mint_envelope_revision",
+                "revision_log",
+                "checkpoint",
+                "load_checkpoint",
+                "list_checkpoints",
+                "record_save",
+                "list_revisions",
+                "revision",
+                "record_branch",
+                "copy_core_rows",
+                "get_branch",
+                "list_branches",
+            }
+            for op in operations
+        )
+
+    def _view(self, ref_id: int, tx: _Mutation | None) -> _Mutation:
+        if tx is not None and tx.ref_id == ref_id:
+            return tx
+        kept = self.designs._read(ref_id, include_retired=True)
+        return _Mutation(ref_id, kept, self.designs._documents)
+
+    @contextmanager
+    def _writing(self, ref_id: int, tx: _Mutation | None) -> Iterator[_Mutation]:
+        if tx is not None and tx.ref_id != ref_id:
+            raise ValueError("a design mutation writes one design")
+        with (
+            nullcontext(tx) if tx is not None else self.designs.mutation(ref_id)
+        ) as unit:
+            if unit.kept is None:
+                raise ForeignKeyViolation(f"se design {ref_id} not found")
+            yield unit
+
+    def current_revision(self, ref_id: int, *, tx: _Mutation | None = None) -> int:
+        return _envelope(_history(self._view(ref_id, tx)))
+
+    def mint_envelope_revision(
+        self,
+        ref_id: int,
+        *,
+        reason: str | None = None,
+        block_uid: int | None = None,
+        set_by: str | None = None,
+        tx: _Mutation | None = None,
+    ) -> int:
+        with self._writing(ref_id, tx) as unit:
+            history = _history(unit)
+            revision = _envelope(history) + 1
+            history["envelope"].append(
+                dict(
+                    revision=revision,
+                    reason=reason,
+                    block_uid=block_uid,
+                    set_by=set_by,
+                    created_at=self.designs._now().isoformat(),
+                )
+            )
+            _write_history(unit, history)
+            return revision
+
+    def revision_log(
+        self, ref_id: int, *, tx: _Mutation | None = None
+    ) -> list[dict[str, Any]]:
+        return [
+            {**row, "created_at": datetime.fromisoformat(row["created_at"])}
+            for row in _history(self._view(ref_id, tx))["envelope"]
+        ]
+
+    @staticmethod
+    def _numbers(unit: _Mutation) -> list[int]:
+        if unit.kept is None:
+            return []
+        prefix = f"{unit.folder}/revisions/"
+        names = set(unit.documents.names(prefix)) | {
+            n for n in unit.writes if n.startswith(prefix)
+        }
+        return sorted(
+            int(number[1])
+            for name in names
+            if (
+                number := re.fullmatch(
+                    r"([1-9][0-9]*)\.json", name.removeprefix(prefix)
+                )
+            )
+        )
+
+    @staticmethod
+    def _row(unit: _Mutation, rev: int | str) -> dict[str, Any] | None:
+        if unit.kept is None:
+            return None
+        return unit.json(f"{unit.folder}/revisions/{rev}.json")
+
+    def _snapshot_time(
+        self,
+        unit: _Mutation,
+        history: dict[str, Any],
+        numbers: list[int],
+    ) -> str:
+        """Keep the menu in save order even when two clock readings tie.
+
+        Named and per-save checkpoints have separate id sequences. Their
+        ids alone cannot break a clock tie between the two kinds.
+        """
+        at = self.designs._now()
+        rows = list(history["checkpoints"].values())
+        if numbers and (last := self._row(unit, numbers[-1])) is not None:
+            rows.append(last)
+        for row in rows:
+            previous = datetime.fromisoformat(row["created_at"])
+            if at <= previous:
+                at = previous + timedelta(microseconds=1)
+        return at.isoformat()
+
+    def record_save(
+        self,
+        ref_id: int,
+        *,
+        ops: list[dict[str, Any]],
+        turn: str | None = None,
+        tx: _Mutation | None = None,
+    ) -> int:
+        with self._writing(ref_id, tx) as unit:
+            assert unit.kept is not None
+            numbers = self._numbers(unit)
+            rev = len(numbers) + 1
+            history = _history(unit)
+            row = dict(
+                format=1,
+                rev=rev,
+                ops=deepcopy(ops),
+                turn=turn,
+                created_at=self._snapshot_time(unit, history, numbers),
+                headline={
+                    "rev": rev,
+                    "blocks": len((unit.kept.body.get("tree") or {}).get("blocks", [])),
+                },
+                envelope_revision=_envelope(history),
+            )
+            unit.pin(f"rev-{rev}", row)
+            name = f"{unit.folder}/revisions/{rev}.json"
+            unit.writes[name] = Write(name, row, expect=None)
+            # Check the envelope we read along with the save it numbered.
+            _write_history(unit, history)
+            return rev
+
+    def revision(
+        self, ref_id: int, rev: int, *, tx: _Mutation | None = None
+    ) -> Revision | None:
+        if rev < 1:
+            return None
+        row = self._row(self._view(ref_id, tx), rev)
+        return _revision(row) if row is not None else None
+
+    def list_revisions(
+        self, ref_id: int, *, tx: _Mutation | None = None
+    ) -> list[Revision]:
+        unit = self._view(ref_id, tx)
+        return [
+            _revision(row)
+            for n in self._numbers(unit)
+            if (row := self._row(unit, n)) is not None
+        ]
+
+    def checkpoint(
+        self,
+        ref_id: int,
+        *,
+        label: str,
+        headline: dict[str, Any] | None = None,
+        reason: str | None = None,
+        set_by: str | None = None,
+        tx: _Mutation | None = None,
+    ) -> Checkpoint:
+        label = (label or "").strip()
+        if not label:
+            raise ValueError("a checkpoint needs a non-empty label")
+        if re.fullmatch(r"rev-[1-9][0-9]*", label):
+            raise BadInput(
+                f"checkpoint label {label!r} is reserved for a recorded save"
+            )
+        with self._writing(ref_id, tx) as unit:
+            assert unit.kept is not None
+            payload = persist.tree_to_json(self.designs._tree(ref_id, unit.kept.body))
+            history = _history(unit)
+            labels = history["checkpoints"]
+            if label in labels:
+                ident = labels[label]["id"]
+            else:
+                ident = history["next_checkpoint"]
+                history["next_checkpoint"] -= 1
+            row = dict(
+                id=ident,
+                envelope_revision=_envelope(history),
+                headline=deepcopy(headline or {}),
+                reason=reason,
+                set_by=set_by,
+                created_at=self._snapshot_time(unit, history, self._numbers(unit)),
+            )
+            unit.pin(label, row)
+            labels[label] = row
+            _write_history(unit, history)
+            return replace(_checkpoint(ref_id, label, row), payload=payload)
+
+    def load_checkpoint(
+        self, ref_id: int, label: str, *, tx: _Mutation | None = None
+    ) -> Checkpoint | None:
+        unit = self._view(ref_id, tx)
+        if unit.kept is None:
+            return None
+        row = _history(unit)["checkpoints"].get(label)
+        if row is None:
+            match = re.fullmatch(r"rev-([1-9][0-9]{0,18})", label)
+            row = self._row(unit, match[1]) if match else None
+        if row is None:
+            return None
+        state = row["state"]
+        if label in unit.snapshots:
+            _, body = unit.snapshots[label]
+        else:
+            paths = [unit.kept.path]
+            if not unit.kept.path.endswith("/design.json"):
+                # Before the design gave up its slug, its saves named the
+                # original design.json. Held states stay under that name.
+                paths.append(unit.kept.path.rsplit("/", 1)[0] + "/design.json")
+            for path in paths:
+                try:
+                    body = unit.documents.read(path, state).json
+                    break
+                except DocumentMissing:
+                    continue
+            else:
+                return None
+        payload = persist.tree_to_json(self.designs._tree(ref_id, body))
+        return replace(_checkpoint(ref_id, label, row), payload=payload)
+
+    def list_checkpoints(
+        self, ref_id: int, *, tx: _Mutation | None = None
+    ) -> list[Checkpoint]:
+        unit = self._view(ref_id, tx)
+        labels = dict(_history(unit)["checkpoints"])
+        for n in self._numbers(unit):
+            row = self._row(unit, n)
+            if row is not None:
+                labels[f"rev-{n}"] = row
+        checkpoints = [_checkpoint(ref_id, label, row) for label, row in labels.items()]
+        return sorted(checkpoints, key=lambda cp: (cp.created_at, cp.id), reverse=True)
+
+    def _owners(self) -> dict[str, list[int]]:
+        """The ids assigned to each slug, in the order it changed hands."""
+        owners: dict[str, list[int]] = {}
+        folders = self.designs._index()[0]["folders"]
+        for ref_id in sorted(map(int, folders)):
+            owners.setdefault(folders[str(ref_id)], []).append(ref_id)
+        return owners
+
+    def record_branch(
+        self,
+        ref_id: int,
+        *,
+        reason: str,
+        parent_ref_id: int | None = None,
+        parent_branch_id: int | None = None,
+        headline: dict[str, Any] | None = None,
+        envelope_revision: int | None = None,
+        set_by: str | None = None,
+        tx: _Mutation | None = None,
+    ) -> Branch:
+        reason = (reason or "").strip()
+        if not reason:
+            raise ValueError(
+                "a branch needs a one-line reason — a branch list nobody can read "
+                "is a tree browser with extra steps"
+            )
+        with self._writing(ref_id, tx) as unit:
+            owners = self._owners()
+            parent_slug = None
+            generation = 0
+            if parent_ref_id is not None:
+                parent = self._view(parent_ref_id, unit)
+                if parent.kept is None:
+                    raise ForeignKeyViolation(
+                        f"parent design {parent_ref_id} not found"
+                    )
+                parent_slug = parent.kept.path.split("/")[-2]
+                generation = owners[parent_slug].index(parent_ref_id)
+            if (
+                parent_branch_id is not None
+                and self.get_branch(parent_branch_id, tx=unit) is None
+            ):
+                raise ForeignKeyViolation(f"parent branch {parent_branch_id} not found")
+            history = _history(unit)
+            previous = history["branch"]
+            row = dict(
+                id=ref_id,
+                reason=reason,
+                parent_slug=parent_slug,
+                parent_branch_id=parent_branch_id,
+                headline=deepcopy(headline or {}),
+                set_by=set_by,
+                envelope_revision=(
+                    self.current_revision(parent_ref_id or ref_id, tx=unit)
+                    if envelope_revision is None
+                    else envelope_revision
+                ),
+                created_at=previous["created_at"]
+                if previous
+                else self.designs._now().isoformat(),
+            )
+            if generation:
+                row["parent_generation"] = generation
+            history["branch"] = row
+            _write_history(unit, history)
+            return self._branch(row, owners)
+
+    @staticmethod
+    def _branch(row: dict[str, Any], owners: dict[str, list[int]]) -> Branch:
+        slug = row["parent_slug"]
+        parent_id = (
+            owners[slug][row.get("parent_generation", 0)] if slug is not None else None
+        )
+        return Branch(
+            id=row["id"],
+            ref_id=row["id"],
+            parent_ref_id=parent_id,
+            parent_branch_id=row["parent_branch_id"],
+            reason=row["reason"],
+            headline=deepcopy(row["headline"]),
+            envelope_revision=row["envelope_revision"],
+            set_by=row["set_by"],
+            created_at=datetime.fromisoformat(row["created_at"]),
+        )
+
+    def get_branch(self, ref_id: int, *, tx: _Mutation | None = None) -> Branch | None:
+        row = _history(self._view(ref_id, tx))["branch"]
+        return self._branch(row, self._owners()) if row else None
+
+    def list_branches(
+        self, *, parent_ref_id: int | None = None, tx: _Mutation | None = None
+    ) -> list[Branch]:
+        # Read the index once. Only the small ledgers need to be opened.
+        owners = self._owners()
+        folders = set()
+        for slug, ids in owners.items():
+            current = f"{self.designs._prefix}/{slug}"
+            folders.add(current)
+            folders.update(f"{current}/retired-{ref_id}" for ref_id in ids)
+        branches = []
+        for folder in folders:
+            if tx is not None and tx.kept is not None and folder == tx.folder:
+                row = _history(tx)["branch"]
+            else:
+                found = self.designs._at(f"{folder}/history.json")
+                row = found.body["branch"] if found is not None else None
+            if row is not None:
+                branch = self._branch(row, owners)
+                if parent_ref_id is None or branch.parent_ref_id == parent_ref_id:
+                    branches.append(branch)
+        return sorted(
+            branches, key=lambda branch: (branch.created_at, branch.id), reverse=True
+        )
+
+    def copy_core_rows(
+        self, src_ref_id: int, dst_ref_id: int, *, tx: _Mutation | None = None
+    ) -> dict[str, int]:
+        if src_ref_id == dst_ref_id:
+            raise ValueError("a branch copy needs two different designs")
+        src = self._view(src_ref_id, tx)
+        log = _history(src)["envelope"]
+        states = src.read(f"{src.folder}/states.json") if src.kept is not None else None
+        counts = dict(
+            design_scenario_link=0,
+            design_load_case_exemptions=0,
+            design_envelope_revisions=len(log),
+            design_states=0,
+            design_transitions=0,
+            design_block_state=0,
+        )
+        if log or states is not None:
+            with self._writing(dst_ref_id, tx) as dst:
+                if log:
+                    history = _history(dst)
+                    existing = {row["revision"] for row in history["envelope"]}
+                    if any(row["revision"] in existing for row in log):
+                        raise UniqueViolation(
+                            "the branch already has an envelope revision"
+                        )
+                    history["envelope"] = sorted(
+                        [*history["envelope"], *log], key=lambda row: row["revision"]
+                    )
+                    _write_history(dst, history)
+                if states is not None:
+                    dst.stage(f"{dst.folder}/states.json", states.json)
+        return counts

@@ -190,10 +190,10 @@ class _History(_Need):
         "current_revision": "precis.design.history.current_revision",
         "mint_envelope_revision": "precis.design.history.mint_envelope_revision",
         "revision_log": "precis.design.history.revision_log",
-        "save_checkpoint": "precis.design.history.save_checkpoint",
+        "checkpoint": "precis.design.history.save_checkpoint",
         "load_checkpoint": "precis.design.history.load_checkpoint",
         "list_checkpoints": "precis.design.history.list_checkpoints",
-        "record_revision": "precis.design.history.record_revision",
+        "record_save": "precis.design.history.record_revision",
         "list_revisions": "precis.design.history.list_revisions",
         "revision": "precis.design.history.revision",
         "record_branch": "precis.design.history.record_branch",
@@ -223,28 +223,47 @@ class _History(_Need):
     def revision_log(self, ref_id: int, *, tx: Tx = _UNSET) -> list[dict[str, Any]]:
         return design_history.revision_log(self._store, ref_id, **_given(conn=tx))
 
-    def save_checkpoint(
+    def checkpoint(
         self,
         ref_id: int,
         *,
         label: str,
-        payload: dict[str, Any],
         headline: dict[str, Any] | None = _UNSET,
         reason: str | None = _UNSET,
         set_by: str | None = _UNSET,
-        envelope_revision: int | None = _UNSET,
         tx: Tx = _UNSET,
+    ) -> design_history.Checkpoint:
+        snapshot = persist.load_tree(self._store, ref_id, **_given(conn=tx))
+        return self._save_checkpoint(
+            ref_id,
+            snapshot,
+            label=label,
+            headline=headline,
+            reason=reason,
+            set_by=set_by,
+            tx=tx,
+        )
+
+    def _save_checkpoint(
+        self,
+        ref_id: int,
+        snapshot: SeTree,
+        *,
+        label: str,
+        headline: dict[str, Any] | None,
+        reason: str | None = _UNSET,
+        set_by: str | None = _UNSET,
+        tx: Tx,
     ) -> design_history.Checkpoint:
         return design_history.save_checkpoint(
             self._store,
             ref_id,
             label=label,
-            payload=payload,
+            payload=persist.tree_to_json(snapshot),
             **_given(
                 headline=headline,
                 reason=reason,
                 set_by=set_by,
-                envelope_revision=envelope_revision,
                 conn=tx,
             ),
         )
@@ -261,23 +280,33 @@ class _History(_Need):
     ) -> list[design_history.Checkpoint]:
         return design_history.list_checkpoints(self._store, ref_id, **_given(conn=tx))
 
-    def record_revision(
+    def record_save(
         self,
         ref_id: int,
         *,
-        rev: int,
         ops: list[dict[str, Any]],
-        turn: str | None = _UNSET,
-        checkpoint_id: int | None = _UNSET,
-        tx: Tx = _UNSET,
+        turn: str | None = None,
+        tx: Tx,
     ) -> int:
-        return design_history.record_revision(
+        rev = len(self.list_revisions(ref_id, tx=tx)) + 1
+        snapshot = persist.load_tree(self._store, ref_id, conn=tx)
+        checkpoint = self._save_checkpoint(
+            ref_id,
+            snapshot,
+            label=f"rev-{rev}",
+            headline={"rev": rev, "blocks": len(snapshot.blocks)},
+            tx=tx,
+        )
+        design_history.record_revision(
             self._store,
             ref_id,
             rev=rev,
             ops=ops,
-            **_given(turn=turn, checkpoint_id=checkpoint_id, conn=tx),
+            turn=turn,
+            checkpoint_id=checkpoint.id,
+            conn=tx,
         )
+        return rev
 
     def list_revisions(
         self, ref_id: int, *, tx: Tx = _UNSET

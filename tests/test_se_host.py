@@ -515,7 +515,57 @@ BY_MODULE = {
 }
 
 
-@pytest.mark.parametrize(("need", "name"), sorted(BY_MODULE))
+SNAPSHOT_OPERATIONS = {("history", "checkpoint"), ("history", "record_save")}
+
+
+def test_snapshot_operations_read_the_stored_tree_and_pass_on_the_save(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = object()
+    history = host_of(store).history
+    module = host_precis.design_history
+    assert history._OPS["checkpoint"] == "precis.design.history.save_checkpoint"
+    assert history._OPS["record_save"] == "precis.design.history.record_revision"
+    load = Mock()
+    load.return_value.blocks = {"base": object()}
+    payload = {"blocks": ["base"]}
+    serialise = Mock(return_value=payload)
+    save = Mock()
+    monkeypatch.setattr(persist, "load_tree", load)
+    monkeypatch.setattr(persist, "tree_to_json", serialise)
+    monkeypatch.setattr(module, "save_checkpoint", save)
+    assert history.checkpoint(3, label="before") is save.return_value
+    load.assert_called_once_with(store, 3)
+    serialise.assert_called_once_with(load.return_value)
+    save.assert_called_once_with(store, 3, label="before", payload=payload)
+
+    existing = Mock(return_value=[object()])
+    record = Mock()
+    monkeypatch.setattr(module, "list_revisions", existing)
+    monkeypatch.setattr(module, "record_revision", record)
+    assert history.record_save(3, ops=[{"op": "edit"}], turn="t", tx=TX) == 2
+    existing.assert_called_once_with(store, 3, conn=TX)
+    load.assert_called_with(store, 3, conn=TX)
+    save.assert_called_with(
+        store,
+        3,
+        label="rev-2",
+        payload=payload,
+        headline={"rev": 2, "blocks": 1},
+        conn=TX,
+    )
+    record.assert_called_once_with(
+        store,
+        3,
+        rev=2,
+        ops=[{"op": "edit"}],
+        turn="t",
+        checkpoint_id=save.return_value.id,
+        conn=TX,
+    )
+
+
+@pytest.mark.parametrize(("need", "name"), sorted(BY_MODULE - SNAPSHOT_OPERATIONS))
 def test_design_module_operations_hand_on_the_store_and_arguments(
     need: str, name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

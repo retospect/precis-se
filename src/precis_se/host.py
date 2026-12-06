@@ -237,19 +237,17 @@ class History(Need, Protocol):
         """Every envelope tightening of the design, oldest first."""
         ...
 
-    def save_checkpoint(
+    def checkpoint(
         self,
         ref_id: int,
         *,
         label: str,
-        payload: dict[str, Any],
         headline: dict[str, Any] | None = None,
         reason: str | None = None,
         set_by: str | None = None,
-        envelope_revision: int | None = None,
         tx: Tx | None = None,
     ) -> Checkpoint:
-        """Store a snapshot under the label and return its checkpoint."""
+        """Label the stored tree, replacing any checkpoint under that label."""
         ...
 
     def load_checkpoint(
@@ -264,17 +262,15 @@ class History(Need, Protocol):
         """The design's checkpoints without their payloads, newest first."""
         ...
 
-    def record_revision(
+    def record_save(
         self,
         ref_id: int,
         *,
-        rev: int,
         ops: list[dict[str, Any]],
         turn: str | None = None,
-        checkpoint_id: int | None = None,
-        tx: Tx | None = None,
+        tx: Tx,
     ) -> int:
-        """Record the operations that produced a revision and return the row id."""
+        """Record the save in this unit of work and return its revision number."""
         ...
 
     def list_revisions(self, ref_id: int, *, tx: Tx | None = None) -> list[Revision]:

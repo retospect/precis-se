@@ -2258,6 +2258,16 @@
    "test_repeated_feature_names_are_a_generator_error"
   ]
  },
+ "tests/test_se_history_stores.py": {
+  "host": [
+   "test_a_header_edit_after_recording_in_the_same_unit_names_the_published_state",
+   "test_a_repeated_revision_refuses_the_whole_save",
+   "test_envelope_and_branches",
+   "test_reading_absent_history_and_refusing_a_missing_parent",
+   "test_reusing_a_slug_starts_a_new_history",
+   "test_saves_and_checkpoints"
+  ]
+ },
  "tests/test_se_insertion_path.py": {
   "kernel": [
    "TestAncestors::test_a_bound_parent_is_material_too",

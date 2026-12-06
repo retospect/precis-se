@@ -1581,16 +1581,19 @@ class SeHandler(Handler):
         replaces the first."""
         label = _checkpoint_label(op, ref.slug)
         reason = _opt_text(op.get("reason"))
-        snapshot = host_of(self.store).designs.load(ref.id)
-        headline = self._headline(snapshot, ref.id)
-        ckpt = host_of(self.store).history.save_checkpoint(
-            ref.id,
-            label=label,
-            payload=persist.tree_to_json(snapshot),
-            headline=headline,
-            reason=reason,
-            set_by="se.edit",
-        )
+        host = host_of(self.store)
+        # Keep the headline and the labelled state on the same saved tree.
+        with host.designs.mutation(ref.id) as tx:
+            snapshot = host.designs.load(ref.id, tx=tx)
+            headline = self._headline(snapshot, ref.id)
+            ckpt = host.history.checkpoint(
+                ref.id,
+                label=label,
+                headline=headline,
+                reason=reason,
+                set_by="se.edit",
+                tx=tx,
+            )
         slug = str(ref.slug)
         return Response(
             body=(
@@ -4255,42 +4258,8 @@ def _record_revision(
     conn: Any,
     turn: str | None = None,
 ) -> int:
-    """Record this save as the design's next revision (design-workbench-
-    web.md slice 2): a ``design_checkpoints`` snapshot labelled ``rev-<N>``
-    plus a ``design_revisions`` row pointing at it, carrying ``ops``
-    verbatim. Returns N.
-
-    se persists by retire-all/reinsert-all with no version column, so the
-    snapshot IS the scene-at-N — and it is taken by re-reading the rows
-    just written through the save's own ``conn`` rather than serialising
-    the in-memory tree: the rows are canonical where the tree is not
-    (connect endpoints sorted, note timestamps stamped), and a revert
-    (``load_checkpoint`` → :func:`persist.tree_from_json` →
-    :func:`persist.save_tree`) must reproduce exactly what
-    :func:`persist.load_tree` would have shown. N is one past the
-    recorded count, not a column on the design: the ledger is the
-    counter, and ``UNIQUE (ref_id, rev)`` makes two concurrent saves
-    collide loudly rather than share a number. Same transaction as the
-    save — the revision never outlives a rolled-back tree.
-    """
-    rev = len(host_of(store).history.list_revisions(ref_id, tx=conn)) + 1
-    snapshot = host_of(store).designs.load(ref_id, tx=conn)
-    checkpoint = host_of(store).history.save_checkpoint(
-        ref_id,
-        label=f"rev-{rev}",
-        payload=persist.tree_to_json(snapshot),
-        headline={"rev": rev, "blocks": len(snapshot.blocks)},
-        tx=conn,
-    )
-    host_of(store).history.record_revision(
-        ref_id,
-        rev=rev,
-        ops=ops,
-        turn=turn,
-        checkpoint_id=checkpoint.id,
-        tx=conn,
-    )
-    return rev
+    """Record the tree just saved and return its revision number."""
+    return host_of(store).history.record_save(ref_id, ops=ops, turn=turn, tx=conn)
 
 
 def _materialize_states(

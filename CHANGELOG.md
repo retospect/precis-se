@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+A document host now keeps design history. A recorded save writes the tree
+and a revision document in one unit. The revision and each named
+checkpoint name the saved state of the tree by its SHA-256. A directory
+can list older snapshots and load the one whose state it still holds.
+The host also keeps envelope revisions and branch records.
+
 Document stores now use SHA-256 content revisions, reject surrogate code points in JSON, and support listing, reading and restoring held versions. Memory keeps history, including removals. A directory exposes only the current file.
 
 Design history, block states and design scenarios now go through the host.
