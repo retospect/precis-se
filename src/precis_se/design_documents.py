@@ -25,18 +25,21 @@ its uid (:func:`precis_se.persist.assign_uids`), the form a save keeps
 (:func:`precis_se.persist.saved_json`) and the wiring of a loaded tree
 (:func:`precis_se.persist.tree_from_json`).
 
-**Units of work.** Documents have no transactions; a write names the
-revision it expects. :meth:`DocumentDesigns.mutation` reads the design
-and yields a token. The operations that are given the token as ``tx=``
-work on the token's copy, and the copy is written once when the block
-ends, expecting the revision that was read. Another writer in between
-makes that write raise :class:`~mcp_dispatch_store.RevisionConflict`; an
-exception inside the block leaves the document as it was. Without a
-token each operation reads, changes and writes on its own.
+**Units of work.** :meth:`DocumentDesigns.creation` holds a new design and
+:meth:`DocumentDesigns.mutation` holds an existing one. Operations given
+their token as ``tx=`` see staged changes to the design, history, states and
+traces. On successful exit one apply publishes these documents, expecting
+the revisions read. An exception in the block discards the staged changes.
 
-Creation applies the retired owner's move and the new design in one unit.
-The host assigns the new number after that apply. Only block allocation
-writes the index, reserving uids before publishing the tree.
+Creation also stages the move of a retired slug holder and its side
+documents. The number inside the block is provisional. The host gives the
+design its number when it accepts the apply. Bound records can then be
+indexed with that number for op traces. A competing claim raises
+:class:`~precis.errors.Conflict`; a competing edit of an existing design
+raises :class:`~mcp_dispatch_store.RevisionConflict`. The uids of new
+blocks are taken from the index in a write of their own before the apply,
+for a new design too: a unit that fails afterwards leaves uids no block
+has, and two designs made at once do not refuse each other.
 
 **Where this store differs from the SQL store:**
 
@@ -65,15 +68,16 @@ writes the index, reserving uids before publishing the tree.
   store does all of it in one transaction. A host that only looks
   records up names them as kept, and a host without records names none;
 * a unit of work over more than one design. A design shares its unit
-  with its history. :class:`DocumentHost` has no ``transaction``.
+  with its history and states. :class:`DocumentHost` has no ``transaction``.
 """
 
 from __future__ import annotations
 
 import copy
+import logging
 import re
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -97,10 +101,13 @@ from precis_geom import trace_schema
 from precis_se import persist
 from precis_se.catalogue_documents import DocumentHexfold
 from precis_se.host import Described, Documents, Host, NotSetUp
-from precis_se.ops import OP_TRACE_ROOT, SeTree
+from precis_se.ops import OP_TRACE_ROOT, SeBlock, SeTree
 
 INDEX_FORMAT: Final = "se-designs/2"
 DESIGN_FORMAT: Final = "se-design/2"
+
+# No host thing can have this number. It identifies the design only inside creation.
+_NEW_DESIGN: Final = -1
 
 #: Why a structure that a retired design bound is still there.
 STRUCTURE_STAYS: Final = "designs kept as documents retire no structure"
@@ -115,6 +122,8 @@ _FILLED: Final = frozenset(
         "find",
         "newest",
         "create",
+        "creation",
+        "reference",
         "stamp_meta",
         "mutation",
         "load",
@@ -213,22 +222,27 @@ class _Kept(NamedTuple):
     """A design as read: its document, the revision it had and where it is."""
 
     body: dict[str, Any]
-    revision: str
+    revision: str | None
     path: str
     number: int | None
 
 
 class _Mutation:
-    """The token of :meth:`DocumentDesigns.mutation`: the design as read
-    and whether anything changed it. ``kept`` is ``None`` when there is no
-    such design: the unit of work then holds nothing."""
+    """The design and writes held by creation or mutation. When a mutation
+    finds no design, ``kept`` is ``None``."""
 
     def __init__(self, ref_id: int, kept: _Kept | None, documents: Documents) -> None:
         self.ref_id = ref_id
         self.kept = kept
         self.active = True
-        self.changed = False
+        self.creating = ref_id == _NEW_DESIGN and kept is not None
+        self.changed = self.creating
         self.documents = documents
+        # Creation reserves uids in the same apply. Undo the changes save makes
+        # to its caller's tree if those reservations and traces are discarded.
+        self.assigned_blocks: list[SeBlock] = []
+        self.consumed_frames: list[tuple[SeTree, list[dict[str, Any]]]] = []
+        self.op_record_updates: list[tuple[SeBlock, int]] = []
         self.reads: dict[str, Document | None] = {}
         self.writes: dict[str, Write] = {}
         self.snapshots: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
@@ -240,6 +254,9 @@ class _Mutation:
         return self.kept.path.rsplit("/", 1)[0]
 
     def read(self, name: str) -> Document | None:
+        if self.creating and name.startswith(self.folder + "/"):
+            # A new owner starts with empty side documents, even on slug reuse.
+            return None
         if name not in self.reads:
             try:
                 self.reads[name] = self.documents.read(name)
@@ -263,9 +280,9 @@ class _Mutation:
         if self.kept is None:
             return []
         prefix = f"{self.folder}/{folder}/"
-        names = set(self.documents.names(prefix)) | {
-            n for n in self.writes if n.startswith(prefix)
-        }
+        names = {n for n in self.writes if n.startswith(prefix)}
+        if not self.creating:
+            names.update(self.documents.names(prefix))
         return sorted(
             int(number[1])
             for name in names
@@ -285,7 +302,9 @@ class _Mutation:
         # A shallow view suffices until this unit publishes the content.
         self.snapshots[label] = row, self.kept.body.copy()
 
-    def commit(self, now: Callable[[], datetime]) -> None:
+    def commit(
+        self, now: Callable[[], datetime], *, before: Iterable[Write | Delete] = ()
+    ) -> None:
         if self.kept is None or not (self.changed or self.writes):
             return
         # A reclaim moves the retired owner's side files. Even adding its
@@ -323,7 +342,17 @@ class _Mutation:
                     raise ValueError(
                         "a snapshot needs a stored state of the design"
                     ) from None
-        changes = [Write(self.kept.path, self.kept.body, expect=self.kept.revision)]
+        changes: list[Write | Delete] = []
+        for change in before:
+            if isinstance(change, Delete) and change.name in self.writes:
+                # The old content is archived. Replace it directly at its old path.
+                write = self.writes[change.name]
+                self.writes[change.name] = Write(
+                    write.name, write.content, expect=change.expect
+                )
+            else:
+                changes.append(change)
+        changes.append(Write(self.kept.path, self.kept.body, expect=self.kept.revision))
         # On files a process can die between replacements. Content goes
         # first, then the immutable saves, then the menu that names them.
         history = f"{self.folder}/history.json"
@@ -403,6 +432,9 @@ class DocumentDesigns:
             index["next_uid"] = first + count
             return list(range(first, first + count))
 
+        # In a write of its own, also for a new design: a unit that fails
+        # afterwards leaves uids no block has, and two designs made at once
+        # do not refuse each other over the index.
         return self._change_index(take)
 
     def _at(self, path: str, number: int | None = None) -> _Kept | None:
@@ -502,6 +534,8 @@ class DocumentDesigns:
         """Numbered designs newest first, followed by displaced designs by retirement."""
         numbered = []
         displaced = []
+        if tx is not None and tx.creating and tx.kept is not None:
+            yield tx.kept
         for name in self._documents.names(self._prefix + "/"):
             slug = self.namespace.design_of(name)
             if slug and name == self._design_path(slug):
@@ -566,6 +600,23 @@ class DocumentDesigns:
         self, *, slug: str, title: str, meta: dict[str, Any], tx: Any = None
     ) -> DesignRecord:
         """Publish the new design and move any retired owner aside in the same unit."""
+        with self.creation(slug=slug, title=title, meta=meta):
+            pass
+        record = self.find(slug)
+        if record is None:
+            raise NotFound(f"se design {slug!r} not found")
+        return record
+
+    def reference(self, ref_id: int) -> dict[str, str | None]:
+        kept = self._read(ref_id, include_retired=True)
+        if kept is None:
+            raise NotFound(f"se design {ref_id} not found")
+        return {"path": kept.path, "revision": kept.revision}
+
+    @contextmanager
+    def creation(
+        self, *, slug: str, title: str, meta: dict[str, Any]
+    ) -> Iterator[tuple[_Mutation, DesignRecord]]:
         path = self._design_path(slug)
         held = self._at(path)
         if held is not None and held.body.get("retired_at") is None:
@@ -585,7 +636,7 @@ class DocumentDesigns:
             "card": "",
             "tree": None,
         }
-        unit: list[Write | Delete] = []
+        before: list[Write | Delete] = []
         if held is not None:
             # A directory retry after a partial move must use the same destination.
             identity = (
@@ -605,19 +656,41 @@ class DocumentDesigns:
             retired["format"] = DESIGN_FORMAT
             name = aside + ".json"
             expect = revision_of(retired) if self._documents.revision(name) else None
-            unit.append(Write(name, retired, expect=expect))
-            unit.extend(self._move_history(slug, aside))
-        unit.append(Write(path, body, expect=held.revision if held else None))
+            before.append(Write(name, retired, expect=expect))
+            before.extend(self._move_history(slug, aside))
+        kept = _Kept(body, held.revision if held else None, path, _NEW_DESIGN)
+        token = _Mutation(_NEW_DESIGN, kept, self._documents)
         try:
-            self._documents.apply(unit)
-        except (RevisionConflict, DocumentMissing):
-            raise Conflict(
-                f"slug {slug!r} was taken while this design was made"
-            ) from None
+            yield token, self._record(body, _NEW_DESIGN)
+            try:
+                token.commit(self._now, before=before)
+            except (RevisionConflict, DocumentMissing):
+                raise Conflict(
+                    f"slug {slug!r} was taken while this design was made"
+                ) from None
+        except BaseException:
+            for block in token.assigned_blocks:
+                block.uid = None
+            for tree, frames in reversed(token.consumed_frames):
+                tree.op_frames[:0] = frames
+            raise
+        finally:
+            token.active = False
         number = self._documents.thing(slug)
         if number is None:
             raise RuntimeError(f"host gave no thing to se design {slug!r}")
-        return self._record(body, number)
+        if self._host is not None:
+            for node, frame in token.op_record_updates:
+                try:
+                    persist.patch_op_record(
+                        self._host.records, number, node, frame, tx=None
+                    )
+                except Exception:
+                    logging.getLogger(__name__).exception(
+                        "se design %s saved, but its op trace on %s could not be indexed",
+                        number,
+                        node.bound,
+                    )
 
     def _move_history(self, slug: str, destination: str) -> list[Write | Delete]:
         """Move the retired design's history aside with its record."""
@@ -794,6 +867,10 @@ class DocumentDesigns:
         # then goes out on its own, as it did before it carried a trace.
         token = tx if isinstance(tx, _Mutation) and tx.ref_id == ref_id else None
         with self._writing(ref_id, token, require_design=False) as unit:
+            if unit.creating:
+                unit.assigned_blocks.extend(
+                    block for block in tree.blocks.values() if block.uid is None
+                )
             if not self._change(ref_id, unit, keep):
                 raise NotFound(f"se design {ref_id} not found")
             if not tree.op_frames:
@@ -812,9 +889,19 @@ class DocumentDesigns:
                 },
             )
             if self._host is not None and self._host.records.fills("get", "patch_meta"):
-                persist.patch_op_records(
-                    self._host.records, ref_id, tree, added, tx=unit
-                )
+                if unit.creating:
+                    # The bound record needs the number assigned by apply. Capture
+                    # the binding now because the caller can keep editing the tree.
+                    unit.op_record_updates.extend(
+                        (copy.copy(node), frame)
+                        for node, frame in persist.op_frame_targets(tree, added)
+                    )
+                else:
+                    persist.patch_op_records(
+                        self._host.records, ref_id, tree, added, tx=unit
+                    )
+            if unit.creating:
+                unit.consumed_frames.append((tree, tree.op_frames.copy()))
         tree.op_frames.clear()
 
     def set_ray_digests(

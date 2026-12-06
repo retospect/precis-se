@@ -42,9 +42,14 @@ The needs, by the attribute of :class:`Host` that fills them:
 ``models``      :class:`Models`      ask a language model or embed a query
 ==============  ===================  =========================================
 
-A unit of work spans them: :meth:`Host.transaction` yields a token that the
-operations take as ``tx=``, and :meth:`Host.atomic` makes every operation
-in its scope part of one unit without the token.
+A design, its history and its states share a unit of work. Use
+:meth:`Designs.creation` for a new design and :meth:`Designs.mutation`
+for an existing one. Pass the token as ``tx=`` and look up a new design's
+number after the unit ends. A document host applies the staged documents
+together. The SQL host also offers host-wide units through
+:meth:`Host.transaction` and :meth:`Host.atomic`. Put validates tags
+before the design unit and applies them afterwards. A workspace fork
+records its origin in the design unit and adds the host link afterwards.
 
 Most callers hold a store. The handler also has the hub, which it gives to
 :func:`host_of` to queue a job or embed a query. With a store alone the
@@ -75,8 +80,7 @@ if TYPE_CHECKING:
     from precis.design.states import BlockState, Transition
     from precis_se.ops import SeTree
 
-#: A unit of work of the host, as :meth:`Host.transaction` yields it. Under
-#: precis-mcp it is a database connection; the package only hands it on.
+#: The token of a unit of work, a database connection or a held document design.
 Tx = Any
 
 
@@ -127,6 +131,21 @@ class Designs(Need, Protocol):
         self, *, slug: str, title: str, meta: dict[str, Any], tx: Tx | None = None
     ) -> Record:
         """A new design with no blocks."""
+        ...
+
+    def creation(
+        self, *, slug: str, title: str, meta: dict[str, Any]
+    ) -> AbstractContextManager[tuple[Tx, Record]]:
+        """Make and hold a new design. Pass the token as ``tx=`` and the
+        record's ``id`` to designs, history and states. The design and all
+        writes with the token commit together. An exception leaves nothing.
+        Use the record's id only inside the unit. Afterwards, ``find(slug)``
+        gives the design with its number."""
+        ...
+
+    def reference(self, ref_id: int) -> dict[str, str | None]:
+        """The design's path and revision (None on SQL). Raises NotFound
+        when the id names no design with a slug."""
         ...
 
     def stamp_meta(
@@ -631,6 +650,23 @@ class Links(Need, Protocol):
 
     def tags(self, ref_id: int) -> list[Any]: ...
 
+    def check_tags(
+        self, kind: str, *, tags: list[str] | None, untags: list[str] | None
+    ) -> None:
+        """Check both lists before writing. A refused tag raises BadInput."""
+        ...
+
+    def apply_tags(
+        self,
+        kind: str,
+        ref_id: int,
+        *,
+        tags: list[str] | None,
+        untags: list[str] | None,
+    ) -> tuple[int, int]:
+        """Apply the requested tag changes and return counts added and removed."""
+        ...
+
     def add_tag(
         self, ref_id: int, tag: Any, *, set_by: str, tx: Tx | None = None
     ) -> None: ...
@@ -812,18 +848,17 @@ class Host:
         raise NotSetUp("this host keeps no documents")
 
     def transaction(self) -> AbstractContextManager[Tx]:
-        """A unit of work. The operations that are to be part of it take
-        the yielded token as ``tx=``; the others are not."""
-        raise NotSetUp("this host has no units of work")
+        """A host-wide unit of work for operations given the token as ``tx=``."""
+        raise NotSetUp("this host has no host-wide units of work")
 
     def atomic(self) -> AbstractContextManager[Any]:
         """A unit of work that every operation in its scope joins."""
-        raise NotSetUp("this host has no units of work")
+        raise NotSetUp("this host has no host-wide units of work")
 
     def reading(self) -> AbstractContextManager[Tx]:
         """One view for several reads: the operations that take the
         yielded token as ``tx=`` read the same state."""
-        raise NotSetUp("this host has no units of work")
+        raise NotSetUp("this host has no host-wide units of work")
 
 
 @dataclass(frozen=True)

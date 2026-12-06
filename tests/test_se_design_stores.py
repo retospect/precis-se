@@ -174,15 +174,20 @@ def _documents_store() -> DocumentDesigns:
 @pytest.fixture(
     params=["documents", "files", pytest.param("sql", marks=pytest.mark.db)]
 )
-def designs(request: pytest.FixtureRequest) -> Any:
+def design_host(request: pytest.FixtureRequest) -> Host:
     """The design store under test: of documents in memory, of documents
     as files in a directory, or of precis-mcp."""
     if request.param == "documents":
-        return _documents_store()
+        return DocumentHost(ThingStore(LoggingStore()))
     if request.param == "files":
         root = request.getfixturevalue("tmp_path")
-        return DocumentHost(ThingStore(DirectoryStore(root))).designs
-    return host_of(request.getfixturevalue("store")).designs
+        return DocumentHost(ThingStore(DirectoryStore(root)))
+    return host_of(request.getfixturevalue("store"))
+
+
+@pytest.fixture
+def designs(design_host: Host) -> Any:
+    return design_host.designs
 
 
 def _built(ops: list[dict[str, Any]]) -> SeTree:
@@ -574,6 +579,134 @@ def test_a_design_that_is_not_there(designs: Any) -> None:
 # ── a unit of work on one design ─────────────────────────────────────────
 
 
+def test_creation_publishes_tree_history_and_states_together(design_host):
+    designs = design_host.designs
+    with designs.creation(slug="box", title="Box", meta={}) as (tx, ref):
+        assert designs.find("box", tx=tx).id == ref.id
+        assert designs.find(ref.id, tx=tx).slug == "box"
+        designs.set_header(ref.id, title="Box", meta={"version": 1}, tx=tx)
+        designs.merge_meta(ref.id, {"review": True}, tx=tx)
+        designs.stamp_meta(ref.id, {"version": 2}, tx=tx)
+        assert designs.header(ref.id, tx=tx) == ("Box", {"version": 2, "review": True})
+        tree = _built([{"op": "add_block", "name": "lid"}])
+        designs.save(ref_id=ref.id, tree=tree, card_text="lid", tx=tx)
+        assert designs.load(ref.id, tx=tx).blocks["lid"].uid == tree.blocks["lid"].uid
+        design_host.states.set_design_scenario(ref.id, "prototype", tx=tx)
+        design_host.history.record_save(ref.id, ops=[], tx=tx)
+        if isinstance(design_host, DocumentHost):
+            assert ref.id == -1
+            # The uids of the new block were taken in a write of their own.
+            assert design_host.documents().names() == ["designs/index.json"]
+            assert design_host.documents().thing("box") is None
+    number = designs.find("box").id
+    assert number > 0
+    snapshot = design_host.history.load_checkpoint(number, "rev-1")
+    assert snapshot.payload["blocks"][0]["name"] == "lid"
+    assert design_host.states.design_scenario(number).scenario_id == "prototype"
+    if isinstance(design_host, DocumentHost):
+        backend = design_host.documents()._documents
+        if isinstance(backend, LoggingStore):
+            # One write of the index for the uids, then the design as one unit.
+            assert backend.apply_calls == 2
+            names = [name for op, name in backend.log if op == "write"]
+            assert names[0:2] == ["designs/index.json", "designs/box/design.json"]
+            assert names[-1] == "designs/box/history.json"
+            assert {"designs/box/states.json", "designs/box/revisions/1.json"} <= set(
+                names
+            )
+
+
+def test_failed_creation_leaves_nothing(design_host):
+    designs = design_host.designs
+    tree = _built(
+        [
+            {"op": "add_block", "name": "lid"},
+            {"op": "set_pose", "block": "lid", "pose": "[0 0 1] m"},
+        ]
+    )
+    frames = tree.op_frames.copy()
+    with pytest.raises(ValueError, match="abort"):
+        with designs.creation(slug="box", title="Box", meta={}) as (tx, ref):
+            designs.save(
+                ref_id=ref.id,
+                tree=tree,
+                card_text="lid",
+                tx=tx,
+            )
+            design_host.history.record_save(ref.id, ops=[], tx=tx)
+            raise ValueError("abort")
+    assert designs.find("box", include_retired=True) is None
+    if isinstance(design_host, DocumentHost):
+        # Only the uids taken for the block are spent; no block has them.
+        assert design_host.documents().names() == ["designs/index.json"]
+        assert design_host.documents().thing("box") is None
+        assert tree.blocks["lid"].uid is None
+        assert tree.op_frames == frames
+
+
+def test_reference_names_the_design_revision(design_host):
+    designs = design_host.designs
+    number = _new(designs, "box")
+    path = "designs/box/design.json"
+    revision = (
+        design_host.documents().revision(path)
+        if isinstance(design_host, DocumentHost)
+        else None
+    )
+    assert designs.reference(number) == {"path": path, "revision": revision}
+    with pytest.raises(NotFound):
+        designs.reference(number + 1000)
+
+
+@pytest.mark.parametrize("files", [False, True], ids=["memory", "directory"])
+def test_creation_reuses_paths_without_inheriting_retired_history(files, tmp_path):
+    backend = DirectoryStore(tmp_path) if files else LoggingStore()
+    docs = ThingStore(backend, SeNamespace("project/designs"))
+    host = DocumentHost(docs, prefix="project/designs")
+    designs = host.designs
+    number = _new(designs, "box")
+    path = "project/designs/box/design.json"
+    assert designs.reference(number) == {"path": path, "revision": docs.revision(path)}
+    with pytest.raises(Conflict, match="held by a live"):
+        with designs.creation(slug="box", title="Other", meta={}):
+            pytest.fail("creation admitted a live slug")
+    host.history.record_save(number, ops=[{"old": True}])
+    host.states.set_design_scenario(number, "prototype")
+    designs.retire(number)
+    archive = "project/designs/by-id/retired-" + docs.read_json(path)["identity"]
+    if isinstance(backend, LoggingStore):
+        before = backend.apply_calls
+    with designs.creation(slug="box", title="New", meta={}) as (tx, ref):
+        assert host.states.design_scenario(ref.id, tx=tx) is None
+        assert host.history.list_revisions(ref.id, tx=tx) == []
+        assert host.history.record_save(ref.id, ops=[{"new": True}], tx=tx) == 1
+        host.states.set_design_scenario(ref.id, "small_batch", tx=tx)
+    if isinstance(backend, LoggingStore):
+        assert backend.apply_calls == before + 1
+    assert docs.read_json(archive + ".json")["slug_was"] == "box"
+    assert docs.read_json(archive + "/revisions/1.json")["ops"] == [{"old": True}]
+    assert docs.read_json(archive + "/states.json")["scenario"]["id"] == "prototype"
+    new = designs.find("box")
+    assert new.id != number
+    assert host.history.revision(new.id, 1).ops == [{"new": True}]
+    assert host.states.design_scenario(new.id).scenario_id == "small_batch"
+
+
+@pytest.mark.parametrize("files", [False, True], ids=["memory", "directory"])
+def test_competing_creation_publishes_only_the_winner(files, tmp_path):
+    docs = ThingStore(DirectoryStore(tmp_path) if files else LoggingStore())
+    host = DocumentHost(docs)
+    with pytest.raises(
+        Conflict, match="slug 'box' was taken while this design was made"
+    ):
+        with host.designs.creation(slug="box", title="Lost", meta={}) as (tx, ref):
+            host.history.record_save(ref.id, ops=[], tx=tx)
+            host.states.set_design_scenario(ref.id, "prototype", tx=tx)
+            winner = _new(DocumentHost(docs).designs, "box")
+    assert docs.names() == ["designs/box/design.json"]
+    assert host.designs.find("box").id == winner
+
+
 def test_a_mutation_keeps_the_tree_and_the_meta_together(designs: Any) -> None:
     ref_id = _saved(designs, "caster", SAMPLES["caster"])
     with designs.mutation(ref_id) as tx:
@@ -693,7 +826,9 @@ def test_what_the_document_store_refuses() -> None:
         with pytest.raises(BadInput, match="cannot name a folder"):
             _new(designs, slug)
         assert designs.find(slug) is None
-    assert designs.fills("load", "save", "mutation", "overview")
+    assert designs.fills(
+        "load", "save", "creation", "reference", "mutation", "overview"
+    )
     assert not designs.fills("completion_snapshot")
     with pytest.raises(NotSetUp, match="completion_snapshot is not set up"):
         designs.completion_snapshot(ref_id)

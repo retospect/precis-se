@@ -22,6 +22,7 @@ import psycopg
 import pytest
 
 from precis.dispatch import Hub
+from precis.errors import BadInput
 from precis.response import Response
 from precis_se import host, host_precis, persist
 from precis_se.host import Host, NotSetUp, host_of
@@ -509,6 +510,7 @@ BY_PERSIST = {
     ("designs", "completion_snapshot"),
 }
 BY_STATEMENT = {
+    ("designs", "creation"),
     ("designs", "keep_run"),
     ("records", "kind_of"),
     ("catalogue", "design_tree_finding"),
@@ -615,6 +617,25 @@ def test_design_module_operations_hand_on_the_store_and_arguments(
     assert not adapter.fills(name)
 
 
+def test_tag_shortcuts_check_both_lists_and_apply_in_their_own_transaction(monkeypatch):
+    store = Recorder()
+    links = host_of(store).links
+    for additions, removals in ((["OPEN:review", ""], []), (["OPEN:review"], [""])):
+        with pytest.raises(BadInput):
+            links.check_tags("se", tags=additions, untags=removals)
+    links.check_tags("se", tags=["OPEN:review"], untags=["OPEN:old"])
+    assert store.calls == []
+    apply = Mock(return_value=(1, 1))
+    monkeypatch.setattr(links._OPS["apply_tags"], apply)
+    assert links.apply_tags("se", 7, tags=["OPEN:review"], untags=["OPEN:old"]) == (
+        1,
+        1,
+    )
+    apply.assert_called_once_with(
+        store, "se", 7, tags=["OPEN:review"], untags=["OPEN:old"]
+    )
+
+
 def test_every_operation_of_the_tables_is_exercised() -> None:
     by_table = {
         (need, operation): target
@@ -624,13 +645,16 @@ def test_every_operation_of_the_tables_is_exercised() -> None:
     statements = {key for key, target in by_table.items() if target in ("pool", "tx")}
     assert statements == BY_PERSIST | BY_STATEMENT
     store_calls = {(row[0], row[1]) for row in HANDED_ON}
-    jobs_and_models = {
+    composed = {
+        ("designs", "reference"),
+        ("links", "check_tags"),
+        ("links", "apply_tags"),
         ("jobs", "queue"),
         ("jobs", "record"),
         ("models", "ask"),
         ("models", "embed"),
     }
-    assert store_calls == set(by_table) - statements - BY_MODULE - jobs_and_models
+    assert store_calls == set(by_table) - statements - BY_MODULE - composed
 
 
 def test_jobs_and_models_fill_what_the_handle_can_reach() -> None:

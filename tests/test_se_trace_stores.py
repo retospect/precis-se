@@ -241,7 +241,8 @@ def test_slug_reuse_keeps_traces_with_the_original_design(backend):
         assert docs.read_json(run)["trace"] == _run("build", 1)
 
 
-def test_trace_view_of_a_bound_block(backend):
+@pytest.mark.parametrize("creating", [False, True])
+def test_trace_view_of_a_bound_block(backend, creating):
     host, documents = backend
     slug = "completion-read"
     meta = {"generated": {"workspace": "wheel"}, "frames": {"earlier": 42}}
@@ -260,7 +261,6 @@ def test_trace_view_of_a_bound_block(backend):
         )
         host.structures = Mock()
         host.structures.load.return_value = (SimpleNamespace(atoms={}), {})
-    ref = _new(host.designs, "wheel")
     tree = _built(
         [
             _BUILD[0],
@@ -268,7 +268,18 @@ def test_trace_view_of_a_bound_block(backend):
             _POSE,
         ]
     )
-    host.designs.save(ref_id=ref, tree=tree, card_text="wheel")
+    if creating:
+        with host.designs.creation(slug="wheel", title="Wheel", meta={}) as (
+            tx,
+            design,
+        ):
+            host.designs.save(ref_id=design.id, tree=tree, card_text="wheel", tx=tx)
+            if documents is not None:
+                host.records.patch_meta.assert_not_called()
+        ref = host.designs.find("wheel").id
+    else:
+        ref = _new(host.designs, "wheel")
+        host.designs.save(ref_id=ref, tree=tree, card_text="wheel")
     patched = host.records.get("structure", slug).meta
     assert patched["generated"] == {
         "workspace": "wheel",

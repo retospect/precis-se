@@ -18,8 +18,8 @@ else in the package; their entry in ``_OPS`` is ``pool``.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from importlib import import_module
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -28,6 +28,8 @@ import psycopg
 from precis.design import history as design_history
 from precis.design import scenarios as design_scenarios
 from precis.design import states as block_states
+from precis.errors import NotFound
+from precis.store.types import Tag
 from precis_se import catalogue_sql, persist
 from precis_se.host import Answer, Host, NotSetUp, Queued, Tx
 
@@ -86,6 +88,8 @@ class _Designs(_Need):
         "newest": "list_refs",
         "create": "insert_ref",
         "stamp_meta": "stamp_ref_meta",
+        "creation": "tx",
+        "reference": "get_ref",
         "mutation": "tx",
         "load": "pool",
         "save": "tx",
@@ -104,6 +108,8 @@ class _Designs(_Need):
     }
 
     def _has(self, operation: str) -> bool:
+        if operation == "creation":
+            return super()._has("creation") and super()._has("create")
         return super()._has(operation) and (
             operation != "set_ray_digests" or persist.can_store_rays(self._store)
         )
@@ -126,6 +132,19 @@ class _Designs(_Need):
         return self._store.insert_ref(
             kind="se", slug=slug, title=title, meta=meta, **_given(conn=tx)
         )
+
+    @contextmanager
+    def creation(
+        self, *, slug: str, title: str, meta: dict[str, Any]
+    ) -> Iterator[tuple[Tx, Any]]:
+        with self._store.tx() as conn:
+            yield conn, self.create(slug=slug, title=title, meta=meta, tx=conn)
+
+    def reference(self, ref_id: int) -> dict[str, str | None]:
+        ref = self.find(ref_id, include_retired=True)
+        if ref is None or ref.slug is None:
+            raise NotFound(f"se design {ref_id} not found")
+        return {"path": f"designs/{ref.slug}/design.json", "revision": None}
 
     def stamp_meta(
         self, ref_id: int, updates: dict[str, Any], *, tx: Tx = _UNSET
@@ -797,6 +816,8 @@ class _Links(_Need):
         "neighbourhood": "neighbourhood",
         "tags": "tags_for",
         "add_tag": "add_tag",
+        "check_tags": "precis.store.types.Tag",
+        "apply_tags": "precis.utils.link_tag_ops.apply_tag_ops",
         "targets": "pool",
     }
 
@@ -820,6 +841,24 @@ class _Links(_Need):
 
     def tags(self, ref_id: int) -> list[Any]:
         return self._store.tags_for(ref_id)
+
+    def check_tags(
+        self, kind: str, *, tags: list[str] | None, untags: list[str] | None
+    ) -> None:
+        for value in [*(tags or []), *(untags or [])]:
+            Tag.parse_strict(value, kind=kind)
+
+    def apply_tags(
+        self,
+        kind: str,
+        ref_id: int,
+        *,
+        tags: list[str] | None,
+        untags: list[str] | None,
+    ) -> tuple[int, int]:
+        from precis.utils.link_tag_ops import apply_tag_ops
+
+        return apply_tag_ops(self._store, kind, ref_id, tags=tags, untags=untags)
 
     def add_tag(self, ref_id: int, tag: Any, *, set_by: str, tx: Tx = _UNSET) -> None:
         self._store.add_tag(ref_id, tag, set_by=set_by, **_given(conn=tx))

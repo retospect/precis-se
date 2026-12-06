@@ -1989,6 +1989,20 @@ def _load_run(store: Any, workspace: str, out_dir: str | Path) -> _LoadedRun:
     )
 
 
+def _add_fork_link(
+    store: Any, fork_id: int, origin_id: int, result: ImportResult
+) -> None:
+    try:
+        host_of(store).links.add(
+            src_ref_id=fork_id,
+            dst_ref_id=origin_id,
+            relation="derived-from",
+            set_by="workspace_import",
+        )
+    except Exception as exc:
+        result.findings.append(f"derived-from link not added: {exc}")
+
+
 def import_workspace_run(
     store: Any,
     *,
@@ -2004,26 +2018,31 @@ def import_workspace_run(
     target: str = "design",
     loaded: _LoadedRun | None = None,
     physics_solved: list[tuple[dict[str, float], dict[str, str]]] | None = None,
+    pending_fork_links: list[tuple[int, int]] | None = None,
 ) -> ImportResult:
     """Import one workspace run's ``out/`` tree into an se design.
 
     ``design`` is the linked design's slug; ``target='fork'`` imports into
     a copy ``<slug>--<run_job|workspace>`` linked ``derived-from`` instead.
-    Everything validates (manifest, caps, files, ops) before the single
-    ``tree_mutation`` transaction writes anything; a bad manifest or a bad
-    file refuses naming the key and writes nothing.
+    Manifest and file validation precede the writes. A fork saves its
+    origin and initial tree together. The import updates the target in a
+    design mutation and reports a failed fork link in its findings.
 
     A caller already inside a transaction passes ``loaded`` and
     ``physics_solved``, made before it opened one: a solve takes seconds
     and must not hold that transaction idle (:func:`import_workspace_op`).
+    It collects ``pending_fork_links`` to apply after its own commit.
     """
     run = loaded if loaded is not None else _load_run(store, workspace, out_dir)
     manifest_text, manifest, parsed = run.manifest_text, run.manifest, run.parsed
     trace, _tv, _site = run.trace, run.trace_view, run.site
-    findings, verified = run.findings, run.verified
     scenario_id = manifest["scenario"]
+    result = ImportResult(design_slug=design, trace=trace, run_ref=run_job)
+    result.findings.extend(run.findings)
+    result.verified.extend(run.verified)
 
-    ref = host_of(store).designs.find(design)
+    designs = host_of(store).designs
+    ref = designs.find(design)
     if ref is None:
         raise persist.design_not_found(store, design)
     # A fork's ref carries no workspace record, but its tree is a copy of
@@ -2032,31 +2051,32 @@ def import_workspace_run(
     source_physics = source_record.get("physics") or {}
     if target == "fork":
         fork_slug = f"{design}--{run_job if run_job is not None else workspace}"
-        with host_of(store).transaction() as conn:
-            fork_ref = host_of(store).designs.create(
-                slug=fork_slug,
-                title=f"{ref.title or design} (workspace {workspace} fork)",
-                meta={"description": f"workspace fork of {design}"},
-                tx=conn,
-            )
-            host_of(store).designs.save(
+        with designs.creation(
+            slug=fork_slug,
+            title=f"{ref.title or design} (workspace {workspace} fork)",
+            meta={
+                "description": f"workspace fork of {design}",
+                "forked_from": designs.reference(ref.id),
+            },
+        ) as (conn, fork_ref):
+            designs.save(
                 ref_id=fork_ref.id,
                 tree=persist.tree_from_json(
-                    persist.tree_to_json(host_of(store).designs.load(ref.id)),
+                    persist.tree_to_json(designs.load(ref.id)),
                     store=store,
                 ),
                 card_text=f"workspace fork of {design}",
                 tx=conn,
             )
-            host_of(store).links.add(
-                src_ref_id=fork_ref.id,
-                dst_ref_id=ref.id,
-                relation="derived-from",
-                set_by="workspace_import",
-                tx=conn,
-            )
+        fork_ref = designs.find(fork_slug)
+        if fork_ref is None:
+            raise persist.design_not_found(store, fork_slug)
+        if pending_fork_links is None:
+            _add_fork_link(store, fork_ref.id, ref.id, result)
+        else:
+            pending_fork_links.append((fork_ref.id, ref.id))
         ref = fork_ref
-        design = fork_slug
+        design = result.design_slug = fork_slug
     elif target != "design":
         raise BadInput(
             f"workspace import target must be 'design' or 'fork', got {target!r}",
@@ -2066,9 +2086,6 @@ def import_workspace_run(
     # The rays as the design stands BEFORE this import — a ray whose
     # events differ afterwards is ``ray.changed`` (slice 2r.2).
     rays_before = persist.observe_all_rays(store, int(ref.id))
-    result = ImportResult(design_slug=design, trace=trace, run_ref=run_job)
-    result.findings.extend(findings)
-    result.verified.extend(verified)
     block_entries = {e.name: e for e in manifest["blocks"]}
     inst_entries = {
         str(i["name"]): i
@@ -2080,8 +2097,8 @@ def import_workspace_run(
     if physics_solved is None:
         physics_solved = _solve_physics(store, int(ref.id), manifest["physics"], parsed)
 
-    with host_of(store).designs.mutation(ref.id) as conn:
-        tree = host_of(store).designs.load(ref.id)
+    with designs.mutation(ref.id) as conn:
+        tree = designs.load(ref.id, tx=conn)
         tree.own_slug = design
         tree.foreign = persist.foreign_resolver(store)
 
@@ -3497,6 +3514,7 @@ def import_workspace_op(store: Any, *, design: str, op: dict[str, Any]) -> str:
         solved = _solve_physics(
             store, int(ref.id), loaded.manifest["physics"], loaded.parsed
         )
+        pending_fork_links: list[tuple[int, int]] = []
         try:
             with host_of(store).atomic() as conn:
                 if files is not None:
@@ -3522,11 +3540,15 @@ def import_workspace_op(store: Any, *, design: str, op: dict[str, Any]) -> str:
                     target=target,
                     loaded=loaded,
                     physics_solved=solved,
+                    pending_fork_links=pending_fork_links,
                 )
                 if dry_run:
                     raise _DryRunDone
         except _DryRunDone:
             pass
+        else:
+            for fork_id, origin_id in pending_fork_links:
+                _add_fork_link(store, fork_id, origin_id, result)
     assert result is not None
     head = f"# se design '{result.design_slug}' — workspace {workspace!r} import" + (
         " — DRY RUN, nothing written" if dry_run else ""

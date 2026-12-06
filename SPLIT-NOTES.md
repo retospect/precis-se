@@ -73,11 +73,11 @@ pcb) and `precis_geom._board`.
 ## What the package asks of its host
 
 `precis_se.host` names what the package needs from outside itself: twelve
-needs, each a set of named operations, 101 in all.
+needs, each a set of named operations, 105 in all.
 
 | Need | What it is | Operations |
 |---|---|---|
-| `designs` | the package's own designs: the record of a design, its tree, its workspace import runs, a unit of work on one design, bindings across designs and ray digests | 19 |
+| `designs` | the package's own designs: the record of a design, its tree, its workspace import runs, a unit of work on one design, bindings across designs and ray digests | 21 |
 | `history` | revisions, checkpoints and branches of a design | 13 |
 | `states` | the states and transitions of a design's blocks, and its scenario | 13 |
 | `records` | things of other kinds, found by kind and slug or id | 10 |
@@ -85,15 +85,15 @@ needs, each a set of named operations, 101 in all.
 | `cad` | cad designs and the fields computed on them | 5 |
 | `catalogue` | components, boards, materials, measurands, findings of the design tree | 10 |
 | `hexfold` | catalogue rows keyed by environment | 3 |
-| `links` | links and tags between records | 7 |
+| `links` | links and tags between records | 9 |
 | `text` | chunks of text, search, drafts, the files of a workspace | 10 |
 | `jobs` | queue work or record a completed job | 2 |
 | `models` | ask a language model or embed a search query | 2 |
 
-Besides the needs a host gives units of work: `transaction()`, `atomic()`
-and `reading()`.
+Both stores offer `designs.creation` and `designs.mutation`. The SQL host
+also offers `transaction()`, `atomic()` and `reading()` across needs.
 
-The package calls `host_of(handle)` in 383 places across 50 modules. A
+The package calls `host_of(handle)` in 366 places across 50 modules. A
 `Host` passes through unchanged. The precis-mcp adapter wraps a store or,
 when given a hub, keeps the hub beside its store. Either handle can
 record a job and ask a language model. The hub is needed to queue a job
@@ -160,12 +160,21 @@ contract this package kept beside precis-pcb's is gone. Here it runs against the
 logging store used by the design tests. A store over database records can
 use the same interface by taking the revision from the content of each record.
 
-A new design is one unit: the index, the retired design of the slug moved
-aside, the design. The index goes first because it hands out the ids: on
-a directory, where a unit is made file by file, a process that dies in
-between leaves an id that no design has, and not a design whose id is
-handed out again. The slug of a design names a folder, so it is one
-lower-case segment and not `index.json`.
+`designs.creation` writes a new design, its first tree, and everything
+staged with its token in one unit. On documents, the apply also moves any
+retired holder of the slug and its side files aside. Each write expects
+the revision it replaces. The index reserves any new block uids before
+the tree is published. A competing claim on the slug raises `Conflict`
+and discards the staged writes. The slug is one lower-case folder segment,
+with `by-id` and `index.json` reserved.
+
+Inside creation the record has a provisional number on documents. After
+the unit, put, pin and the workspace fork look up the assigned number with
+`designs.find(slug)`. Put checks tags and untags before writing the design,
+then applies them through the host. A workspace fork keeps its origin in
+`meta.forked_from`, with the source design's path and revision (null on
+SQL). The host adds the `derived-from` link after commit. If tagging or
+linking fails, the answer names the missing change and the design stays saved.
 
 `DocumentHost` also fills `history` and `states`. Both share the unit of
 work of one design. Under `designs/<slug>/` the store writes the
@@ -412,10 +421,10 @@ handler that reads only a tree fails the test.
 
 ### What is left before the package runs without precis-mcp
 
-- **Functions of precis-mcp that take the handle.** 33 calls give the
-  handle to 18 functions that have no operation in `precis_se.host`.
-  Of these calls, 16 find a record by what a caller wrote, four handle
-  links, tags and placement, one yields a job claim, and 12 do other work.
+- **Functions of precis-mcp that take the handle.** 32 calls give the
+  handle to 17 functions that have no operation in `precis_se.host`.
+  Of these calls, 16 find a record by what a caller wrote, three handle
+  links and placement, one yields a job claim, and 12 do other work.
   The table `HANDED_ON` in `tests/test_se_host_routing.py` counts each
   one and fails when a count changes.
 - **What goes around the handle.** The hub is still named in four modules
@@ -432,10 +441,10 @@ handler that reads only a tree fails the test.
 - **A host of documents keeps designs, history, states and the hexfold catalogue.** `DocumentHost`
   fills `designs` apart from the completion snapshot, and all 13 operations
   of each of `history` and `states`. It fills all three operations of `hexfold`.
-  Its mutation covers a design, its history, its traces, the states of its
-  blocks and its scenario.
-  The handler still needs a host-wide `transaction` and other needs such
-  as `records`. Where the SQL side raises an error class of the database
+  Its creation and mutation units cover the design, its history, its traces,
+  the states of its blocks and its scenario. Other operations, such as a
+  workspace import with code files, still use host-wide units and `records`.
+  Where the SQL side raises an error class of the database
   driver for a caller's mistake (a design or a parent that does not exist,
   an envelope revision copied twice), the document side raises the same
   class, so a caller that catches it works on either; the classes become

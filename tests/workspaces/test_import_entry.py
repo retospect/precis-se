@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp_dispatch_store import DirectoryStore
 
 from precis.dispatch import Hub
 from precis.errors import BadInput, NotFound, Unsupported
@@ -28,9 +29,13 @@ from precis.ingest import pdf_upload
 from precis.mcpd.verbcall import render_verb
 from precis.store import Store
 from precis_se import persist, workspace_import
+from precis_se.design_documents import DocumentHost
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.workspace_import import MAX_WS_FILES, import_workspace_run
+from tests._documents import LoggingStore
 from tests._host import host_path
+from tests._things import ThingStore
 
 DATA = Path(__file__).resolve().parent / "data"
 FIXTURE = DATA / "two_blocks" / "out"
@@ -139,6 +144,51 @@ def test_foreign_blocks_refused_and_fork_is_the_escape(store: Store) -> None:
     assert fork_ref is not None
     fork_tree = persist.load_tree(store, fork_ref.id)
     assert {"hand_made", "p", "plate", "pin"} <= set(fork_tree.blocks)
+
+
+@pytest.mark.parametrize("files", [False, True], ids=["memory", "directory"])
+def test_document_fork_returns_the_source_revision_and_missing_link(files, tmp_path):
+    document_dir = tmp_path / "documents"
+    document_dir.mkdir()
+    backend = DirectoryStore(document_dir) if files else LoggingStore()
+    host = DocumentHost(ThingStore(backend))
+    origin = host.designs.create(slug="box", title="Box", meta={})
+    reference = host.designs.reference(origin.id)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "manifest.json").write_text(
+        json.dumps({"schema": 1, "blocks": []}), encoding="utf-8"
+    )
+    result = import_workspace_run(
+        host, workspace="trial", design="box", out_dir=out, target="fork"
+    )
+    fork = host.designs.find(result.design_slug)
+    assert fork.id != origin.id and fork.meta["forked_from"] == reference
+    assert "derived-from link not added: " in result.echo()
+    assert "trial" in fork.meta["workspaces"]
+
+
+def test_failed_fork_link_keeps_origin_and_imported_tree(store, monkeypatch):
+    se = _se(store)
+    _design(se)
+    links = type(host_of(store).links)
+    add = links.add
+
+    def fail_fork_link(self, **link):
+        if link["relation"] == "derived-from":
+            raise RuntimeError("link index unavailable")
+        return add(self, **link)
+
+    monkeypatch.setattr(links, "add", fail_fork_link)
+    reply = se.edit(id="ws-op", ops=[_op(target="fork")])
+    assert "derived-from link not added: link index unavailable" in reply.body
+    fork = host_of(store).designs.find("ws-op--hcol-op")
+    assert fork.meta["forked_from"] == {
+        "path": "designs/ws-op/design.json",
+        "revision": None,
+    }
+    assert {"p", "plate", "pin"} <= set(persist.load_tree(store, fork.id).blocks)
+    assert not host_of(store).links.of(fork.id, relation="derived-from")
 
 
 def test_reimport_after_import_is_allowed(store: Store) -> None:

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Put, pin and workspace forks now save a new design and its staged tree,
+history and states together. Put checks tags before saving and reports any
+tag write that fails afterwards. Workspace forks keep the source design's
+path and revision in `meta.forked_from` and report a missing `derived-from`
+link if the host cannot add it after commit.
+
 Document hosts now assign design numbers and index searchable design cards.
 Version 2 design documents keep a stable identity across saves. Reusing a
 slug moves its retired owner and history to an identity-based path. Branches

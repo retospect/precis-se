@@ -2079,22 +2079,26 @@ def patch_op_records(
     *,
     tx: Any,
 ) -> None:
-    trace_ref = {"run_job": ref_id, "root": OP_TRACE_ROOT}
     for node, fid in op_frame_targets(tree, new_frames):
-        try:
-            bref = records.get(node.bound_kind, node.bound)
-        except Exception:
-            continue
-        if bref is None:
-            continue
-        meta = dict(bref.meta or {})
-        frames_map = dict(meta.get("frames") or {})
-        frames_map[node.name] = fid
-        gen = dict(meta.get("generated") or {})
-        gen["trace"] = dict(trace_ref)
-        records.patch_meta(
-            int(bref.id), {"frames": frames_map, "generated": gen}, tx=tx
-        )
+        patch_op_record(records, ref_id, node, fid, tx=tx)
+
+
+def patch_op_record(
+    records: Records, ref_id: int, node: SeBlock, fid: int, *, tx: Any
+) -> None:
+    """Point the bound record back to its block's frame on the numbered design."""
+    try:
+        bref = records.get(node.bound_kind, node.bound)
+    except Exception:
+        return
+    if bref is None:
+        return
+    meta = dict(bref.meta or {})
+    frames_map = dict(meta.get("frames") or {})
+    frames_map[node.name] = fid
+    gen = dict(meta.get("generated") or {})
+    gen["trace"] = {"run_job": ref_id, "root": OP_TRACE_ROOT}
+    records.patch_meta(int(bref.id), {"frames": frames_map, "generated": gen}, tx=tx)
 
 
 def _flush_op_trace(store: Any, c: Any, ref_id: int, tree: SeTree) -> None:
@@ -2232,11 +2236,12 @@ def reobserve_after_rebuild(
     from precis_se import rays as se_rays
 
     lines: list[str] = []
-    if not can_store_rays(store):
+    designs = host_of(store).designs
+    if not designs.fills("set_ray_digests"):
         return lines
-    with tree_mutation(store, int(ref_id)) as conn:
-        tree = load_tree(store, int(ref_id), conn=conn)
-        ref = host_of(store).designs.find(int(ref_id), tx=conn)
+    with designs.mutation(ref_id) as conn:
+        tree = designs.load(ref_id, tx=conn)
+        ref = designs.find(ref_id, tx=conn)
         slug = str(ref.slug) if ref is not None else ""
         for block, spec in se_rays.all_rays(tree):
             try:
@@ -2257,8 +2262,8 @@ def reobserve_after_rebuild(
                 lines.append("  after:")
                 lines.extend(f"  {ln}" for ln in se_rays.hit_lines(obs))
             se_rays.push_digest(spec, dg)
-            set_ray_digests(
-                ref_id, block=block, ray=spec.name, digests=spec.digests, conn=conn
+            designs.set_ray_digests(
+                ref_id, block=block, ray=spec.name, digests=spec.digests, tx=conn
             )
     return lines
 

@@ -19,6 +19,7 @@ import json
 from typing import Any
 
 import pytest
+from mcp_dispatch_store import DirectoryStore
 
 from precis.design import history
 from precis.design import scenarios as design_scenarios
@@ -27,9 +28,13 @@ from precis.dispatch import Hub
 from precis.errors import BadInput, NotFound
 from precis.store import Store
 from precis_se import persist
+from precis_se.design_documents import DocumentHost
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree
 from precis_se.validate import ValidationIssue
+from tests._documents import LoggingStore
+from tests._things import ThingStore
 
 _CASTER = json.dumps(
     {
@@ -278,6 +283,45 @@ def test_pin_returns_a_branch_result_and_keeps_both_designs_live(
     )
     # The branch's own history starts at the pin.
     assert len(history.list_revisions(store, branch_id)) == 1
+
+
+@pytest.mark.parametrize("files", [False, True], ids=["memory", "directory"])
+def test_put_and_pin_render_with_the_host_numbers(files, tmp_path, monkeypatch):
+    docs = ThingStore(DirectoryStore(tmp_path) if files else LoggingStore())
+    host = DocumentHost(docs)
+    handler = SeHandler(hub=Hub(store=host))
+    synced = []
+
+    def sync(store, ref_id, tree):
+        assert docs.thing(tree.own_slug) == ref_id
+        synced.append(ref_id)
+
+    monkeypatch.setattr(persist, "sync_realized_by", sync)
+    assert "caster1' created" in handler.put(id="caster1", text=_CASTER).body
+    reply = _pin_axle(handler)
+    parent = docs.thing("caster1")
+    child = docs.thing("caster1-axle")
+    assert synced == [parent, child]
+    assert f"branch #{child}" in reply
+    assert host.history.get_branch(child).parent_ref_id == parent
+
+
+def test_failed_pin_discards_the_branch_and_its_first_save(handler, store, monkeypatch):
+    handler.put(id="caster1", text=_CASTER)
+    host = host_of(store)
+
+    def fail(self, ref_id, *, tx, **kwargs):
+        assert host.history.revision(ref_id, 1, tx=tx) is not None
+        raise RuntimeError("branch write failed")
+
+    monkeypatch.setattr(type(host.history), "record_branch", fail)
+    with pytest.raises(RuntimeError, match="branch write failed"):
+        _pin_axle(handler)
+    assert host.designs.find("caster1-axle", include_retired=True) is None
+    assert set(host.designs.load(host.designs.find("caster1").id).blocks) == {
+        "fork",
+        "hub",
+    }
 
 
 def test_pin_carries_scenario_revisions_and_states_to_the_branch(

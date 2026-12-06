@@ -21,6 +21,7 @@ from precis_se import drc as se_drc
 from precis_se import fret, persist
 from precis_se import joints as se_joints
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.measures import MeasureSpec, stackup
 from precis_se.ops import OpError, SeTree, apply_ops, effective_envelope
 from precis_se.tree_views import _render_tree
@@ -111,6 +112,45 @@ def test_empty_design_reads_as_unfilled(handler: SeHandler) -> None:
     handler.put(id="blank1", text="{}")
     toc = handler.get(id="blank1")
     assert "unfilled" in toc.body
+
+
+@pytest.mark.parametrize("argument", ["tags", "untags"])
+def test_put_refuses_a_bad_tag_before_creation(handler, store, monkeypatch, argument):
+    designs = host_of(store).designs
+
+    def unexpected_creation(*args, **kwargs):
+        pytest.fail("put started creation before checking tags")
+
+    monkeypatch.setattr(type(designs), "creation", unexpected_creation)
+    with pytest.raises(BadInput, match="invalid STATUS value"):
+        handler.put(
+            id="tagged",
+            text=_CASTER,
+            **{argument: ["OPEN:review", "STATUS:not-a-status"]},
+        )
+    assert designs.find("tagged", include_retired=True) is None
+
+
+def test_put_reports_tag_failure_after_saving_the_design(handler, store, monkeypatch):
+    host = host_of(store)
+
+    def fail(self, kind, ref_id, *, tags, untags):
+        assert host.designs.find("tagged").id == ref_id
+        raise RuntimeError("tag service unavailable")
+
+    monkeypatch.setattr(type(host.links), "apply_tags", fail)
+    reply = handler.put(
+        id="tagged", text=_CASTER, tags=["OPEN:review"], untags=["OPEN:old"]
+    )
+    assert "se design 'tagged' created" in reply.body
+    assert "tags not applied: tag service unavailable" in reply.body
+    assert "requested additions: OPEN:review" in reply.body
+    assert "requested removals: OPEN:old" in reply.body
+    assert set(host.designs.load(host.designs.find("tagged").id).blocks) == {
+        "fork",
+        "hub",
+        "cap",
+    }
 
 
 # ── put: title-derived slug (gr503029) ────────────────────────────────

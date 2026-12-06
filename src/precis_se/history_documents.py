@@ -14,7 +14,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from mcp_dispatch_store import DocumentMissing, Write
+from mcp_dispatch_store import DocumentMissing, Write, revision_of
 from psycopg.errors import ForeignKeyViolation, UniqueViolation
 
 from precis.design.history import Branch, Checkpoint, Revision
@@ -310,7 +310,11 @@ class DocumentHistory:
             parent = None
             parent_identity = None
             if parent_ref_id is not None:
-                slug = unit.documents.slug_of(parent_ref_id)
+                slug = (
+                    unit.kept.body["slug"]
+                    if parent_ref_id == ref_id and unit.kept
+                    else unit.documents.slug_of(parent_ref_id)
+                )
                 if slug is None:
                     raise ForeignKeyViolation(
                         f"parent design {parent_ref_id} not found"
@@ -318,7 +322,11 @@ class DocumentHistory:
                 path = self.designs._design_path(slug)
                 if parent_ref_id == ref_id:
                     assert unit.kept is not None
-                    revision = unit.kept.revision
+                    revision = (
+                        revision_of(unit.kept.body)
+                        if unit.creating
+                        else unit.kept.revision
+                    )
                     parent_identity = unit.kept.body.get("identity")
                 else:
                     if tx is None:
@@ -372,7 +380,11 @@ class DocumentHistory:
         slug = self.designs.namespace.design_of(path)
         if slug is None or path != self.designs._design_path(slug):
             return None
-        number = self.designs._documents.thing(slug)
+        number = (
+            tx.ref_id
+            if tx and tx.kept and tx.kept.path == path
+            else self.designs._documents.thing(slug)
+        )
         if number is None:
             return None
         owner = self.designs._view(number, tx)
@@ -426,7 +438,11 @@ class DocumentHistory:
             slug = namespace.design_of(name)
             if slug is None or name != f"{namespace.prefix}/{slug}/history.json":
                 continue
-            number = self.designs._documents.thing(slug)
+            number = (
+                tx.ref_id
+                if tx and tx.kept and tx.kept.body["slug"] == slug
+                else self.designs._documents.thing(slug)
+            )
             if number is None:
                 continue
             branch = self.get_branch(number, tx=tx)

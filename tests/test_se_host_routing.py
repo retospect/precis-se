@@ -87,7 +87,6 @@ HANDED_ON: dict[str, int] = {
     "precis.handlers._links_render.render_links_view": 1,
     "precis.handlers._placement.place_ref": 1,
     "precis.utils.link_tag_ops.apply_link_ops": 1,
-    "precis.utils.link_tag_ops.apply_tag_ops": 1,
     # jobs
     "precis.workers.executors._common.yield_claim": 1,
     # the rest (resolve_edge is given a catalogue in memory, NOT_A_STORE
@@ -104,11 +103,12 @@ HANDED_ON: dict[str, int] = {
 }
 
 
-#: Adapter targets reached through the hub or the router without passing a store.
+#: Adapter targets called without passing a store.
 WITHOUT_STORE = {
     "hub.sibling('job').put",
     "precis.utils.llm.router.route",
     "precis.utils.embed_query.embed_query",
+    "precis.store.types.Tag",
 }
 
 

@@ -99,6 +99,7 @@ import re
 import tempfile
 import time
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import replace
 from datetime import UTC
 from pathlib import Path
@@ -1087,7 +1088,11 @@ class SeHandler(Handler):
         # THIS call's own render — put is a full replace, so an absent key
         # drops a prior sticky pref just like ``description`` does.
         call_pref = parse_prefunits(payload.get("prefunits"), arg_name="prefunits")
-        existing = host_of(self.store).designs.find(slug)
+        host = host_of(self.store)
+        designs = host.designs
+        if tags or untags:
+            host.links.check_tags("se", tags=tags, untags=untags)
+        existing = designs.find(slug)
         if not ops and existing is not None:
             _refuse_empty_replace(self.store, existing, slug)
         tree = SeTree()
@@ -1117,35 +1122,21 @@ class SeHandler(Handler):
             meta["flatpack"] = existing.meta["flatpack"]
         if call_pref:
             meta["prefunits"] = dict(call_pref)
-        # A replace is a whole-tree write: serialize it against every other
-        # load->mutate->save of this design (persist.tree_mutation — an edit,
-        # or the se_simp job binding its result). A brand-new slug has no
-        # ref to lock on yet and nothing stored to race with.
-        lock = (
-            host_of(self.store).transaction()
-            if existing is None
-            else host_of(self.store).designs.mutation(existing.id)
-        )
         envelopes_before: dict[int, tuple[str, str | None]] = {}
-        with lock as conn:
+        with ExitStack() as unit:
             if existing is None:
-                ref = host_of(self.store).designs.create(
-                    slug=slug, title=ttl, meta=meta, tx=conn
+                conn, ref = unit.enter_context(
+                    designs.creation(slug=slug, title=ttl, meta=meta)
                 )
-                created = True
             else:
                 ref = existing
+                conn = unit.enter_context(designs.mutation(ref.id))
                 # A replace keeps a block's uid by label (persist._assign_uids),
                 # so the stored tree is the before-picture its tightenings
                 # are measured against.
-                envelopes_before = _envelope_marks(
-                    host_of(self.store).designs.load(ref.id, tx=conn)
-                )
-                host_of(self.store).designs.set_header(
-                    ref.id, title=ttl, meta=meta, tx=conn
-                )
-                created = False
-            host_of(self.store).designs.save(
+                envelopes_before = _envelope_marks(designs.load(ref.id, tx=conn))
+                designs.set_header(ref.id, title=ttl, meta=meta, tx=conn)
+            designs.save(
                 ref_id=ref.id,
                 tree=tree,
                 card_text=_card_text(ttl, description, tree),
@@ -1165,24 +1156,28 @@ class SeHandler(Handler):
                 # put replaces the block tree, and the scenario is not part
                 # of it (design-state-core.md item 3: a design references
                 # one scenario).
-                host_of(self.store).states.set_design_scenario(
+                host.states.set_design_scenario(
                     ref.id, scenario_id, set_by="se.put", tx=conn
                 )
-            tag_counts: tuple[int, int] | None = None
-            if tags or untags:
-                # D3 shortcut, the same door the tag verb uses — inside
-                # the design's own write transaction so a bad tag rolls
-                # the whole put back (gr495400: tag support for se).
-                from precis.utils.link_tag_ops import apply_tag_ops
-
-                tag_counts = apply_tag_ops(
-                    self.store, "se", ref.id, tags=tags, untags=untags, conn=conn
+        if existing is None:
+            ref = designs.find(slug)
+            if ref is None:
+                raise persist.design_not_found(self.store, slug)
+        tag_note = ""
+        if tags or untags:
+            try:
+                added, removed = host.links.apply_tags(
+                    "se", ref.id, tags=tags, untags=untags
                 )
-        # After the tx, not inside it: the projection is derived, and a
-        # link-sync hiccup must not roll back a saved design (cad's sync
-        # sits outside its write for the same reason).
+                tag_note = f"\n\ntags: +{added}, -{removed}"
+            except Exception as exc:
+                tag_note = f"\n\ntags not applied: {exc}"
+                if tags:
+                    tag_note += "\nrequested additions: " + ", ".join(tags)
+                if untags:
+                    tag_note += "\nrequested removals: " + ", ".join(untags)
         persist.sync_realized_by(self.store, ref.id, tree)
-        verb = "created" if created else "replaced"
+        verb = "created" if existing is None else "replaced"
         with prefunits_scope(call_pref), sticky_prefunits_scope(call_pref):
             body = f"# se design '{slug}' {verb}\n\n" + _render_tree(
                 tree, ttl, description
@@ -1195,9 +1190,7 @@ class SeHandler(Handler):
             if pending_jobs:
                 body += "\n\n" + self._run_pending(ref, tree, pending_jobs)
             body += "\n\n" + self._reply_digest(tree, ref.id)
-        if tag_counts is not None:
-            body += f"\n\ntags: +{tag_counts[0]}, -{tag_counts[1]}"
-        return Response(body=body)
+        return Response(body=body + tag_note)
 
     # ── edit ─────────────────────────────────────────────────────────
     def edit(
@@ -1665,12 +1658,13 @@ class SeHandler(Handler):
                 f"pin's 'ops' cannot carry a {door_hit} op — run it "
                 "on the branch design after the pin lands"
             )
-        if host_of(self.store).designs.find(new_slug) is not None:
+        designs = host_of(self.store).designs
+        if designs.find(new_slug) is not None:
             raise BadInput(
                 f"se design {new_slug!r} already exists — a pin never overwrites; "
                 "choose a new 'as' slug"
             )
-        parent_tree = host_of(self.store).designs.load(ref.id)
+        parent_tree = designs.load(ref.id)
         parent_headline = self._headline(parent_tree, ref.id)
         tree = persist.tree_from_json(
             persist.tree_to_json(parent_tree), store=self.store
@@ -1700,11 +1694,8 @@ class SeHandler(Handler):
         title = str(op.get("title") or "").strip() or new_slug
         parent_branch = host_of(self.store).history.get_branch(ref.id)
         parent_branch_id = parent_branch.id if parent_branch else None
-        with host_of(self.store).transaction() as conn:
-            new_ref = host_of(self.store).designs.create(
-                slug=new_slug, title=title, meta=meta, tx=conn
-            )
-            host_of(self.store).designs.save(
+        with designs.creation(slug=new_slug, title=title, meta=meta) as (conn, new_ref):
+            designs.save(
                 ref_id=new_ref.id,
                 tree=tree,
                 card_text=_card_text(title, description, tree),
@@ -1733,6 +1724,9 @@ class SeHandler(Handler):
                 set_by="se.pin",
                 tx=conn,
             )
+        new_ref = designs.find(new_slug)
+        if new_ref is None:
+            raise persist.design_not_found(self.store, new_slug)
         persist.sync_realized_by(self.store, new_ref.id, tree)
         # The headline needs the committed branch (validate reads over the
         # store's own connections), so the ledger row is completed after.
