@@ -2268,6 +2268,11 @@
    "test_saves_and_checkpoints"
   ]
  },
+ "tests/test_se_host.py": {
+  "kernel": [
+   "test_keep_run_writes_the_import_chunks_on_one_connection"
+  ]
+ },
  "tests/test_se_insertion_path.py": {
   "kernel": [
    "TestAncestors::test_a_bound_parent_is_material_too",
@@ -3538,6 +3543,28 @@
    "TestContainerIsNotAnObstacle::test_the_enclosing_root_envelope_does_not_block_the_driver",
    "TestGeometry::test_a_screw_in_open_air_is_driven_with_the_preferred_tool",
    "TestGeometry::test_walls_closer_than_the_sweep_rule_out_the_key"
+  ]
+ },
+ "tests/test_se_trace_stores.py": {
+  "host": [
+   "test_a_run_kept_under_the_designs_own_number_is_the_designs",
+   "test_a_save_in_the_unit_of_another_design_goes_out_on_its_own",
+   "test_append_order_when_the_clock_stands_still",
+   "test_import_traces_by_job_root_and_time",
+   "test_keep_run_shares_the_design_mutation",
+   "test_op_trace_continues_across_saves",
+   "test_slug_reuse_keeps_traces_with_the_original_design",
+   "test_trace_view_of_a_bound_block"
+  ],
+  "kernel": [
+   "test_a_run_kept_under_the_designs_own_number_is_the_designs",
+   "test_a_save_in_the_unit_of_another_design_goes_out_on_its_own",
+   "test_append_order_when_the_clock_stands_still",
+   "test_import_traces_by_job_root_and_time",
+   "test_keep_run_shares_the_design_mutation",
+   "test_op_trace_continues_across_saves",
+   "test_slug_reuse_keeps_traces_with_the_original_design",
+   "test_trace_view_of_a_bound_block"
   ]
  },
  "tests/test_se_tunnel_reservoirs.py": {

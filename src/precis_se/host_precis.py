@@ -87,6 +87,7 @@ class _Designs(_Need):
         "mutation": "tx",
         "load": "pool",
         "save": "tx",
+        "keep_run": "tx",
         "retire": "tx",
         "provenance": "pool",
         "header": "pool",
@@ -141,6 +142,45 @@ class _Designs(_Need):
             card_text=card_text,
             **_given(conn=tx),
         )
+
+    def keep_run(
+        self,
+        ref_id: int,
+        *,
+        workspace: str,
+        manifest: str,
+        trace: dict[str, Any] | None,
+        truncated: bool = False,
+        run_job: int | None = None,
+        tx: Tx | None = None,
+    ) -> None:
+        from precis.store.types import ChunkInsert
+        from precis_geom import trace_schema
+
+        home = run_job if run_job is not None else ref_id
+        text = _Text(self._store)
+        with nullcontext(tx) if tx is not None else self._store.tx() as conn:
+            first = text.next_ord(home, tx=conn)
+            chunks = [
+                ChunkInsert(
+                    ord=first,
+                    text=manifest,
+                    meta={"chunk_kind": "ws_manifest", "workspace": workspace},
+                )
+            ]
+            if trace is not None:
+                chunks.append(
+                    ChunkInsert(
+                        ord=first + 1,
+                        text=trace_schema.dumps(trace),
+                        meta={
+                            "chunk_kind": "ws_trace",
+                            "workspace": workspace,
+                            "truncated": truncated,
+                        },
+                    )
+                )
+            text.insert_chunks(home, chunks, tx=conn)
 
     def retire(self, ref_id: int) -> tuple[int, list[str], dict[str, str]]:
         return persist.retire_design(self._store, ref_id)

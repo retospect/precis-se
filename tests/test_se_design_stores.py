@@ -604,7 +604,11 @@ def test_a_design_is_one_document_beside_the_index() -> None:
     documents = LoggingStore()
     designs = DocumentHost(documents).designs
     ref_id = _saved(designs, "caster", SAMPLES["caster"])
-    assert documents.names() == ["designs/caster/design.json", "designs/index.json"]
+    assert documents.names() == [
+        "designs/caster/design.json",
+        "designs/caster/traces/op.json",
+        "designs/index.json",
+    ]
 
     index = documents.read("designs/index.json").json
     assert index["folders"] == {str(ref_id): "caster"}
@@ -685,6 +689,7 @@ def test_a_retired_design_keeps_the_tree_it_had() -> None:
     assert documents.names("designs/caster/") == [
         "designs/caster/design.json",
         f"designs/caster/retired-{first}.json",
+        f"designs/caster/retired-{first}/traces/op.json",
     ]
     assert documents.read("designs/caster/design.json").json["id"] == second
     aside = documents.read(f"designs/caster/retired-{first}.json").json

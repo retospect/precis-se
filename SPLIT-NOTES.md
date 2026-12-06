@@ -73,11 +73,11 @@ pcb) and `precis_geom._board`.
 ## What the package asks of its host
 
 `precis_se.host` names what the package needs from outside itself: nine
-needs, each a set of named operations, 91 in all.
+needs, each a set of named operations, 92 in all.
 
 | Need | What it is | Operations |
 |---|---|---|
-| `designs` | the package's own designs: the record of a design, its tree, a unit of work on one design | 16 |
+| `designs` | the package's own designs: the record of a design, its tree, its workspace import runs, a unit of work on one design | 17 |
 | `history` | revisions, checkpoints and branches of a design | 13 |
 | `states` | the states and transitions of a design's blocks, and its scenario | 13 |
 | `records` | things of other kinds, found by kind and slug or id | 10 |
@@ -97,7 +97,7 @@ after the call; the handler queues through the hub of precis-mcp) and
 and the vector of a search query, from the embedder of the hub).
 
 The code still holds the handle it is given, which under precis-mcp is a
-store. It calls `host_of(handle)` in 376 places across 50 modules.
+store. It calls `host_of(handle)` in 374 places across 50 modules.
 `host_of` hands a `Host` back unchanged and wraps anything else in
 the adapter, `precis_se.host_precis`. The adapter is the one module that
 names what a precis-mcp store can do. A need that a host does not fill
@@ -182,6 +182,14 @@ content first, then the documents that name it.
   keep their timestamps. The branch's own save history starts empty.
   A branch that already has states or a scenario of its own refuses the
   copy; the SQL side adds the rows that do not collide.
+- `traces/op.json` holds the frames minted by ops. A save with new frames
+  extends this trace in the same unit as `design.json`.
+- `traces/runs/<N>.json` holds the manifest and optional trace of one
+  workspace import. Runs count up from 1. A job's trace is read through
+  the design that kept the run; the SQL side keeps it on the job's record,
+  where any design finds it. The record of a bound structure or cad design
+  learns which op frame last wrote its block only where the host keeps
+  records.
 - `states.json` holds `format` (1), `blocks` by uid and the design's
   `scenario` or null. Each block holds its declared states in name order,
   its directed transitions in endpoint and driver order, and its current
@@ -206,7 +214,7 @@ different trees and the first tree was never stored, the unit is refused.
 Named checkpoints on documents reserve the positive `rev-N` labels
 that the handler already reserves for saves.
 
-When a retired design gives up its slug, its history and states move
+When a retired design gives up its slug, its history, states and traces move
 beside its retired record under `retired-<id>/`. The saved states of the
 tree stay under their original document name. A branch whose parent was
 a later owner of a slug also records which occurrence of the slug it meant.
@@ -221,7 +229,7 @@ numbers are floats) is `persist.saved_json`; the rule by which a block
 keeps or gets its uid is `persist.assign_uids`. Both stores use the two.
 
 The docstring of `precis_se.design_documents` lists where the document
-store differs and what it does not keep: the op trace, the uid of a block
+store differs and what it does not keep: the uid of a block
 of another design that a template names, a search index, the completion
 snapshot, the retiring of structures, and a unit of work over more than one
 design.
@@ -353,7 +361,7 @@ handler that reads only a tree fails the test.
 - **A host of documents keeps designs, their history and their states.** `DocumentHost`
   fills `designs` apart from the completion snapshot, and all 13 operations
   of each of `history` and `states`. Its mutation covers a design, its
-  history, the states of its blocks and its scenario.
+  history, its traces, the states of its blocks and its scenario.
   The handler still needs a host-wide `transaction` and other needs such
   as `records`. Where the SQL side raises an error class of the database
   driver for a caller's mistake (a design or a parent that does not exist,

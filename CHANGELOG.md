@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+A document host now saves a design's op trace with its tree. Each
+workspace import keeps its manifest and optional trace together, including
+imports run by a job. A loaded design resolves both kinds of trace.
+The new operation, `designs.keep_run`, brings the host total to 92.
+
 A document host now keeps a design's block states, transitions, current
 states and scenario in `states.json`. They can be written in the same unit
 as the design. A branch copies them and reports how many it copied. The

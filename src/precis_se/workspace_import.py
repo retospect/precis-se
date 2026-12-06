@@ -2886,36 +2886,17 @@ def import_workspace_run(
             },
             tx=conn,
         )
-        # trace.json + manifest stored once on the run job (design ref when
-        # the import ran without a job — slice 0's containerless path).
-        home = run_job if run_job is not None else ref.id
-        ord_next = host_of(store).text.next_ord(home, tx=conn)
-        chunks = [
-            ChunkInsert(
-                ord=ord_next,
-                text=manifest_text,
-                meta={"chunk_kind": "ws_manifest", "workspace": workspace},
-            )
-        ]
-        if trace is not None:
-            chunks.append(
-                ChunkInsert(
-                    ord=ord_next + 1,
-                    text=trace_schema.dumps(
-                        {
-                            "schema": trace.schema,
-                            "run": trace.run,
-                            "frames": trace.frames,
-                        }
-                    ),
-                    meta={
-                        "chunk_kind": "ws_trace",
-                        "workspace": workspace,
-                        "truncated": trace.truncated,
-                    },
-                )
-            )
-        host_of(store).text.insert_chunks(home, chunks, tx=conn)
+        host_of(store).designs.keep_run(
+            ref.id,
+            workspace=workspace,
+            manifest=manifest_text,
+            trace={"schema": trace.schema, "run": trace.run, "frames": trace.frames}
+            if trace is not None
+            else None,
+            truncated=trace.truncated if trace is not None else False,
+            run_job=run_job,
+            tx=conn,
+        )
 
     persist.sync_realized_by(store, ref.id, tree)
     # Every import re-observes; the comparison needs the committed

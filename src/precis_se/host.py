@@ -159,6 +159,20 @@ class Designs(Need, Protocol):
         uid it was saved under."""
         ...
 
+    def keep_run(
+        self,
+        ref_id: int,
+        *,
+        workspace: str,
+        manifest: str,
+        trace: dict[str, Any] | None,
+        truncated: bool = False,
+        run_job: int | None = None,
+        tx: Tx | None = None,
+    ) -> None:
+        """Keep the manifest and optional trace of one workspace import."""
+        ...
+
     def retire(self, ref_id: int) -> tuple[int, list[str], dict[str, str]]:
         """Retire a design and the structures only it binds. Returns the
         number of blocks retired, the slugs of the structures retired with

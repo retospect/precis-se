@@ -497,6 +497,7 @@ BY_PERSIST = {
     ("designs", "completion_snapshot"),
 }
 BY_STATEMENT = {
+    ("designs", "keep_run"),
     ("records", "kind_of"),
     ("catalogue", "design_tree_finding"),
     ("links", "targets"),
@@ -739,6 +740,40 @@ class Pooled:
     def connection(self) -> Any:
         self.lent += 1
         yield self.conn
+
+
+@pytest.mark.parametrize("with_job", [False, True])
+def test_keep_run_writes_the_import_chunks_on_one_connection(with_job):
+    from precis_geom import trace_schema
+
+    store = Recorder()
+    tx = Statements([(7,)])
+    trace = {"schema": 1, "run": {}, "frames": []} if with_job else None
+    home = 4 if with_job else 3
+    host_of(store).designs.keep_run(
+        3,
+        workspace="wheel",
+        manifest="the manifest",
+        trace=trace,
+        truncated=with_job,
+        run_job=4 if with_job else None,
+        tx=tx,
+    )
+    assert tx.ran[0][1] == (home,)
+    [(method, (target, chunks), kwargs)] = store.calls
+    assert (method, target, kwargs) == ("chunks.insert_chunks", home, {"conn": tx})
+    expected = [
+        (7, "the manifest", {"chunk_kind": "ws_manifest", "workspace": "wheel"})
+    ]
+    if with_job:
+        expected.append(
+            (
+                8,
+                trace_schema.dumps(trace),
+                {"chunk_kind": "ws_trace", "workspace": "wheel", "truncated": True},
+            )
+        )
+    assert [(c.ord, c.text, c.meta) for c in chunks] == expected
 
 
 def test_the_statements_of_the_precis_host() -> None:

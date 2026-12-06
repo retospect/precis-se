@@ -25,10 +25,14 @@ Layout under ``prefix`` (``designs`` unless said otherwise):
     ``null`` from then on, as the SQL store has it, and ``slug_was`` says
     what it was.
 
+The design's op trace is in ``traces/op.json``. Each workspace import
+keeps its manifest and trace in ``traces/runs/<n>.json``.
+
 A design's revisions, named checkpoints, envelope log and branch are
 kept beside it by :mod:`precis_se.history_documents`. Its block states and
 scenario are kept there by :mod:`precis_se.states_documents`. If its slug is
-taken again, these documents move into ``retired-<id>/`` in that folder.
+taken again, these documents and the traces move into ``retired-<id>/``
+in that folder.
 An earlier state of the design itself stays at the name it was saved at.
 
 **Designs that come from the SQL store.**
@@ -80,7 +84,6 @@ and so that two designs saved at once do not wait on each other.
 
 **Not kept by this store**, and kept by the SQL store:
 
-* the op trace of a design (which op made a block);
 * the uid of a block of *another* design that a template names: when that
   block is relabelled there, the reference here dangles;
 * a search index: ``card`` is in the document and nothing indexes it;
@@ -95,6 +98,7 @@ and so that two designs saved at once do not wait on each other.
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -104,6 +108,7 @@ from typing import Any, Final, NamedTuple, TypeVar
 from psycopg.errors import ForeignKeyViolation
 
 from precis.errors import BadInput, Conflict, NotFound
+from precis_geom import trace_schema
 from precis_se import persist
 from precis_se.docstore import (
     ANY,
@@ -117,7 +122,7 @@ from precis_se.docstore import (
     revision_of,
 )
 from precis_se.host import Documents, Host, NotSetUp
-from precis_se.ops import SeTree
+from precis_se.ops import OP_TRACE_ROOT, SeTree
 
 INDEX_FORMAT: Final = "se-designs/1"
 DESIGN_FORMAT: Final = "se-design/1"
@@ -139,6 +144,7 @@ _FILLED: Final = frozenset(
         "mutation",
         "load",
         "save",
+        "keep_run",
         "retire",
         "provenance",
         "header",
@@ -200,6 +206,7 @@ class _Mutation:
     def __init__(self, ref_id: int, kept: _Kept | None, documents: Documents) -> None:
         self.ref_id = ref_id
         self.kept = kept
+        self.active = True
         self.changed = False
         self.documents = documents
         self.reads: dict[str, Document | None] = {}
@@ -231,6 +238,24 @@ class _Mutation:
     def stage(self, name: str, value: Any) -> None:
         found = self.read(name)
         self.writes[name] = Write(name, value, expect=found.revision if found else None)
+
+    def numbers(self, folder: str) -> list[int]:
+        """Numbered JSON documents below the design, including staged writes."""
+        if self.kept is None:
+            return []
+        prefix = f"{self.folder}/{folder}/"
+        names = set(self.documents.names(prefix)) | {
+            n for n in self.writes if n.startswith(prefix)
+        }
+        return sorted(
+            int(number[1])
+            for name in names
+            if (
+                number := re.fullmatch(
+                    r"([1-9][0-9]*)\.json", name.removeprefix(prefix)
+                )
+            )
+        )
 
     def pin(self, label: str, row: dict[str, Any]) -> None:
         assert self.kept is not None
@@ -553,6 +578,7 @@ class DocumentDesigns:
         """Move the retired design's history aside with its record."""
         folder = f"{self._prefix}/{slug}/"
         names = self._documents.names(folder + "revisions/")
+        names.extend(self._documents.names(folder + "traces/"))
         names.extend([folder + "history.json", folder + "states.json"])
         changes: list[Write | Delete] = []
         for name in names:
@@ -640,15 +666,18 @@ class DocumentDesigns:
         if kept is not None:
             kept = kept._replace(body=copy.deepcopy(kept.body))
         token = _Mutation(ref_id, kept, self._documents)
-        yield token
-        token.commit(self._now)
+        try:
+            yield token
+            token.commit(self._now)
+        finally:
+            token.active = False
 
     def load(self, ref_id: int, *, tx: Any = None) -> SeTree:
         """The live tree of a design. A design that is retired, or that is
         not there, has no live blocks, as with the SQL store."""
-        return self._tree(ref_id, self._body(ref_id, tx) or {})
+        return self._tree(ref_id, self._body(ref_id, tx) or {}, tx=tx)
 
-    def _tree(self, ref_id: int, body: dict[str, Any]) -> SeTree:
+    def _tree(self, ref_id: int, body: dict[str, Any], *, tx: Any = None) -> SeTree:
         tree = persist.tree_from_json(
             body.get("tree") or {"format": persist.TREE_JSON_FORMAT},
             store=self._host,
@@ -663,8 +692,15 @@ class DocumentDesigns:
                 node = tree.blocks.get(str(name))
                 if node is not None:
                     node.template_only = True
+
+        def read_trace(home: int, root: Any) -> dict[str, Any] | None:
+            unit = self._view(
+                ref_id, tx if isinstance(tx, _Mutation) and tx.active else None
+            )
+            return self._read_trace(unit, home, root)
+
+        tree.traces = persist.cached_trace_resolver(ref_id, read_trace)
         if self._host is not None:
-            tree.traces = persist.trace_doc_resolver(self._host, ref_id)
             cad = self._host.cad
             tree.field_loader = (
                 cad.field_loader() if cad.fills("field_loader") else None
@@ -700,8 +736,120 @@ class DocumentDesigns:
             body["tree"] = persist.saved_json(tree, now=self._now())
             body["card"] = card_text
 
-        if not self._change(ref_id, tx, keep):
-            raise NotFound(f"se design {ref_id} not found")
+        # A unit of work on another design is not this one's: the save
+        # then goes out on its own, as it did before it carried a trace.
+        token = tx if isinstance(tx, _Mutation) and tx.ref_id == ref_id else None
+        with self._writing(ref_id, token, require_design=False) as unit:
+            if not self._change(ref_id, unit, keep):
+                raise NotFound(f"se design {ref_id} not found")
+            if not tree.op_frames:
+                return
+            name = f"{unit.folder}/traces/op.json"
+            prior = self._trace_in(unit.json(name), OP_TRACE_ROOT)
+            trace, added = persist.fold_op_frames(
+                prior["frames"] if prior else [], copy.deepcopy(tree.op_frames)
+            )
+            unit.stage(
+                name,
+                {
+                    "format": 1,
+                    "at": self._trace_time(unit, unit.numbers("traces/runs")),
+                    "trace": trace,
+                },
+            )
+            if self._host is not None and self._host.records.fills("get", "patch_meta"):
+                persist.patch_op_records(
+                    self._host.records, ref_id, tree, added, tx=unit
+                )
+        tree.op_frames.clear()
+
+    def _trace_time(self, unit: _Mutation, runs: list[int]) -> str:
+        """Keep append order when the op trace and a run get the same clock reading."""
+        folder = f"{unit.folder}/traces"
+        names = [f"{folder}/op.json"]
+        if runs:
+            names.append(f"{folder}/runs/{runs[-1]}.json")
+        at = self._now()
+        for name in names:
+            row = unit.json(name)
+            if (
+                isinstance(row, dict)
+                and (previous := self._stored_time(row)) is not None
+                and at <= previous
+            ):
+                at = previous + timedelta(microseconds=1)
+        return at.isoformat()
+
+    @staticmethod
+    def _stored_time(row: dict[str, Any]) -> datetime | None:
+        try:
+            return _when(row.get("at"))
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _trace_in(row: Any, root: Any) -> dict[str, Any] | None:
+        if not isinstance(row, dict) or row.get("trace") is None:
+            return None
+        return persist.matching_trace(trace_schema.dumps(row["trace"]), root)
+
+    def _read_trace(
+        self, unit: _Mutation, home: int, root: Any
+    ) -> dict[str, Any] | None:
+        if unit.kept is None:
+            return None
+        folder = f"{unit.folder}/traces"
+        job = None if home == unit.ref_id else home
+        names = [
+            f"{folder}/runs/{n}.json" for n in reversed(unit.numbers("traces/runs"))
+        ]
+        if job is None:
+            names.append(f"{folder}/op.json")
+        candidates = []
+        for name in names:
+            row = unit.json(name)
+            if (
+                isinstance(row, dict)
+                and row.get("run_job") == job
+                and row.get("trace") is not None
+            ):
+                at = self._stored_time(row)
+                if at is not None:
+                    candidates.append((at, row))
+        for _, row in sorted(candidates, key=lambda item: item[0], reverse=True):
+            doc = self._trace_in(row, root)
+            if doc is not None:
+                return doc
+        return None
+
+    def keep_run(
+        self,
+        ref_id: int,
+        *,
+        workspace: str,
+        manifest: str,
+        trace: dict[str, Any] | None,
+        truncated: bool = False,
+        run_job: int | None = None,
+        tx: Any = None,
+    ) -> None:
+        token = tx if isinstance(tx, _Mutation) else None
+        with self._writing(ref_id, token) as unit:
+            runs = unit.numbers("traces/runs")
+            n = runs[-1] + 1 if runs else 1
+            name = f"{unit.folder}/traces/runs/{n}.json"
+            row = {
+                "format": 1,
+                "at": self._trace_time(unit, runs),
+                # The design's own number says what no job says: the run
+                # is the design's.
+                "run_job": None if run_job == ref_id else run_job,
+                "workspace": workspace,
+                "manifest": manifest,
+                "trace": copy.deepcopy(trace),
+                "truncated": truncated,
+            }
+            unit.writes[name] = Write(name, row, expect=None)
 
     def retire(self, ref_id: int) -> tuple[int, list[str], dict[str, str]]:
         """Retire the design. The structures it bound stay: each one the

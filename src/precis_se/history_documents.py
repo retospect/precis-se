@@ -134,24 +134,6 @@ class DocumentHistory:
         ]
 
     @staticmethod
-    def _numbers(unit: _Mutation) -> list[int]:
-        if unit.kept is None:
-            return []
-        prefix = f"{unit.folder}/revisions/"
-        names = set(unit.documents.names(prefix)) | {
-            n for n in unit.writes if n.startswith(prefix)
-        }
-        return sorted(
-            int(number[1])
-            for name in names
-            if (
-                number := re.fullmatch(
-                    r"([1-9][0-9]*)\.json", name.removeprefix(prefix)
-                )
-            )
-        )
-
-    @staticmethod
     def _row(unit: _Mutation, rev: int | str) -> dict[str, Any] | None:
         if unit.kept is None:
             return None
@@ -188,7 +170,7 @@ class DocumentHistory:
     ) -> int:
         with self.designs._writing(ref_id, tx) as unit:
             assert unit.kept is not None
-            numbers = self._numbers(unit)
+            numbers = unit.numbers("revisions")
             rev = len(numbers) + 1
             history = _history(unit)
             row = dict(
@@ -224,7 +206,7 @@ class DocumentHistory:
         unit = self.designs._view(ref_id, tx)
         return [
             _revision(row)
-            for n in self._numbers(unit)
+            for n in unit.numbers("revisions")
             if (row := self._row(unit, n)) is not None
         ]
 
@@ -261,7 +243,9 @@ class DocumentHistory:
                 headline=deepcopy(headline or {}),
                 reason=reason,
                 set_by=set_by,
-                created_at=self._snapshot_time(unit, history, self._numbers(unit)),
+                created_at=self._snapshot_time(
+                    unit, history, unit.numbers("revisions")
+                ),
             )
             unit.pin(label, row)
             labels[label] = row
@@ -305,7 +289,7 @@ class DocumentHistory:
     ) -> list[Checkpoint]:
         unit = self.designs._view(ref_id, tx)
         labels = dict(_history(unit)["checkpoints"])
-        for n in self._numbers(unit):
+        for n in unit.numbers("revisions"):
             row = self._row(unit, n)
             if row is not None:
                 labels[f"rev-{n}"] = row

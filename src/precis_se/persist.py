@@ -121,10 +121,11 @@ from precis_se.board import NEEDS_PCB, BoardDerived, derive_board, pcb_export_mo
 from precis_se.bom import BomLine
 from precis_se.catalog import Derived
 from precis_se.chain.vocab import DomainSpec
-from precis_se.host import host_of
+from precis_se.host import Records, host_of
 from precis_se.measures import MeasureSpec
 from precis_se.notes import NoteSpec
 from precis_se.ops import (
+    OP_TRACE_ROOT,
     BoundScene,
     ConnectSpec,
     PortSpec,
@@ -1041,23 +1042,25 @@ def _read_ws_trace(store: Any, home: int, root: Any) -> dict[str, Any] | None:
     ``root`` (``root=None`` → the latest chunk). A chunk that fails the
     schema parse is skipped, never raised — the same lenient posture as
     the other resolvers."""
+    for text in host_of(store).text.texts_of(home, "ws_trace"):
+        doc = matching_trace(text, root)
+        if doc is not None:
+            return doc
+    return None
+
+
+def matching_trace(text: str, root: Any) -> dict[str, Any] | None:
+    """Parse a stored trace and match its root. Skip malformed traces."""
     from precis_geom import trace_schema
 
-    for text in host_of(store).text.texts_of(home, "ws_trace"):
-        try:
-            doc = trace_schema.loads(text)
-        except Exception:
-            continue
-        if root is None:
-            return doc
-        # scan every chunk — the newest ws_trace may belong to a
-        # different root (the design's op-trace beside an import's run
-        # trace on the same home)
-        if any(
-            f.get("parent") is None and f.get("key") == root
-            for f in doc.get("frames") or []
-        ):
-            return doc
+    try:
+        doc = trace_schema.loads(text)
+    except Exception:
+        return None
+    if root is None or any(
+        f.get("parent") is None and f.get("key") == root for f in doc["frames"]
+    ):
+        return doc
     return None
 
 
@@ -1074,6 +1077,15 @@ def trace_doc_resolver(
     ``run_job=None`` record reads ``design_ref_id``'s chunks, and
     ``root`` picks the matching run when several imports share a home.
     Memoized per (home, root) — one lookup per distinct run per call."""
+    return cached_trace_resolver(
+        design_ref_id, lambda home, root: _read_ws_trace(store, home, root)
+    )
+
+
+def cached_trace_resolver(
+    design_ref_id: int | None, read: Callable[[int, Any], dict[str, Any] | None]
+) -> Callable[[dict[str, Any] | None], dict[str, Any] | None]:
+    """Resolve each (home, root) once for this tree, including misses."""
     cache: dict[tuple[Any, Any], dict[str, Any] | None] = {}
 
     def doc_of(trace_ref: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -1087,7 +1099,7 @@ def trace_doc_resolver(
         root = trace_ref.get("root")
         key = (int(home), root)
         if key not in cache:
-            cache[key] = _read_ws_trace(store, int(home), root)
+            cache[key] = read(int(home), root)
         return cache[key]
 
     return doc_of
@@ -1964,40 +1976,12 @@ def save_tree(
         _do(c)
 
 
-def _flush_op_trace(store: Any, c: Any, ref_id: int, tree: SeTree) -> None:
-    """Fold ``tree.op_frames`` (minted by :func:`precis_se.ops.apply_ops`
-    since the last save) into the design's op-trace — a ``ws_trace``
-    chunk on the design ref whose root frame key is
-    :data:`precis_se.ops.OP_TRACE_ROOT`, appended to across saves
-    (delete+insert — chunks are append-only). The ops' *bound* targets
-    get ``meta['frames'][name] = <fid>`` plus ``generated.trace``
-    pointing at this doc, so ``made-by`` answers ``op <op> (call
-    <seq>)`` the way it does for a workspace run's frames."""
-    frames = getattr(tree, "op_frames", None) or []
-    if not frames:
-        return
+def fold_op_frames(
+    prior_frames: list[dict[str, Any]], frames: list[dict[str, Any]]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The growing trace and its newly numbered frames, ready to bind."""
     from precis_geom import trace_schema as _ts
-    from precis_se.ops import OP_TRACE_ROOT
 
-    # The existing op-trace chunk on this ref (root frame key == 'op')
-    # — ids and frames continue from it.
-    rows = c.execute(
-        "SELECT chunk_id, text FROM chunks WHERE ref_id = %s AND "
-        "chunk_kind = 'ws_trace' ORDER BY ord",
-        (ref_id,),
-    ).fetchall()
-    prior_frames: list[dict[str, Any]] = []
-    prior_chunk: int | None = None
-    for chunk_id, text in rows:
-        try:
-            doc = _ts.loads(text)
-        except Exception:
-            continue
-        roots = [f for f in doc.get("frames") or [] if f.get("parent") is None]
-        if roots and roots[0].get("key") == OP_TRACE_ROOT:
-            prior_chunk = int(chunk_id)
-            prior_frames = list(doc.get("frames") or [])
-            break
     if prior_frames:
         merged = prior_frames
         start = 1 + max(int(f.get("id") or 0) for f in prior_frames)
@@ -2035,35 +2019,17 @@ def _flush_op_trace(store: Any, c: Any, ref_id: int, tree: SeTree) -> None:
                 "touched": {},
             }
         ]
-    merged = merged + new_frames
-    if prior_chunk is not None:
-        c.execute("DELETE FROM chunks WHERE chunk_id = %s", (prior_chunk,))
-    row = c.execute(
-        "SELECT COALESCE(MAX(ord), -1) + 1 FROM chunks WHERE ref_id = %s",
-        (ref_id,),
-    ).fetchone()
-    ord_next = int(row[0]) if row else 0
-    c.execute(
-        "INSERT INTO chunks (ref_id, ord, text, meta, chunk_kind) "
-        "VALUES (%s, %s, %s, %s, 'ws_trace')",
-        (
-            ref_id,
-            ord_next,
-            _ts.dumps(
-                {
-                    "schema": _ts.SCHEMA_VERSION,
-                    "run": {"op": True},
-                    "frames": merged,
-                }
-            ),
-            Jsonb({"chunk_kind": "ws_trace", "op_trace": True}),
-        ),
-    )
-    # Bound targets: ``set_pose``/``connect`` ops that touched a bound
-    # block record which op frame owns the latest write —
-    # ``meta['frames'][block] = fid`` + ``generated.trace`` → this doc
-    # (``run_job`` names the doc's home ref — the design's own).
-    trace_ref = {"run_job": ref_id, "root": OP_TRACE_ROOT}
+    return {
+        "schema": _ts.SCHEMA_VERSION,
+        "run": {"op": True},
+        "frames": merged + new_frames,
+    }, new_frames
+
+
+def op_frame_targets(
+    tree: SeTree, new_frames: list[dict[str, Any]]
+) -> Iterator[tuple[SeBlock, int]]:
+    """Bound blocks named by new frames, with the first frame for each target."""
     targets: dict[str, int] = {}
     for f in new_frames:
         args = f.get("args") or {}
@@ -2096,8 +2062,21 @@ def _flush_op_trace(store: Any, c: Any, ref_id: int, tree: SeTree) -> None:
             continue
         if node.bound_kind not in ("structure", "cad") or not node.bound:
             continue
+        yield node, fid
+
+
+def patch_op_records(
+    records: Records,
+    ref_id: int,
+    tree: SeTree,
+    new_frames: list[dict[str, Any]],
+    *,
+    tx: Any,
+) -> None:
+    trace_ref = {"run_job": ref_id, "root": OP_TRACE_ROOT}
+    for node, fid in op_frame_targets(tree, new_frames):
         try:
-            bref = host_of(store).records.get(node.bound_kind, node.bound)
+            bref = records.get(node.bound_kind, node.bound)
         except Exception:
             continue
         if bref is None:
@@ -2107,9 +2086,63 @@ def _flush_op_trace(store: Any, c: Any, ref_id: int, tree: SeTree) -> None:
         frames_map[node.name] = fid
         gen = dict(meta.get("generated") or {})
         gen["trace"] = dict(trace_ref)
-        host_of(store).records.patch_meta(
-            int(bref.id), {"frames": frames_map, "generated": gen}, tx=c
+        records.patch_meta(
+            int(bref.id), {"frames": frames_map, "generated": gen}, tx=tx
         )
+
+
+def _flush_op_trace(store: Any, c: Any, ref_id: int, tree: SeTree) -> None:
+    """Fold ``tree.op_frames`` (minted by :func:`precis_se.ops.apply_ops`
+    since the last save) into the design's op-trace — a ``ws_trace``
+    chunk on the design ref whose root frame key is
+    :data:`precis_se.ops.OP_TRACE_ROOT`, appended to across saves
+    (delete+insert — chunks are append-only). The ops' *bound* targets
+    get ``meta['frames'][name] = <fid>`` plus ``generated.trace``
+    pointing at this doc, so ``made-by`` answers ``op <op> (call
+    <seq>)`` the way it does for a workspace run's frames."""
+    frames = getattr(tree, "op_frames", None) or []
+    if not frames:
+        return
+    from precis_geom import trace_schema as _ts
+
+    # The existing op-trace chunk on this ref (root frame key == 'op')
+    # — ids and frames continue from it.
+    rows = c.execute(
+        "SELECT chunk_id, text FROM chunks WHERE ref_id = %s AND "
+        "chunk_kind = 'ws_trace' ORDER BY ord",
+        (ref_id,),
+    ).fetchall()
+    prior_frames: list[dict[str, Any]] = []
+    prior_chunk: int | None = None
+    for chunk_id, text in rows:
+        try:
+            doc = _ts.loads(text)
+        except Exception:
+            continue
+        roots = [f for f in doc.get("frames") or [] if f.get("parent") is None]
+        if roots and roots[0].get("key") == OP_TRACE_ROOT:
+            prior_chunk = int(chunk_id)
+            prior_frames = list(doc.get("frames") or [])
+            break
+    doc, new_frames = fold_op_frames(prior_frames, frames)
+    if prior_chunk is not None:
+        c.execute("DELETE FROM chunks WHERE chunk_id = %s", (prior_chunk,))
+    row = c.execute(
+        "SELECT COALESCE(MAX(ord), -1) + 1 FROM chunks WHERE ref_id = %s",
+        (ref_id,),
+    ).fetchone()
+    ord_next = int(row[0]) if row else 0
+    c.execute(
+        "INSERT INTO chunks (ref_id, ord, text, meta, chunk_kind) "
+        "VALUES (%s, %s, %s, %s, 'ws_trace')",
+        (
+            ref_id,
+            ord_next,
+            _ts.dumps(doc),
+            Jsonb({"chunk_kind": "ws_trace", "op_trace": True}),
+        ),
+    )
+    patch_op_records(host_of(store).records, ref_id, tree, new_frames, tx=c)
     tree.op_frames.clear()
 
 
