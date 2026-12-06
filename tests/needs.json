@@ -2614,6 +2614,23 @@
    "test_zero_budget_single_close_pair_is_unchecked_not_computed"
   ]
  },
+ "tests/test_se_pcb_binding.py": {
+  "host": [
+   "TestLoadPass::test_bound_board_resolves_at_tree_load",
+   "TestLoadPass::test_ports_resolve_at_load",
+   "TestLoadPass::test_proposed_heights_finding_names_refdes"
+  ],
+  "kernel": [
+   "TestDeriveBoard::test_envelope_is_one_metre_box",
+   "TestDeriveBoard::test_frame_mapping",
+   "TestDeriveBoard::test_heights_user_then_table_then_fallback",
+   "TestDeriveBoard::test_hole_ports",
+   "TestLoadPass::test_bound_board_resolves_at_tree_load",
+   "TestLoadPass::test_ports_resolve_at_load",
+   "TestLoadPass::test_proposed_heights_finding_names_refdes",
+   "TestLoadPass::test_unknown_slug_is_a_finding_not_an_op_error"
+  ]
+ },
  "tests/test_se_pick.py": {
   "kernel": [
    "test_a_loop_nucleotide_has_no_pair_row",
