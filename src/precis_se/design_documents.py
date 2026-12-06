@@ -26,7 +26,8 @@ Layout under ``prefix`` (``designs`` unless said otherwise):
     what it was.
 
 A design's revisions, named checkpoints, envelope log and branch are
-kept beside it by :mod:`precis_se.history_documents`. If its slug is
+kept beside it by :mod:`precis_se.history_documents`. Its block states and
+scenario are kept there by :mod:`precis_se.states_documents`. If its slug is
 taken again, these documents move into ``retired-<id>/`` in that folder.
 An earlier state of the design itself stays at the name it was saved at.
 
@@ -95,10 +96,12 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, NamedTuple, TypeVar
+
+from psycopg.errors import ForeignKeyViolation
 
 from precis.errors import BadInput, Conflict, NotFound
 from precis_se import persist
@@ -390,6 +393,23 @@ class DocumentDesigns:
         if kept.body.get("retired_at") is not None and not include_retired:
             return None
         return kept
+
+    def _view(self, ref_id: int, tx: _Mutation | None) -> _Mutation:
+        if tx is not None and tx.ref_id == ref_id:
+            return tx
+        kept = self._read(ref_id, include_retired=True)
+        return _Mutation(ref_id, kept, self._documents)
+
+    @contextmanager
+    def _writing(
+        self, ref_id: int, tx: _Mutation | None, *, require_design: bool = True
+    ) -> Iterator[_Mutation]:
+        if tx is not None and tx.ref_id != ref_id:
+            raise ValueError("a design mutation writes one design")
+        with nullcontext(tx) if tx is not None else self.mutation(ref_id) as unit:
+            if require_design and unit.kept is None:
+                raise ForeignKeyViolation(f"se design {ref_id} not found")
+            yield unit
 
     def _body(self, ref_id: int, tx: Any) -> dict[str, Any] | None:
         """The design as the caller sees it, retired or not: the copy of
@@ -762,7 +782,7 @@ def _uids(body: dict[str, Any]) -> dict[str, int]:
 
 
 class DocumentHost(Host):
-    """A host that keeps designs and their history as documents. A
+    """A host that keeps designs, their history and their states as documents. A
     design that binds a structure, a cad design or a component says, where
     it is asked for one, that the host keeps none."""
 
@@ -774,6 +794,8 @@ class DocumentHost(Host):
         now: Callable[[], datetime] | None = None,
     ) -> None:
         from precis_se.history_documents import DocumentHistory
+        from precis_se.states_documents import DocumentStates
 
         self.designs = DocumentDesigns(documents, self, prefix=prefix, now=now)
         self.history = DocumentHistory(self.designs)
+        self.states = DocumentStates(self.designs)

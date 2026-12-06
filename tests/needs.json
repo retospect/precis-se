@@ -3398,6 +3398,17 @@
    "test_two_feet_on_a_group_ground_five_and_leave_their_hinge"
   ]
  },
+ "tests/test_se_states_stores.py": {
+  "host": [
+   "test_copy_and_independent_blocks_with_the_same_uid",
+   "test_declarations_poses_and_queries",
+   "test_edges_current_state_and_pruning",
+   "test_missing_design",
+   "test_reclaimed_slug_keeps_the_old_designs_states",
+   "test_scenario_library_and_choice",
+   "test_states_and_design_share_a_mutation"
+  ]
+ },
  "tests/test_se_suggest_checks.py": {
   "host": [
    "test_applied_bolt_ray_is_not_reproposed",

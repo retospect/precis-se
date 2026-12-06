@@ -60,6 +60,8 @@ src/precis_se/            the package
   host_precis.py          the adapter that answers them with a precis-mcp store
   design_documents.py     designs kept as JSON documents (no database)
   history_documents.py    revisions, checkpoints, envelope revisions and branches of those designs
+  states_documents.py     block states, transitions and the scenario of each design
+  scenario_presets.py     the three default scenarios and their service environments
   docstore.py             named documents with revisions: in a directory, in memory
   export_documents.py     the designs of a database written as documents
   cli/                    the command `precis se export-documents`

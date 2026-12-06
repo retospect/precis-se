@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+A document host now keeps a design's block states, transitions, current
+states and scenario in `states.json`. They can be written in the same unit
+as the design. A branch copies them and reports how many it copied. The
+scenario library comes from `scenarios.json` when present. Its defaults
+are the three scenarios and service environments seeded by the database.
+
 A document host now keeps design history. A recorded save writes the tree
 and a revision document in one unit. The revision and each named
 checkpoint name the saved state of the tree by its SHA-256. A directory

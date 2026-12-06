@@ -159,8 +159,8 @@ between leaves an id that no design has, and not a design whose id is
 handed out again. The slug of a design names a folder, so it is one
 lower-case segment and not `index.json`.
 
-`DocumentHost` fills `history` as well. A save and its history share the
-unit of work of one design. Under `designs/<slug>/` the store writes the
+`DocumentHost` also fills `history` and `states`. Both share the unit of
+work of one design. Under `designs/<slug>/` the store writes the
 content first, then the documents that name it.
 
 - `revisions/<N>.json` is written once, expecting the name to be free.
@@ -177,9 +177,25 @@ content first, then the documents that name it.
 - A branch has the id of its design and names its parent by slug.
   Listing branches reads the history documents and translates the slugs
   to design ids. A new branch inherits the envelope log and a verbatim
-  copy of `states.json` when present. Copied envelope entries keep their
-  timestamps. The copy counts the envelope entries and reports zero rows
-  for the other SQL tables. Its own save history starts empty.
+  copy of `states.json` when present. The copy counts envelope entries,
+  declared states, transitions, current states and scenario links. They
+  keep their timestamps. The branch's own save history starts empty.
+  A branch that already has states or a scenario of its own refuses the
+  copy; the SQL side adds the rows that do not collide.
+- `states.json` holds `format` (1), `blocks` by uid and the design's
+  `scenario` or null. Each block holds its declared states in name order,
+  its directed transitions in endpoint and driver order, and its current
+  state or null. Current states and scenario choices keep the author and
+  time. Replacing a declaration keeps the derived pose of a surviving
+  state and drops edges to or from a removed state. To remove the current
+  state, first pose the block in one it will keep.
+
+The read-only scenario library is `scenarios.json` beside the designs
+folder. It holds `format` (1) and a `scenarios` list, each with its
+service environment or null. Without this document the host uses the
+database presets: `prototype`, `small_batch` and `mass_production`.
+`tests/test_se_states_stores.py` compares the presets with the seeded
+database and runs the state operations on the three stores.
 
 The checkpoint list gives both kinds of label, newest first. Loading a
 label reads `design.json` at the named revision and rebuilds the tree as
@@ -334,11 +350,12 @@ handler that reads only a tree fails the test.
   `precis.structure` (68 in 26), `hexfold` (76), `precis.utils` (63),
   `precis.errors` (47), and the rest listed under "What stayed in
   precis-mcp and this package needs".
-- **A host of documents keeps designs and their history.** `DocumentHost`
+- **A host of documents keeps designs, their history and their states.** `DocumentHost`
   fills `designs` apart from the completion snapshot, and all 13 operations
-  of `history`. Its mutation covers a design and that design's history.
+  of each of `history` and `states`. Its mutation covers a design, its
+  history, the states of its blocks and its scenario.
   The handler still needs a host-wide `transaction` and other needs such
-  as `states`. Where the SQL side raises an error class of the database
+  as `records`. Where the SQL side raises an error class of the database
   driver for a caller's mistake (a design or a parent that does not exist,
   an envelope revision copied twice), the document side raises the same
   class, so a caller that catches it works on either; the classes become

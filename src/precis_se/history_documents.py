@@ -8,8 +8,6 @@ envelope tightening or branch is recorded.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
-from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -22,6 +20,7 @@ from precis.errors import BadInput
 from precis_se import persist
 from precis_se.design_documents import DocumentDesigns, _Mutation
 from precis_se.docstore import DocumentMissing, Write
+from precis_se.states_documents import copied_state_counts
 
 
 def _empty() -> dict[str, Any]:
@@ -99,25 +98,8 @@ class DocumentHistory:
             for op in operations
         )
 
-    def _view(self, ref_id: int, tx: _Mutation | None) -> _Mutation:
-        if tx is not None and tx.ref_id == ref_id:
-            return tx
-        kept = self.designs._read(ref_id, include_retired=True)
-        return _Mutation(ref_id, kept, self.designs._documents)
-
-    @contextmanager
-    def _writing(self, ref_id: int, tx: _Mutation | None) -> Iterator[_Mutation]:
-        if tx is not None and tx.ref_id != ref_id:
-            raise ValueError("a design mutation writes one design")
-        with (
-            nullcontext(tx) if tx is not None else self.designs.mutation(ref_id)
-        ) as unit:
-            if unit.kept is None:
-                raise ForeignKeyViolation(f"se design {ref_id} not found")
-            yield unit
-
     def current_revision(self, ref_id: int, *, tx: _Mutation | None = None) -> int:
-        return _envelope(_history(self._view(ref_id, tx)))
+        return _envelope(_history(self.designs._view(ref_id, tx)))
 
     def mint_envelope_revision(
         self,
@@ -128,7 +110,7 @@ class DocumentHistory:
         set_by: str | None = None,
         tx: _Mutation | None = None,
     ) -> int:
-        with self._writing(ref_id, tx) as unit:
+        with self.designs._writing(ref_id, tx) as unit:
             history = _history(unit)
             revision = _envelope(history) + 1
             history["envelope"].append(
@@ -148,7 +130,7 @@ class DocumentHistory:
     ) -> list[dict[str, Any]]:
         return [
             {**row, "created_at": datetime.fromisoformat(row["created_at"])}
-            for row in _history(self._view(ref_id, tx))["envelope"]
+            for row in _history(self.designs._view(ref_id, tx))["envelope"]
         ]
 
     @staticmethod
@@ -204,7 +186,7 @@ class DocumentHistory:
         turn: str | None = None,
         tx: _Mutation | None = None,
     ) -> int:
-        with self._writing(ref_id, tx) as unit:
+        with self.designs._writing(ref_id, tx) as unit:
             assert unit.kept is not None
             numbers = self._numbers(unit)
             rev = len(numbers) + 1
@@ -233,13 +215,13 @@ class DocumentHistory:
     ) -> Revision | None:
         if rev < 1:
             return None
-        row = self._row(self._view(ref_id, tx), rev)
+        row = self._row(self.designs._view(ref_id, tx), rev)
         return _revision(row) if row is not None else None
 
     def list_revisions(
         self, ref_id: int, *, tx: _Mutation | None = None
     ) -> list[Revision]:
-        unit = self._view(ref_id, tx)
+        unit = self.designs._view(ref_id, tx)
         return [
             _revision(row)
             for n in self._numbers(unit)
@@ -263,7 +245,7 @@ class DocumentHistory:
             raise BadInput(
                 f"checkpoint label {label!r} is reserved for a recorded save"
             )
-        with self._writing(ref_id, tx) as unit:
+        with self.designs._writing(ref_id, tx) as unit:
             assert unit.kept is not None
             payload = persist.tree_to_json(self.designs._tree(ref_id, unit.kept.body))
             history = _history(unit)
@@ -289,7 +271,7 @@ class DocumentHistory:
     def load_checkpoint(
         self, ref_id: int, label: str, *, tx: _Mutation | None = None
     ) -> Checkpoint | None:
-        unit = self._view(ref_id, tx)
+        unit = self.designs._view(ref_id, tx)
         if unit.kept is None:
             return None
         row = _history(unit)["checkpoints"].get(label)
@@ -321,7 +303,7 @@ class DocumentHistory:
     def list_checkpoints(
         self, ref_id: int, *, tx: _Mutation | None = None
     ) -> list[Checkpoint]:
-        unit = self._view(ref_id, tx)
+        unit = self.designs._view(ref_id, tx)
         labels = dict(_history(unit)["checkpoints"])
         for n in self._numbers(unit):
             row = self._row(unit, n)
@@ -356,12 +338,12 @@ class DocumentHistory:
                 "a branch needs a one-line reason — a branch list nobody can read "
                 "is a tree browser with extra steps"
             )
-        with self._writing(ref_id, tx) as unit:
+        with self.designs._writing(ref_id, tx) as unit:
             owners = self._owners()
             parent_slug = None
             generation = 0
             if parent_ref_id is not None:
-                parent = self._view(parent_ref_id, unit)
+                parent = self.designs._view(parent_ref_id, unit)
                 if parent.kept is None:
                     raise ForeignKeyViolation(
                         f"parent design {parent_ref_id} not found"
@@ -416,7 +398,7 @@ class DocumentHistory:
         )
 
     def get_branch(self, ref_id: int, *, tx: _Mutation | None = None) -> Branch | None:
-        row = _history(self._view(ref_id, tx))["branch"]
+        row = _history(self.designs._view(ref_id, tx))["branch"]
         return self._branch(row, self._owners()) if row else None
 
     def list_branches(
@@ -449,7 +431,7 @@ class DocumentHistory:
     ) -> dict[str, int]:
         if src_ref_id == dst_ref_id:
             raise ValueError("a branch copy needs two different designs")
-        src = self._view(src_ref_id, tx)
+        src = self.designs._view(src_ref_id, tx)
         log = _history(src)["envelope"]
         states = src.read(f"{src.folder}/states.json") if src.kept is not None else None
         counts = dict(
@@ -461,7 +443,7 @@ class DocumentHistory:
             design_block_state=0,
         )
         if log or states is not None:
-            with self._writing(dst_ref_id, tx) as dst:
+            with self.designs._writing(dst_ref_id, tx) as dst:
                 if log:
                     history = _history(dst)
                     existing = {row["revision"] for row in history["envelope"]}
@@ -474,5 +456,14 @@ class DocumentHistory:
                     )
                     _write_history(dst, history)
                 if states is not None:
-                    dst.stage(f"{dst.folder}/states.json", states.json)
+                    name = f"{dst.folder}/states.json"
+                    held = dst.json(name)
+                    # The copy is the document whole. Over states of the
+                    # branch's own it would drop them, so it is refused.
+                    if held is not None and (held["blocks"] or held["scenario"]):
+                        raise UniqueViolation(
+                            "the branch already has states or a scenario"
+                        )
+                    dst.stage(name, states.json)
+                    counts.update(copied_state_counts(states.json))
         return counts
