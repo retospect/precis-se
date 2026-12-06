@@ -11,9 +11,9 @@ from hexfold.build import build
 from hexfold.check import check
 from hexfold.report import Severity
 from precis_se.atomic.generators.hexfold_spec import build_hexfold
-from tests._host import host_path
+from tests._host import hexfold_example
 
-_EXAMPLE = host_path("hexfold", "examples", "tunnel_two_steps.hx")
+_EXAMPLE = hexfold_example("tunnel_two_steps.hx")
 
 
 @pytest.fixture(scope="module")

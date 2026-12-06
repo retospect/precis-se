@@ -5,7 +5,7 @@ A test is marked by what it needs besides this package:
 
 ``db``      the test database (set by ``tests/conftest.py`` from the
             fixtures of the test);
-``kernel``  code of the computing libraries of precis-mcp;
+``kernel``  code of the computing libraries of precis-mcp, or of hexfold;
 ``host``    code of the service of precis-mcp besides its store: the hub,
             the handlers of other kinds, jobs, the web app, the MCP
             runtime, the model router. Everything of precis-mcp that is
@@ -57,7 +57,8 @@ import pytest
 
 from tests._needs_table import TABLE, marks_of, needs_of
 
-#: The packages a wheel of precis-mcp installs.
+#: The packages a wheel of precis-mcp installs, and hexfold, which was one
+#: of them up to precis-mcp 9.0 and is a distribution of its own.
 PACKAGES = (
     "asa_bot",
     "asa_slack",
@@ -182,8 +183,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers",
-        "kernel: the test runs code of the computing libraries of precis-mcp "
-        "(the cad kernel, hexfold, precis.structure and the like). Set from "
+        "kernel: the test runs code of the computing libraries (the cad "
+        "kernel and precis.structure of precis-mcp, hexfold and the like). Set from "
         "tests/needs.json.",
     )
     config.addinivalue_line(

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **hexfold is a dependency of its own.** `hexfold>=0.3.6`, the release
+  with which hexfold became a distribution; before, it came inside
+  precis-mcp. The tests read its examples from the installed package, so
+  six more of them run from a wheel install. The precis-mcp 9.0 releases
+  still ship the same files, byte for byte, and the release after them
+  depends on hexfold instead. An in-place upgrade of precis-mcp across that
+  release empties `hexfold/`: the installer removes the files with the old
+  precis-mcp and still counts hexfold as installed. Repair it with
+  `pip install --force-reinstall --no-deps hexfold`, or build the
+  environment new.
 - **The needs of the package are named.** `precis_se.host` declares what
   the package asks of its host: seven needs (`designs`, `records`,
   `structures`, `cad`, `catalogue`, `links`, `text`) with 65 operations,
@@ -19,12 +29,14 @@
   one of the moved names from `precis_se.handler` imports it from
   `precis_se.tree_views`.
 - **The tests are marked by what they need.** Besides `db`, a test carries
-  `kernel` when it runs the computing libraries of precis-mcp and `host`
-  when it runs its service (hub, other kinds, jobs, web app, MCP runtime,
-  model router). The two marks are a table, `tests/needs.json`, written
-  from a measurement of which modules of precis-mcp each test runs
-  (`--needs-report`, `scripts/test-needs`). `--needs-check` fails a run in
-  which a test ran more than its marks say; `scripts/ci test` passes it.
+  `kernel` when it runs the computing libraries (those of precis-mcp, and
+  hexfold) and `host` when it runs the service of precis-mcp (hub, other
+  kinds, jobs, web app, MCP runtime, model router). The two marks are a
+  table, `tests/needs.json`, written from a measurement of which modules
+  each test runs (`--needs-report`, `scripts/test-needs`). `--needs-check`
+  fails a run in which a test ran more than its marks say; `scripts/ci
+  test` passes it. The tests that need precis-pcb carry the marks measured
+  with precis-pcb 0.1.0 installed.
 - **The row of the kind for the overview.**
   `precis_se/skills/overview-rows.txt` holds the row of `se` for the kinds
   table of the guide `precis-overview`. precis-mcp does not read it yet,

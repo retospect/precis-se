@@ -23,7 +23,7 @@ from precis_se.atomic.generators import GENERATORS, GeneratorError
 from precis_se.atomic.generators._types import ENVELOPE_UNIT, GeneratedBlock
 from precis_se.atomic.generators.sp2 import VDW_MARGIN_A
 from precis_se.ops import SeTree
-from tests._host import host_path
+from tests._host import hexfold_example
 
 TUBE_SPEC = """\
 hexfold 0.1
@@ -328,7 +328,7 @@ def _pillar_spec() -> str:
     """precis-mcp's example file, read when the test runs: read at import,
     its absence (precis-mcp installed from a wheel) would skip this whole
     module instead of the one case that needs it."""
-    return host_path("hexfold", "examples", "pillar.hx").read_text(encoding="utf-8")
+    return hexfold_example("pillar.hx").read_text(encoding="utf-8")
 
 
 #: name -> the spec text, or a function that reads it

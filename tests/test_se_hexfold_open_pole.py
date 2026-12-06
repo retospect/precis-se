@@ -19,7 +19,7 @@ import pytest
 from hexfold.check import check
 from precis_se.atomic.generators import GENERATORS, GeneratorError
 from precis_se.atomic.generators import authored_foot as af
-from tests._host import host_path
+from tests._host import hexfold_example
 
 _FEATURE: dict[str, Any] = {
     "name": "q",
@@ -208,9 +208,7 @@ def test_the_nanobud_open_example_checks_clean_with_the_ring_census() -> None:
 
     from hexfold.build import build
 
-    text = host_path("hexfold", "examples", "nanobud_open.hx").read_text(
-        encoding="utf-8"
-    )
+    text = hexfold_example("nanobud_open.hx").read_text(encoding="utf-8")
     rep = check(text)
     assert rep.ok, rep.render()
     net = build(text, strict=False)

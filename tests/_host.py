@@ -1,18 +1,20 @@
-"""Files of precis-mcp that the tests here read.
+"""Files of precis-mcp and of hexfold that the tests here read.
 
-Two kinds, found differently:
+Three kinds, found differently:
 
 * What precis-mcp ships in its wheel (skills, static files and templates of
   the web app) is found through the installed package and is always there.
-* What lives only in precis-mcp's source tree (``hexfold/examples``,
-  ``examples/``, a few scripts) is there when precis-mcp is installed from a
-  checkout, which is how ``scripts/test`` installs it. :func:`host_path`
-  skips the calling test, or the whole module when called at import, when
-  precis-mcp came from a wheel.
+* The examples of hexfold (``*.hx``) are in its wheel, under
+  ``hexfold/examples``: :func:`hexfold_example`.
+* What lives only in precis-mcp's source tree (``examples/``, a few scripts)
+  is there when precis-mcp is installed from a checkout, which is how
+  ``scripts/test`` installs it. :func:`host_path` skips the calling test, or
+  the whole module when called at import, when precis-mcp came from a wheel.
 """
 
 from __future__ import annotations
 
+from importlib.resources import files
 from pathlib import Path
 
 import pytest
@@ -84,3 +86,16 @@ def host_path(*parts: str) -> Path:
             allow_module_level=True,
         )
     return path
+
+
+def hexfold_example(name: str) -> Path:
+    """An example of hexfold (``pillar.hx``), from the installed package.
+
+    The hexfold distribution carries them from 0.3.6 on. A ``hexfold`` that
+    is imported from a precis-mcp checkout of the 9.0 releases has none
+    beside its modules: the file is then taken from that checkout, where it
+    is the same text."""
+    path = Path(str(files("hexfold"))) / "examples" / name
+    if path.is_file():
+        return path
+    return host_path("hexfold", "examples", name)

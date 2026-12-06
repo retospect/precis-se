@@ -10,7 +10,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-#: The computing libraries: geometry, structures, solvers.
+#: The computing libraries: geometry, structures, solvers. All are modules
+#: of precis-mcp but ``hexfold``, a distribution of its own from 0.3.6 on.
 KERNEL = (
     "hexfold",
     "precis.cad",

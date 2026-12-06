@@ -22,8 +22,8 @@ classifiers = [
 dependencies = [
     # The host. It brings `precis` (store, dispatch, the cad kernel, the
     # block-tree spine, structure), `precis_web`, `precis_geom`,
-    # `precis_chain`, `precis_flow`, `precis_surface` and `hexfold`, all of
-    # which this package imports.
+    # `precis_chain`, `precis_flow` and `precis_surface`, all of which this
+    # package imports.
     #
     # The lower bound is the first precis-mcp release without the pcb and se
     # kinds. Every release before it ships its own `precis_se` directory, so
@@ -31,6 +31,12 @@ dependencies = [
     # `scripts/ci wheel` fails without the bound, and with it the checks that
     # a `v*` tag runs before it publishes.
     "precis-mcp>=9.0.0",
+    # The builder of carbon frameworks, a distribution of its own from 0.3.6
+    # on. The atomic generators build with it, the checked-in plan table of
+    # the tops is keyed on `hexfold.__version__`, and the tests read its
+    # examples from the installed package. The precis-mcp 9.0 releases ship
+    # the same files, byte for byte; the release after them depends on it.
+    "hexfold>=0.3.6",
     # The call-form wrapper (`precis_se.mcpd.Se`) is an mcp-dispatch plugin
     # class. Same range as precis-mcp.
     "mcp-dispatch>=0.3.2,<0.4",
@@ -183,8 +189,9 @@ external = ["BLE001"]
 "tests/**" = ["B007", "E402", "E731", "E741", "F841", "RUF012", "RUF015", "RUF059", "S113", "UP036"]
 "src/**" = ["E402", "RUF059"]
 
-# precis-mcp's packages sort as first-party there (they live in its src/);
-# naming them here keeps the import blocks as they were written.
+# precis-mcp's packages sort as first-party there (they live in its src/, as
+# hexfold did before it became a distribution of its own); naming them here
+# keeps the import blocks as they were written.
 [tool.ruff.lint.isort]
 known-first-party = [
     "hexfold",

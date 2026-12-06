@@ -28,7 +28,7 @@ from precis.structure.cell import Cell
 from precis.structure.scene import Atom as StructAtom
 from precis.structure.scene import Scene as StructScene
 from precis_se.handler import SeHandler
-from tests._host import host_path
+from tests._host import hexfold_example
 
 _NO = np.array([[0.0, 0.0, 0.0], [1.155, 0.0, 0.0]])
 
@@ -296,9 +296,7 @@ def posed(store: Store, taxonomy: Store, monkeypatch: pytest.MonkeyPatch) -> SeH
     _stub_tblite(monkeypatch)
     from precis_se.atomic.generators.hexfold_spec import build_hexfold
 
-    spec = host_path("hexfold", "examples", "capped_tube.hx").read_text(
-        encoding="utf-8"
-    )
+    spec = hexfold_example("capped_tube.hx").read_text(encoding="utf-8")
     wall_block = build_hexfold({"spec": spec})
     _generated_structure(store, "wall-struct", wall_block)
     _save_structure(store, "mol-struct", ["N", "O"], _NO)
