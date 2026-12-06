@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Job lane budgets and waiter checks now go through the host. A new `chat`
+need reads a design’s transcript and checks ownership when appending a turn.
+The web route reports when a host lacks design chat. Generated structures,
+their surface receipts and their tags now save in one host operation.
+
 Put, pin and workspace forks now save a new design and its staged tree,
 history and states together. Put checks tags before saving and reports any
 tag write that fails afterwards. Workspace forks keep the source design's

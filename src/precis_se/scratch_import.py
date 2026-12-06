@@ -49,14 +49,12 @@ def import_scratch_run(
         host_of(store).designs.create(slug=design, title=design, meta={})
     # The run record is a terminal ``succeeded`` job (never claimed):
     # minted through the origin door so the job-origin contract holds.
-    with host_of(store).atomic() as conn:
-        job = host_of(store).jobs.record(
-            tx=conn,
-            job_type="ws_run",
-            executor="job_inproc",
-            title=f"scratch import {design}",
-            status="succeeded",
-        )
+    job = host_of(store).jobs.record(
+        job_type="ws_run",
+        executor="job_inproc",
+        title=f"scratch import {design}",
+        status="succeeded",
+    )
     return import_workspace_run(
         store,
         workspace=workspace,

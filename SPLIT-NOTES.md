@@ -72,8 +72,8 @@ pcb) and `precis_geom._board`.
 
 ## What the package asks of its host
 
-`precis_se.host` names what the package needs from outside itself: twelve
-needs, each a set of named operations, 105 in all.
+`precis_se.host` names what the package needs from outside itself. Its thirteen
+needs have 110 named operations.
 
 | Need | What it is | Operations |
 |---|---|---|
@@ -81,19 +81,24 @@ needs, each a set of named operations, 105 in all.
 | `history` | revisions, checkpoints and branches of a design | 13 |
 | `states` | the states and transitions of a design's blocks, and its scenario | 13 |
 | `records` | things of other kinds, found by kind and slug or id | 10 |
-| `structures` | atoms: the stored structure a block or a port is bound to | 7 |
+| `structures` | atoms: the structures a block or a port binds, including saves with generated metadata and tags | 7 |
 | `cad` | cad designs and the fields computed on them | 5 |
 | `catalogue` | components, boards, materials, measurands, findings of the design tree | 10 |
 | `hexfold` | catalogue rows keyed by environment | 3 |
 | `links` | links and tags between records | 9 |
 | `text` | chunks of text, search, drafts, the files of a workspace | 10 |
-| `jobs` | queue work or record a completed job | 2 |
+| `chat` | read a design’s transcript, check ownership and append a turn | 3 |
+| `jobs` | queue work, record a completed job and query lane budgets and waiters | 4 |
 | `models` | ask a language model or embed a search query | 2 |
 
-Both stores offer `designs.creation` and `designs.mutation`. The SQL host
-also offers `transaction()`, `atomic()` and `reading()` across needs.
+Both design stores offer `designs.creation` and `designs.mutation`.
+The host opens the connections for job lane queries, checks a chat’s owner
+in the same unit that appends its turn, and saves a structure, its position-bound
+metadata and its tags together. Scratch import uses `jobs.record` for its run
+record. Workspace import still uses the SQL host’s `atomic()` and includes its
+generated structures in the design transaction.
 
-The package calls `host_of(handle)` in 366 places across 50 modules. A
+The package calls `host_of(handle)` in 353 places across 52 modules. A
 `Host` passes through unchanged. The precis-mcp adapter wraps a store or,
 when given a hub, keeps the hub beside its store. Either handle can
 record a job and ask a language model. The hub is needed to queue a job
@@ -105,8 +110,9 @@ it. `models.embed` is to go when the search of precis-mcp takes the words
 of a query and embeds them itself.
 
 The handler still takes the hub and gives it to the literature view to
-search the paper kind. The design chat and pages use it to keep turns
-through the conversation handler and apply edits through the se handler.
+search the paper kind. Design chat records turns through the host’s `chat` need
+and applies edits through the se handler. On a host without chat the web
+route displays a refusal.
 The scratch importer's optional design view, the page that saves a note
 and the taxon lookup for a measurand each construct a hub from a store
 to use a handler. These three calls are counted in `HANDED_ON`.
@@ -469,10 +475,9 @@ handler that reads only a tree fails the test.
    `tests/test_se_pcb_binding.py` needs precis-pcb and is skipped without it.
 2. **The design chat is this package's own.** precis-mcp kept a
    `precis_web.design_turn` for `structure` only. `precis_se.web.design_turn`
-   is the original with the `pcb` and `structure` branches removed. The parts
-   that do not depend on the kind (transcript, ownership of a conversation,
-   the repair round) are therefore the same text in both repositories, and
-   the stored block format must stay readable by both:
+   handles se turns through the host’s `chat` need. The precis-mcp adapter
+   checks the numeric owner and keeps the existing transcript block format
+   readable by both repositories:
    `precis_web.design_chat` of precis-mcp reads se transcripts with its own
    copy. A seam in precis-mcp that takes a per-kind adapter would remove the
    duplicate.

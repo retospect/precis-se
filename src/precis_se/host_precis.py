@@ -1,9 +1,10 @@
 """precis-mcp as the host for :mod:`precis_se.host`.
 
 Each entry in the ``_OPS`` table names a store operation, a hub call or a
-function of a precis-mcp module. The adapter passes
-only the arguments the caller gave, so a read-only store or a double in
-a test can take fewer arguments than precis-mcp's store. The store calls
+function of a precis-mcp module. The adapter opens its own connections for
+job lane queries, design chat and structure saves. For direct calls it
+passes only the arguments the caller gave, so a read-only store or a test
+double can take fewer arguments than precis-mcp's store. The store calls
 ``tx`` its ``conn`` and ``include_retired`` its ``include_deleted``.
 
 The designs are the rows of the ``se_*`` tables: :class:`_Designs` hands
@@ -20,6 +21,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
+from dataclasses import dataclass
+from datetime import datetime
 from importlib import import_module
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -28,13 +31,23 @@ import psycopg
 from precis.design import history as design_history
 from precis.design import scenarios as design_scenarios
 from precis.design import states as block_states
-from precis.errors import NotFound
+from precis.dispatch import Hub
+from precis.errors import BadInput, NotFound
 from precis.store.types import Tag
 from precis_se import catalogue_sql, persist
-from precis_se.host import Answer, Host, NotSetUp, Queued, Tx
+from precis_se.host import (
+    Answer,
+    Host,
+    NotSetUp,
+    Queued,
+    Structures,
+    Turn,
+    Tx,
+    conv_slug,
+    host_of,
+)
 
 if TYPE_CHECKING:
-    from precis.dispatch import Hub
     from precis_se.ops import SeTree
 
 #: The default of an argument the caller did not give.
@@ -650,7 +663,7 @@ class _Records(_Need):
 
 
 class _Structures(_Need):
-    __slots__ = ()
+    __slots__ = ("_workspace_conn",)
     _OPS: ClassVar[dict[str, str]] = {
         "load": "structure_load",
         "save": "structure_save",
@@ -661,11 +674,33 @@ class _Structures(_Need):
         "pi_data": "pool",
     }
 
+    def __init__(self, store: Any, *, workspace_conn: Tx = _UNSET) -> None:
+        super().__init__(store)
+        self._workspace_conn = workspace_conn
+
     def load(self, ref_id: int, *, version: int | None = _UNSET) -> tuple[Any, Any]:
         return self._store.structure_load(ref_id, **_given(version=version))
 
-    def save(self, *, tx: Tx = _UNSET, **fields: Any) -> tuple[Any, bool]:
-        return self._store.structure_save(**fields, **_given(conn=tx))
+    def save(
+        self,
+        *,
+        tags: list[str] | None = None,
+        finish: Callable[[Any], dict[str, Any]] | None = None,
+        **fields: Any,
+    ) -> tuple[Any, bool]:
+        unit = (
+            self._store.tx()
+            if self._workspace_conn is _UNSET
+            else nullcontext(self._workspace_conn)
+        )
+        with unit as conn:
+            ref, created = self._store.structure_save(**fields, conn=conn)
+            if finish is not None:
+                snapshot = self.positions_snapshot(ref.id, tx=conn)
+                self._store.stamp_ref_meta(ref.id, finish(snapshot), conn=conn)
+            for tag in tags or ():
+                self._store.add_tag(ref.id, Tag.parse(tag), set_by="system", conn=conn)
+            return ref, created
 
     def version(self, ref_id: int) -> int:
         return self._store.structure_version(ref_id)
@@ -690,6 +725,14 @@ class _Structures(_Need):
             # Pre-0238 DB — the row cannot exist.
             return None
         return dict(row[0]) if row is not None else None
+
+
+def workspace_structures(store: Any, conn: Tx) -> Structures:
+    """Keep SQL structure writes inside the workspace importer's existing unit."""
+    host = host_of(store)
+    if isinstance(host, PrecisHost):
+        return _Structures(host.store, workspace_conn=conn)
+    return host.structures
 
 
 class _Cad(_Need):
@@ -986,9 +1029,132 @@ class _HubNeed(_Need):
         return self._hub
 
 
+@dataclass(frozen=True)
+class _StoredTurn(Turn):
+    """The SQL chunk also has a timestamp for the web panel."""
+
+    created_at: datetime
+
+
+class _Chat(_HubNeed):
+    __slots__ = ()
+    _OPS: ClassVar[dict[str, str]] = {
+        "append_turn": "tx",
+        "turns": "pool",
+        "owns": "pool",
+    }
+
+    def _owned_conv(
+        self,
+        design: str,
+        kind: str,
+        conn: Tx,
+        *,
+        reject: bool = False,
+        allow_empty: bool = False,
+        owner: int | None = None,
+    ) -> Any:
+        records = _Records(self._store)
+        conv = records.get("conv", conv_slug(design), include_retired=True, tx=conn)
+        if conv is None:
+            return None
+        parent = records.get(kind, design, tx=conn)
+        links = _Links(self._store).targets(
+            conv.id, "related-to", for_update=allow_empty, tx=conn
+        )
+        meta = conv.meta or {}
+        exact_meta = meta.get("design_kind") == kind and meta.get("design") == design
+        legacy_meta = meta.get("design_kind") in (None, kind) and meta.get(
+            "design"
+        ) in (None, design)
+        parent_ok = parent is not None and (owner is None or parent.id == owner)
+        linked = parent_ok and links == [parent.id]
+        empty = (
+            allow_empty
+            and parent_ok
+            and not links
+            and exact_meta
+            and not self._store.chunks.list_chunks_for_ref(conv.id, conn=conn)
+        )
+        if conv.retired_at is None and (
+            (linked and (exact_meta or legacy_meta)) or empty
+        ):
+            return conv
+        if reject:
+            raise BadInput("conversation ownership mismatch; reload the design")
+        return None
+
+    def owns(self, design: str, *, kind: str) -> bool:
+        with self._store.pool.connection() as conn:
+            return self._owned_conv(design, kind, conn, reject=True) is not None
+
+    def turns(self, design: str, *, kind: str | None) -> list[Turn]:
+        with self._store.pool.connection() as conn:
+            conv = self._owned_conv(design, "se" if kind is None else kind, conn)
+            if conv is None:
+                return []
+            return [
+                _StoredTurn(
+                    f"{conv.slug}~{b.ord}",
+                    b.ord,
+                    b.text or "",
+                    b.meta or {},
+                    created_at=b.created_at,
+                )
+                for b in self._store.chunks.list_chunks_for_ref(conv.id, conn=conn)
+                if kind is None
+                or (
+                    (b.meta or {}).get("design_kind") in (None, kind)
+                    and (b.meta or {}).get("design") in (None, design)
+                )
+            ]
+
+    def append_turn(
+        self,
+        design: str,
+        *,
+        kind: str,
+        owner: int | None,
+        turn: str,
+        role: str,
+        text: str,
+        meta: dict[str, Any],
+    ) -> str:
+        from precis.handlers.conversation import ConversationHandler
+
+        hub = self._hub or Hub(store=self._store)
+        with self._store.tx() as conn:
+            if owner is None:
+                parent = _Records(self._store).get(kind, design, tx=conn)
+                if parent is None:
+                    raise BadInput("conversation ownership mismatch; reload the design")
+                owner = parent.id
+
+            def validate(c: Tx) -> None:
+                self._owned_conv(
+                    design, kind, c, owner=owner, reject=True, allow_empty=True
+                )
+
+            appended = ConversationHandler(hub=hub).append_turn(
+                slug=conv_slug(design),
+                body=text,
+                author=role,
+                msg_id=turn,
+                title=f"design chat — {kind} {design}",
+                meta=meta,
+                ref_meta={"design_kind": kind, "design": design},
+                related_ref_id=owner,
+                conn=conn,
+                before_append=validate,
+            )
+            return appended.turn
+
+
 class _Jobs(_HubNeed):
     __slots__ = ()
     _OPS: ClassVar[dict[str, str]] = {
+        "slice_budget_s": "precis.workers.executors._common.slice_budget_s",
+        "lane_has_waiters": "precis.workers.executors._common.lane_has_waiters",
         "queue": "hub.sibling('job').put",
         "record": "precis.workers._mint.mint_background_job",
     }
@@ -996,7 +1162,27 @@ class _Jobs(_HubNeed):
     def _has(self, operation: str) -> bool:
         if operation == "queue":
             return self._hub is not None
+        if operation in ("slice_budget_s", "lane_has_waiters") and not hasattr(
+            self._store, "pool"
+        ):
+            return False
         return super()._has(operation)
+
+    def slice_budget_s(self, executor: str) -> float | None:
+        from precis.workers.executors._common import slice_budget_s
+
+        with self._store.pool.connection() as conn:
+            return slice_budget_s(conn, executor)
+
+    def lane_has_waiters(
+        self, *, executor: str, node: str | None, exclude: int | None
+    ) -> bool:
+        from precis.workers.executors._common import lane_has_waiters
+
+        with self._store.pool.connection() as conn:
+            return lane_has_waiters(
+                conn, executor=executor, node=node, exclude_ref_id=exclude
+            )
 
     def queue(
         self,
@@ -1129,6 +1315,10 @@ class PrecisHost(Host):
         return _Text(self.store)
 
     @property
+    def chat(self) -> _Chat:  # type: ignore[override]
+        return _Chat(self.store, self.hub)
+
+    @property
     def jobs(self) -> _Jobs:  # type: ignore[override]
         return _Jobs(self.store, self.hub)
 
@@ -1157,6 +1347,7 @@ NEEDS: dict[str, type[_Need]] = {
     "hexfold": _Hexfold,
     "links": _Links,
     "text": _Text,
+    "chat": _Chat,
     "jobs": _Jobs,
     "models": _Models,
 }

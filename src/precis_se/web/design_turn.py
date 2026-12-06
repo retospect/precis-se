@@ -70,7 +70,7 @@ turn that reached the model *and got a reply* — applied, proposal,
 model transport failure writes nothing — user message, clicked handles,
 model rationale, ops, an optional ``repair:`` line (the first attempt's
 error when a repair round ran) and the ``outcome:`` tag, appended through
-the shared ``ConversationHandler.append_turn`` allocation with legacy
+the host's ``chat.append_turn`` operation with legacy
 ``msg_id`` = the turn handle. Rejected
 and no-op turns were lost before 2026-09-19: two of the four first-use
 turns were informational answers the operator only saw as a flash. The turn handle stamped onto the revision row is
@@ -101,8 +101,7 @@ import json
 import logging
 import re
 from collections.abc import Callable
-from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Literal
 
@@ -110,9 +109,7 @@ from psycopg.errors import IntegrityError
 
 from precis.dispatch import Hub
 from precis.errors import BadInput, NotFound
-from precis.handlers.conversation import ConversationHandler
 from precis.utils.llm.json_reply import extract_json_object
-from precis_se import persist as se_persist
 from precis_se.atomic.apply import HANDLER_LEVEL_OPS, all_op_names
 from precis_se.atomic.bind import bind_structure, unbind_structure
 from precis_se.atomic.generate import prepare_generate, prepare_realize_chain
@@ -120,18 +117,18 @@ from precis_se.atomic.join import prepare_join
 from precis_se.enclosure.se_op import prepare_enclosure_box
 from precis_se.flatpack.se_op import prepare_flatpack_box
 from precis_se.handler import SeHandler
-from precis_se.host import host_of
+from precis_se.host import Chat, NotSetUp, Turn, conv_slug, host_of
 from precis_se.mold import prepare_mold
 from precis_se.ops import OpError as SeOpError
-from precis_se.ops import SeTree, effective_ports
+from precis_se.ops import SeTree
 from precis_se.ops import apply_ops as se_apply_ops
 from precis_se.ops import known_ops as se_known_ops
 from precis_se.realize import prepare_realize
-from precis_se.tree_views import (
-    _binding_line,
-    _render_ports,
-    _render_topology,
-    _render_tree,
+from precis_se.web.design_prompt import (
+    ModelCall,
+    design_digest,
+    load_design_tree,
+    router_call,
 )
 
 log = logging.getLogger(__name__)
@@ -140,10 +137,6 @@ log = logging.getLogger(__name__)
 #: (the callers and precis-mcp's ``design_chat`` pass it); anything but
 #: ``"se"`` is refused by :func:`_require_se`.
 DesignKind = Literal["se"]
-
-#: ``prompt -> reply text``. The default is the router at ``Tier.BIG``
-#: (:func:`_router_call`); tests inject a stub and never reach the router.
-ModelCall = Callable[[str], str]
 
 #: The friendly reply to a ``design_revisions`` ``UNIQUE(ref_id, rev)``
 #: race (:class:`psycopg.errors.IntegrityError`): two saves computed the
@@ -277,60 +270,19 @@ class TurnResult:
     repair: str | None = None
 
 
-def conv_slug(slug: str, *, kind: DesignKind | None = None) -> str:
-    """The design's transcript ref slug — one ``conv`` per design."""
-    return f"design-chat-{slug}"
+CHAT_UNAVAILABLE = "design chat is not available on this host"
 
 
-def _owned_conv(
-    store: Any,
-    slug: str,
-    kind: DesignKind,
-    *,
-    conn: Any = None,
-    reject: bool = False,
-    allow_empty: bool = False,
-    expected_ref_id: int | None = None,
-) -> Any:
-    """Narrow design-chat ownership, never a policy for generic conv puts.
-
-    Typed reads require the numeric parent link. Old legacy refs with no
-    ownership metadata remain readable through that link. Append may initialize
-    a metadata-owned empty conversation while holding its ordered parent locks.
-    """
-    with nullcontext(conn) if conn is not None else host_of(store).reading() as c:
-        conv = host_of(store).records.get(
-            "conv", conv_slug(slug, kind=kind), include_retired=True, tx=c
-        )
-        if conv is None:
-            return None
-        parent = host_of(store).records.get(kind, slug, tx=c)
-        links = host_of(store).links.targets(
-            conv.id, "related-to", for_update=allow_empty, tx=c
-        )
-        meta = conv.meta or {}
-        exact_meta = meta.get("design_kind") == kind and meta.get("design") == slug
-        legacy_meta = meta.get("design_kind") in (None, kind) and meta.get(
-            "design"
-        ) in (None, slug)
-        parent_ok = parent is not None and (
-            expected_ref_id is None or parent.id == expected_ref_id
-        )
-        linked = parent_ok and links == [parent.id]
-        empty = (
-            allow_empty
-            and parent_ok
-            and not links
-            and exact_meta
-            and not host_of(store).text.chunks_of(conv.id, tx=c)
-        )
-        if conv.retired_at is None and (
-            (linked and (exact_meta or legacy_meta)) or empty
-        ):
-            return conv
-        if reject:
-            raise BadInput("conversation ownership mismatch; reload the design")
-        return None
+def _chat_refusal(chat: Chat, slug: str, kind: DesignKind) -> str | None:
+    try:
+        if not chat.fills("append_turn"):
+            return CHAT_UNAVAILABLE
+        chat.owns(slug, kind=kind)
+    except NotSetUp:
+        return CHAT_UNAVAILABLE
+    except BadInput as exc:
+        return str(exc)
+    return None
 
 
 # ── digest ─────────────────────────────────────────────────────────────
@@ -358,63 +310,6 @@ def _design_ref(store: Any, kind: DesignKind, slug: str) -> Any:
     return ref
 
 
-def _load_se_tree(store: Any, ref: Any) -> SeTree:
-    tree = host_of(store).designs.load(ref.id)
-    tree.own_slug = str(ref.slug)
-    tree.foreign = se_persist.foreign_resolver(store)
-    return tree
-
-
-def _se_identity_lines(tree: SeTree) -> str:
-    """uid + realization per block — what ``view='tree'`` leaves out and a
-    turn needs (a clicked handle is a uid; a realize decision reads the
-    binding)."""
-    rows = []
-    for name in sorted(tree.blocks):
-        node = tree.blocks[name]
-        uid = f"#{node.uid}" if node.uid is not None else "(unsaved)"
-        ports = ", ".join(sorted(effective_ports(tree, node))) or "—"
-        rows.append(f"  {uid} {name}: ports {ports}; {_binding_line(tree, node)}")
-    return "\n".join(rows) if rows else "  (none)"
-
-
-def _se_connect_lines(tree: SeTree) -> str:
-    rows = []
-    for c in tree.connects:
-        extra = []
-        if c.joint:
-            extra.append(f"joint={json.dumps(c.joint)}")
-        if c.kind:
-            extra.append(f"kind={c.kind}")
-        if c.objectives:
-            extra.append(f"objectives={json.dumps(c.objectives)}")
-        tail = f"  ({'; '.join(extra)})" if extra else ""
-        rows.append(f"  {c.a_block}.{c.a_port} — {c.b_block}.{c.b_port}{tail}")
-    return "\n".join(rows) if rows else "  (none)"
-
-
-def _se_digest(store: Any, ref: Any) -> str:
-    tree = _load_se_tree(store, ref)
-    description = str((ref.meta or {}).get("description") or "").strip()
-    parts = [
-        _render_tree(tree, ref.title or str(ref.slug), description),
-        "## blocks (uid · ports · realization)\n" + _se_identity_lines(tree),
-        "## connects\n" + _se_connect_lines(tree),
-        _render_ports(tree),
-        _render_topology(tree),
-    ]
-    if tree.measures:
-        parts.append(
-            "## measures\n" + "\n".join(f"  {m.block}.{m.name}" for m in tree.measures)
-        )
-    if tree.notes:
-        parts.append(
-            "## notes\n"
-            + "\n".join(f"  {n.name} [{n.kind}] {n.body}" for n in tree.notes)
-        )
-    return "\n\n".join(parts)
-
-
 def op_vocabulary(kind: DesignKind) -> str:
     """The op roster the model may draw from, one signature per line, with
     the apply class of each marked. Built from the live roster
@@ -437,7 +332,7 @@ def build_digest(
     ``context`` is accepted for the callers' sake and not used."""
     store = _store_of(hub)
     ref = _design_ref(store, kind, slug)
-    body = _se_digest(store, ref)
+    body = design_digest(store, ref)
     return (
         f"# Current design ({kind})\n{body}\n\n# Op vocabulary\n{op_vocabulary(kind)}"
     )
@@ -686,19 +581,15 @@ def dry_run_se(
 # ── transcript ─────────────────────────────────────────────────────────
 
 
-def _next_turn_handle(store: Any, slug: str) -> str:
-    """The handle the NEXT transcript block will get — fixed before the
-    edit so the revision row can carry it (module docstring)."""
-    cslug = conv_slug(slug)
-    ref = host_of(store).records.get("conv", cslug)
-    if ref is None:
-        return f"{cslug}~0"
-    existing = host_of(store).text.chunks_of(ref.id)
-    return f"{cslug}~{(existing[-1].ord + 1) if existing else 0}"
+def _next_turn_handle(chat: Chat, slug: str) -> str:
+    """Predict the handle so the design revision can name its turn."""
+    # Generic messages also occupy ordinals in the owned conversation.
+    existing = chat.turns(slug, kind=None)
+    return f"{conv_slug(slug)}~{existing[-1].ord + 1 if existing else 0}"
 
 
 def _write_transcript(
-    hub: Hub,
+    chat: Chat,
     *,
     kind: DesignKind,
     design_ref: Any,
@@ -709,10 +600,7 @@ def _write_transcript(
     ops: list[dict[str, Any]],
     outcome: str,
     repair: str | None = None,
-    context: dict[str, Any] | None = None,
 ) -> str:
-    store = _store_of(hub)
-    cslug = conv_slug(str(design_ref.slug), kind=kind)
     lines = [
         f"**user:** {message.strip()}",
         f"handles: {', '.join(h for h in handles if h.strip()) or '(none)'}",
@@ -737,34 +625,15 @@ def _write_transcript(
     }
     if repair is not None:
         meta["repair"] = repair
-    # Shared append locks ordered design/conv refs; ownership, insertion and
-    # the numeric parent link observe one connection. No model runs here.
-    with host_of(store).transaction() as conn:
-
-        def validate(c: Any) -> None:
-            _owned_conv(
-                store,
-                str(design_ref.slug),
-                kind,
-                conn=c,
-                reject=True,
-                allow_empty=True,
-                expected_ref_id=design_ref.id,
-            )
-
-        ConversationHandler(hub=hub).append_turn(
-            slug=cslug,
-            body=body,
-            author="design-chat",
-            msg_id=turn,
-            title=f"design chat — {kind} {design_ref.slug}",
-            meta=meta,
-            ref_meta={"design_kind": kind, "design": str(design_ref.slug)},
-            related_ref_id=design_ref.id,
-            conn=conn,
-            before_append=validate,
-        )
-        return turn
+    return chat.append_turn(
+        str(design_ref.slug),
+        kind=kind,
+        owner=design_ref.id,
+        turn=turn,
+        role="design-chat",
+        text=body,
+        meta=meta,
+    )
 
 
 @dataclass(frozen=True)
@@ -834,7 +703,7 @@ def _classify(outcome: str) -> dict[str, Any]:
     return out
 
 
-def _parse_turn(block: Any, cslug: str) -> TranscriptTurn:
+def _parse_turn(block: Turn) -> TranscriptTurn:
     text = block.text or ""
     meta = block.meta or {}
     ops_meta = meta.get("ops")
@@ -847,7 +716,7 @@ def _parse_turn(block: Any, cslug: str) -> TranscriptTurn:
         repair_meta = meta.get("repair")
         return TranscriptTurn(
             ord=int(block.ord),
-            handle=f"{cslug}~{block.ord}",
+            handle=block.handle,
             message=str(meta.get("message") or ""),
             handles=(
                 [str(h) for h in handles_meta] if isinstance(handles_meta, list) else []
@@ -865,7 +734,7 @@ def _parse_turn(block: Any, cslug: str) -> TranscriptTurn:
         # it whole rather than drop it from the transcript.
         return TranscriptTurn(
             ord=int(block.ord),
-            handle=f"{cslug}~{block.ord}",
+            handle=block.handle,
             message=text,
             handles=[],
             rationale="",
@@ -894,7 +763,7 @@ def _parse_turn(block: Any, cslug: str) -> TranscriptTurn:
     outcome = m.group("outcome").strip()
     return TranscriptTurn(
         ord=int(block.ord),
-        handle=f"{cslug}~{block.ord}",
+        handle=block.handle,
         message=m.group("message").strip(),
         handles=handles,
         rationale=rationale,
@@ -907,35 +776,16 @@ def _parse_turn(block: Any, cslug: str) -> TranscriptTurn:
 
 
 def transcript(
-    store: Any, slug: str, *, kind: DesignKind | None = None, conn: Any = None
+    store: Any, slug: str, *, kind: DesignKind | None = None
 ) -> list[TranscriptTurn]:
     """The design's chat so far, oldest first — every block of
     ``design-chat-<slug>`` parsed back; ``[]`` before the first turn."""
-    cslug = conv_slug(slug, kind=kind)
-    ref = (
-        _owned_conv(store, slug, kind, conn=conn)
-        if kind is not None
-        else (
-            host_of(store).records.get("conv", cslug, tx=conn)
-            if conn is not None
-            else host_of(store).records.get("conv", cslug)
-        )
-    )
-    if ref is None:
-        return []
-    blocks = (
-        host_of(store).text.chunks_of(ref.id, tx=conn)
-        if conn is not None
-        else host_of(store).text.chunks_of(ref.id)
-    )
-    if kind is not None:
-        blocks = [
-            b
-            for b in blocks
-            if (b.meta or {}).get("design_kind") in (None, kind)
-            and (b.meta or {}).get("design") in (None, slug)
+    try:
+        return [
+            _parse_turn(turn) for turn in host_of(store).chat.turns(slug, kind=kind)
         ]
-    return [_parse_turn(b, cslug) for b in blocks]
+    except NotSetUp:
+        return []
 
 
 def pending_proposal(
@@ -944,7 +794,6 @@ def pending_proposal(
     kind: DesignKind,
     slug: str,
     turns: list[TranscriptTurn] | None = None,
-    conn: Any = None,
 ) -> TranscriptTurn | None:
     """The proposal awaiting a human Apply: the LAST turn that touched the
     design (rejected and no-op turns change nothing and are skipped), when
@@ -952,48 +801,26 @@ def pending_proposal(
     its handle (Apply stamps the proposing ``turn`` onto the revision it
     writes). A later applied or proposing turn supersedes an unapplied
     one — only the newest is offered."""
-    if _owned_conv(store, slug, kind, conn=conn) is None:
-        return None
-    rows = transcript(store, slug, kind=kind, conn=conn) if turns is None else turns
+    if turns is None:
+        rows = transcript(store, slug, kind=kind)
+    else:
+        try:
+            if not host_of(store).chat.owns(slug, kind=kind):
+                return None
+        except (BadInput, NotSetUp):
+            return None
+        rows = turns
     last = next((t for t in reversed(rows) if not (t.rejected or t.noop)), None)
     if last is None or not last.proposal:
         return None
-    ref = (
-        host_of(store).records.get(kind, slug, tx=conn)
-        if conn is not None
-        else host_of(store).records.get(kind, slug)
-    )
+    ref = host_of(store).records.get(kind, slug)
     if ref is None:
         return None
-    applied = {
-        r.turn for r in host_of(store).history.list_revisions(ref.id, tx=conn) if r.turn
-    }
+    applied = {r.turn for r in host_of(store).history.list_revisions(ref.id) if r.turn}
     return None if last.handle in applied else last
 
 
 # ── the turn ───────────────────────────────────────────────────────────
-
-
-def _router_call(store: Any, ref_id: int) -> ModelCall:
-    """The default ``model_call``: one tool-less ``Tier.BIG`` route, spend
-    attributed to the design. Raises on a transport error."""
-
-    def call(prompt: str) -> str:
-        res = host_of(store).models.ask(
-            tier="big",
-            source="design-chat",
-            ref_id=ref_id,
-            prompt=prompt,
-            tools_needed=False,
-            mcp_config=None,
-            disallowed_tools=("WebFetch", "WebSearch"),
-            timeout_s=120.0,
-        )
-        if res.error:
-            raise RuntimeError(res.error)
-        return res.text or ""
-
-    return call
 
 
 def _revision_of(store: Any, ref_id: int) -> int | None:
@@ -1034,7 +861,7 @@ def _vet_reply(
         return _Vetted([], rationale, rejection, "reply")
     if not ops:
         return _Vetted([], rationale)
-    tree = _load_se_tree(store, ref)
+    tree = load_design_tree(store, ref)
     err = dry_run_se(store, tree, ops, design_slug=str(ref.slug))
     return _Vetted(ops, rationale, err, "dry_run" if err is not None else None)
 
@@ -1053,8 +880,10 @@ def run_turn(
     on a bad model reply — that is a :class:`TurnResult` with ``error``;
     a missing design or store does raise."""
     store = _store_of(hub)
+    chat = host_of(hub).chat
+    if refusal := _chat_refusal(chat, slug, kind):
+        return TurnResult(applied=False, error=refusal)
     ref = _design_ref(store, kind, slug)
-    _owned_conv(store, slug, kind, reject=True)
     clicked = list(handles or [])
     prompt = build_prompt(
         build_digest(hub, kind=kind, slug=slug, context=context),
@@ -1062,7 +891,7 @@ def run_turn(
         message=message,
         handles=clicked,
     )
-    call = model_call or _router_call(store, ref.id)
+    call = model_call or router_call(store, ref.id)
     try:
         reply = call(prompt)
     except Exception as exc:
@@ -1084,32 +913,41 @@ def run_turn(
             )
     ops, rationale = vetted.ops, vetted.rationale
 
-    turn = _next_turn_handle(store, str(ref.slug))
+    try:
+        turn = _next_turn_handle(chat, str(ref.slug))
+    except NotSetUp:
+        return TurnResult(applied=False, error=CHAT_UNAVAILABLE)
 
-    def record(outcome: str) -> None:
-        _write_transcript(
-            hub,
-            kind=kind,
-            design_ref=ref,
-            turn=turn,
-            message=message,
-            handles=clicked,
-            rationale=rationale,
-            ops=ops,
-            outcome=outcome,
-            repair=repair,
-            context=context,
-        )
+    def record(outcome: str, result: TurnResult) -> TurnResult:
+        try:
+            handle = _write_transcript(
+                chat,
+                kind=kind,
+                design_ref=ref,
+                turn=turn,
+                message=message,
+                handles=clicked,
+                rationale=rationale,
+                ops=ops,
+                outcome=outcome,
+                repair=repair,
+            )
+        except NotSetUp:
+            return replace(result, error=CHAT_UNAVAILABLE)
+        except BadInput as exc:
+            return replace(result, error=str(exc))
+        return replace(result, turn=handle)
 
     def rejected(error: str) -> TurnResult:
-        record(f"{_REJECTED_PREFIX}{error}")
-        return TurnResult(
-            applied=False,
-            ops=ops,
-            rationale=rationale,
-            error=error,
-            turn=turn,
-            repair=repair,
+        return record(
+            f"{_REJECTED_PREFIX}{error}",
+            TurnResult(
+                applied=False,
+                ops=ops,
+                rationale=rationale,
+                error=error,
+                repair=repair,
+            ),
         )
 
     if vetted.stage == "reply":
@@ -1117,9 +955,9 @@ def run_turn(
         return rejected(vetted.error)
     if not ops:
         # "cannot be expressed as ops" — a valid reply; nothing to apply.
-        record(_NOOP_OUTCOME)
-        return TurnResult(
-            applied=False, ops=[], rationale=rationale, turn=turn, repair=repair
+        return record(
+            _NOOP_OUTCOME,
+            TurnResult(applied=False, ops=[], rationale=rationale, repair=repair),
         )
     err = vetted.error
     if is_auto_apply(ops, kind="se"):
@@ -1132,28 +970,30 @@ def run_turn(
         except IntegrityError:
             return rejected(_CONCURRENT_SAVE_ERROR)
         revision = _revision_of(store, ref.id)
-        record(f"applied as revision {revision}")
-        return TurnResult(
-            applied=True,
-            ops=ops,
-            rationale=rationale,
-            valid=True,
-            revision=revision,
-            turn=turn,
-            repair=repair,
+        return record(
+            f"applied as revision {revision}",
+            TurnResult(
+                applied=True,
+                ops=ops,
+                rationale=rationale,
+                valid=True,
+                revision=revision,
+                repair=repair,
+            ),
         )
 
     valid = err is None
-    record(f"proposal ({len(ops)} op(s), {'valid' if valid else f'INVALID: {err}'})")
-    return TurnResult(
-        applied=False,
-        ops=ops,
-        rationale=rationale,
-        proposal=ops,
-        valid=valid,
-        error=err,
-        turn=turn,
-        repair=repair,
+    return record(
+        f"proposal ({len(ops)} op(s), {'valid' if valid else f'INVALID: {err}'})",
+        TurnResult(
+            applied=False,
+            ops=ops,
+            rationale=rationale,
+            proposal=ops,
+            valid=valid,
+            error=err,
+            repair=repair,
+        ),
     )
 
 
@@ -1171,13 +1011,13 @@ def apply_proposal(
     ``shown`` is accepted for the callers' sake and not used."""
     ops = ops or []
     store = _store_of(hub)
+    if refusal := _chat_refusal(host_of(hub).chat, slug, kind):
+        return TurnResult(applied=False, error=refusal, turn=turn)
     ref = _design_ref(store, kind, slug)
-    try:
-        _owned_conv(store, slug, kind, reject=True)
-        if turn and not turn.startswith(conv_slug(slug, kind=kind) + "~"):
-            raise BadInput("proposal conversation ownership mismatch")
-    except BadInput as exc:
-        return TurnResult(applied=False, error=str(exc), turn=turn)
+    if turn and not turn.startswith(conv_slug(slug, kind=kind) + "~"):
+        return TurnResult(
+            applied=False, error="proposal conversation ownership mismatch", turn=turn
+        )
     rejection = vet_ops(ops, kind=kind)
     if rejection is not None:
         return TurnResult(applied=False, error=rejection, turn=turn)

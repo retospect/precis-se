@@ -20,6 +20,7 @@ the router is never reached.
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -31,6 +32,8 @@ from precis.handlers.structure import StructureHandler
 from precis.store import Store
 from precis_se.atomic.apply import all_op_names
 from precis_se.handler import SeHandler
+from precis_se.host import Host, NotSetUp, Turn, host_of
+from precis_se.ops import SeTree
 from precis_se.web import design_turn
 from precis_se.web.design_turn import TurnResult, apply_proposal, run_turn
 
@@ -546,11 +549,47 @@ def test_legacy_block_without_outcome_meta_parses_from_the_body(
     ConversationHandler(hub=hub).put(
         id=design_turn.conv_slug(nanobud), text=body, author="design-chat", msg_id="x"
     )
+    assert _turns(store, nanobud) == []
+    store.add_link(
+        src_ref_id=_ref_id(store, "conv", design_turn.conv_slug(nanobud)),
+        dst_ref_id=_ref_id(store, "se", nanobud),
+        relation="related-to",
+    )
     (t,) = _turns(store, nanobud)
     assert t.message == "old turn" and t.handles == ["bud", "tube"]
     assert t.rationale == "why" and t.revision == 7 and t.valid is True
     assert t.ops == [{"op": "set_desc", "block": "bud", "desc": "d"}]
     assert t.repair is None and not t.rejected and not t.noop
+
+
+def test_append_checks_the_numeric_owner_and_initializes_only_its_empty_chat(
+    store, nanobud
+):
+    chat = host_of(store).chat
+    other = store.insert_ref(kind="se", slug="other-owner", title="Other", meta={})
+    slug = design_turn.conv_slug(nanobud)
+    store.insert_ref(
+        kind="conv",
+        slug=slug,
+        title="Chat",
+        meta={"design_kind": "se", "design": nanobud},
+    )
+    args = dict(kind="se", turn=f"{slug}~0", role="design-chat", text="first", meta={})
+    with pytest.raises(
+        BadInput, match="conversation ownership mismatch; reload the design"
+    ):
+        chat.append_turn(nanobud, owner=other.id, **args)
+    assert chat.turns(nanobud, kind="se") == []
+    assert chat.append_turn(nanobud, owner=None, **args) == f"{slug}~0"
+    assert chat.owns(nanobud, kind="se")
+    (turn,) = chat.turns(nanobud, kind="se")
+    assert (turn.ord, turn.text, turn.meta["author"]) == (0, "first", "design-chat")
+
+    with pytest.raises(
+        BadInput, match="conversation ownership mismatch; reload the design"
+    ):
+        chat.append_turn(nanobud, owner=other.id, **args)
+    assert chat.turns(nanobud, kind="se") == [turn]
 
 
 def test_rejected_turn_does_not_supersede_a_pending_proposal(
@@ -683,3 +722,85 @@ def test_concurrent_double_save_is_a_friendly_error_not_a_500(
     assert res.applied is False
     assert res.error == "another save landed first — reload the page and retry"
     _assert_untouched(store, ref_id, n)
+
+
+def test_turn_uses_the_host_chat_for_append_and_transcript(monkeypatch):
+    class Chat:
+        def __init__(self):
+            self.rows = []
+
+        def fills(self, *ops):
+            return ops == ("append_turn",)
+
+        def owns(self, design, *, kind):
+            assert (design, kind) == ("wheel", "se")
+            return bool(self.rows)
+
+        def turns(self, design, *, kind):
+            assert design == "wheel" and kind in (None, "se")
+            return self.rows
+
+        def append_turn(self, design, *, kind, owner, turn, role, text, meta):
+            n = len(self.rows)
+            assert (design, kind, owner, role) == ("wheel", "se", 7, "design-chat")
+            assert turn == f"design-chat-wheel~{n}"
+            handle = f"turn-{n}"
+            self.rows.append(Turn(handle, n, text, meta))
+            return handle
+
+    class ChatHost(Host):
+        chat = Chat()
+        records = SimpleNamespace(
+            get=lambda kind, slug: SimpleNamespace(id=7, slug=slug, title=slug, meta={})
+        )
+        designs = SimpleNamespace(load=lambda ref_id: SeTree())
+
+    host = ChatHost()
+    for n in range(2):
+        result = run_turn(
+            Hub(store=host),
+            kind="se",
+            slug="wheel",
+            message=f"message {n}",
+            model_call=_stub('{"ops": [], "rationale": "done"}'),
+        )
+        assert result.turn == f"turn-{n}"
+    turns = design_turn.transcript(host, "wheel", kind="se")
+    assert [(t.ord, t.handle, t.message, t.noop) for t in turns] == [
+        (0, "turn-0", "message 0", True),
+        (1, "turn-1", "message 1", True),
+    ]
+
+    def unavailable(*args, **kwargs):
+        raise NotSetUp("chat.append_turn")
+
+    monkeypatch.setattr(host.chat, "append_turn", unavailable)
+    result = run_turn(
+        Hub(store=host),
+        kind="se",
+        slug="wheel",
+        message="another",
+        model_call=_stub('{"ops": [], "rationale": "done"}'),
+    )
+    assert (
+        result.turn is None
+        and result.error == "design chat is not available on this host"
+    )
+    assert design_turn.transcript(host, "wheel", kind="se") == turns
+
+
+@pytest.mark.parametrize("raises", [False, True])
+def test_unavailable_chat_refuses_before_reading_the_design_or_calling_a_model(raises):
+    class MissingChat:
+        def fills(self, *ops):
+            if raises:
+                raise NotSetUp("chat")
+            return False
+
+    class NoChat(Host):
+        chat = MissingChat()
+
+    hub = Hub(store=NoChat())
+    refusal = "design chat is not available on this host"
+    assert run_turn(hub, kind="se", slug="wheel", message="edit").error == refusal
+    assert apply_proposal(hub, kind="se", slug="wheel").error == refusal

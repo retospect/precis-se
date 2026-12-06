@@ -109,6 +109,8 @@ WITHOUT_STORE = {
     "precis.utils.llm.router.route",
     "precis.utils.embed_query.embed_query",
     "precis.store.types.Tag",
+    "precis.workers.executors._common.slice_budget_s",
+    "precis.workers.executors._common.lane_has_waiters",
 }
 
 
@@ -123,7 +125,7 @@ AROUND: dict[str, dict[str, int]] = {
     "the hub is named": {
         "atomic/render.py": 1,
         "handler.py": 11,
-        "web/design_turn.py": 13,
+        "web/design_turn.py": 12,
         "web/routes/blocktree_view.py": 4,
     },
 }
@@ -270,7 +272,8 @@ def test_the_handle_is_handed_to_the_functions_that_are_counted() -> None:
                 calls = in_adapter if rel == ADAPTER else found
                 calls[".".join([origin, *reversed(attributes)])] += 1
     assert dict(found) == HANDED_ON
-    assert in_adapter == Counter(
+    # Store-only chat constructs the hub used by the conversation handler.
+    assert in_adapter == Counter({"precis.dispatch.Hub": 1}) + Counter(
         target
         for need in host_precis.NEEDS.values()
         for target in need._OPS.values()

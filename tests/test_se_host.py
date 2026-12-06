@@ -38,6 +38,7 @@ NEED_PROTOCOLS = {
     "hexfold": host.Hexfold,
     "links": host.Links,
     "text": host.Text,
+    "chat": host.Chat,
     "jobs": host.Jobs,
     "models": host.Models,
 }
@@ -260,16 +261,6 @@ HANDED_ON = [
         (3,),
         {"version": 2},
     ),
-    (
-        "structures",
-        "save",
-        (),
-        {"slug": "s", "scene": 1, "tx": TX},
-        "structure_save",
-        (),
-        {"slug": "s", "scene": 1, "conn": TX},
-    ),
-    ("structures", "save", (), {"slug": "s"}, "structure_save", (), {"slug": "s"}),
     ("structures", "version", (3,), {}, "structure_version", (3,), {}),
     (
         "structures",
@@ -510,6 +501,9 @@ BY_PERSIST = {
     ("designs", "completion_snapshot"),
 }
 BY_STATEMENT = {
+    ("chat", "append_turn"),
+    ("chat", "owns"),
+    ("chat", "turns"),
     ("designs", "creation"),
     ("designs", "keep_run"),
     ("records", "kind_of"),
@@ -646,9 +640,12 @@ def test_every_operation_of_the_tables_is_exercised() -> None:
     assert statements == BY_PERSIST | BY_STATEMENT
     store_calls = {(row[0], row[1]) for row in HANDED_ON}
     composed = {
+        ("structures", "save"),
         ("designs", "reference"),
         ("links", "check_tags"),
         ("links", "apply_tags"),
+        ("jobs", "slice_budget_s"),
+        ("jobs", "lane_has_waiters"),
         ("jobs", "queue"),
         ("jobs", "record"),
         ("models", "ask"),
@@ -1117,6 +1114,68 @@ def test_a_statement_runs_in_the_unit_of_work_it_is_given() -> None:
     assert store.lent == 0
     assert tx.ran[0][0].endswith("ORDER BY dst_ref_id FOR UPDATE")
     assert not host.links.targets(3, "r", for_update=False, tx=Statements())
+
+
+def test_jobs_query_the_lane_on_connections_the_adapter_opens(monkeypatch):
+    store = Pooled(Statements())
+    jobs = host_of(store).jobs
+    budget = Mock(return_value=4.5)
+    waiters = Mock(return_value=True)
+    monkeypatch.setattr(jobs._OPS["slice_budget_s"], budget)
+    monkeypatch.setattr(jobs._OPS["lane_has_waiters"], waiters)
+    assert jobs.fills("slice_budget_s", "lane_has_waiters")
+    assert jobs.slice_budget_s("worker") == 4.5
+    assert jobs.lane_has_waiters(executor="worker", node=None, exclude=12)
+    budget.assert_called_once_with(store.conn, "worker")
+    waiters.assert_called_once_with(
+        store.conn, executor="worker", node=None, exclude_ref_id=12
+    )
+    assert store.lent == 2
+
+
+def test_plain_structure_save_only_writes_the_scene():
+    store = Mock()
+    store.tx.return_value = nullcontext(TX)
+    store.structure_save.return_value = (Mock(), False)
+    assert (
+        host_of(store).structures.save(slug="tube") == store.structure_save.return_value
+    )
+    store.tx.assert_called_once_with()
+    store.structure_save.assert_called_once_with(slug="tube", conn=TX)
+    store.structure_positions_snapshot.assert_not_called()
+    store.stamp_ref_meta.assert_not_called()
+    store.add_tag.assert_not_called()
+
+
+@pytest.mark.parametrize("workspace", [False, True])
+def test_structure_save_finishes_and_tags_on_its_write_connection(workspace):
+    from precis.store.types import Tag
+
+    store = Mock()
+    ref = Mock(id=7)
+    store.structure_save.return_value = (ref, True)
+    store.tx.return_value = nullcontext(TX)
+    structures = (
+        host_precis.workspace_structures(store, TX)
+        if workspace
+        else host_of(store).structures
+    )
+    finish = Mock(return_value={"receipt": "bound"})
+    assert structures.save(slug="tube", tags=["terminated:h"], finish=finish) == (
+        ref,
+        True,
+    )
+    if workspace:
+        store.tx.assert_not_called()
+    else:
+        store.tx.assert_called_once_with()
+    store.structure_save.assert_called_once_with(slug="tube", conn=TX)
+    store.structure_positions_snapshot.assert_called_once_with(7, conn=TX)
+    finish.assert_called_once_with(store.structure_positions_snapshot.return_value)
+    store.stamp_ref_meta.assert_called_once_with(7, {"receipt": "bound"}, conn=TX)
+    store.add_tag.assert_called_once_with(
+        7, Tag.parse("terminated:h"), set_by="system", conn=TX
+    )
 
 
 def test_reading_lends_a_connection_of_the_pool() -> None:

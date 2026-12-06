@@ -170,7 +170,7 @@ from precis_se.atomic import render as se_atomic_render
 from precis_se.atomic.validate import bound_port_origin
 from precis_se.flow import flow_pockets as se_flow_pockets
 from precis_se.handler import validate_findings as se_validate_findings
-from precis_se.host import host_of
+from precis_se.host import Host, NotSetUp, host_of
 from precis_se.ops import effective_envelope as se_effective_envelope
 from precis_se.ops import effective_ports as se_effective_ports
 from precis_se.pick import atom_hover_names
@@ -3182,6 +3182,31 @@ def _chat_read_only(store: Store, ref_id: int, rev: int | None) -> str | None:
     return None
 
 
+def _chat_design(request: Request, store: Store, slug: str) -> Any:
+    host = host_of(store)
+    try:
+        if host.chat.fills("append_turn"):
+            if isinstance(store, Host):
+                ref = host.records.get("se", slug)
+                if ref is None:
+                    raise NotFound(f"no live se design {slug!r}")
+                return ref
+            return _require_ref(store, "se", slug)
+    except NotSetUp:
+        pass
+    except NotFound:
+        return design_chat.chat_error(
+            request,
+            kind="se",
+            slug=slug,
+            detail=f"no live se design {slug!r}",
+            status=404,
+        )
+    return design_chat.chat_error(
+        request, kind="se", slug=slug, detail=design_turn.CHAT_UNAVAILABLE, status=503
+    )
+
+
 @router.post("/se/{slug}/chat")
 async def se_chat(
     request: Request,
@@ -3191,16 +3216,9 @@ async def se_chat(
     rev: int | None = None,
 ) -> Any:
     store = get_store(request)
-    try:
-        ref = _require_ref(store, "se", slug)
-    except NotFound:
-        return design_chat.chat_error(
-            request,
-            kind="se",
-            slug=slug,
-            detail=f"no live se design {slug!r}",
-            status=404,
-        )
+    ref = _chat_design(request, store, slug)
+    if isinstance(ref, Response):
+        return ref
     if not message.strip():
         return design_chat.chat_error(
             request, kind="se", slug=slug, detail="empty message", status=400
@@ -3231,16 +3249,9 @@ async def se_chat_apply(
     rev: int | None = None,
 ) -> Any:
     store = get_store(request)
-    try:
-        ref = _require_ref(store, "se", slug)
-    except NotFound:
-        return design_chat.chat_error(
-            request,
-            kind="se",
-            slug=slug,
-            detail=f"no live se design {slug!r}",
-            status=404,
-        )
+    ref = _chat_design(request, store, slug)
+    if isinstance(ref, Response):
+        return ref
     parsed, err = design_chat.parse_ops_form(ops)
     if parsed is None:
         return design_chat.chat_error(

@@ -19,7 +19,9 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -31,6 +33,7 @@ from precis.workers.executors._common import set_status
 from precis.workers.executors._context import DispatchContext
 from precis_se import hexfold_relax_job as hexfold_relax
 from precis_se.handler import SeHandler
+from precis_se.host import Host
 from tests import _child_compute_targets as targets
 
 
@@ -358,6 +361,48 @@ def _slicing_on(monkeypatch: pytest.MonkeyPatch, cap: float = 600.0) -> None:
     monkeypatch.setattr(hexfold_relax, "_relax_timeout_s", lambda: cap)
     monkeypatch.setattr(hexfold_relax, "_CHILD_POLL_S", 0.1)
     monkeypatch.setattr(hexfold_relax, "_CHILD_GRACE_S", 5.0)
+
+
+def test_dispatch_yields_only_after_the_host_lane_budget(monkeypatch, tmp_path):
+    class LaneHost(Host):
+        jobs = Mock()
+        records = SimpleNamespace(get=lambda kind, ref_id: SimpleNamespace(meta={}))
+        structures = SimpleNamespace(
+            load=lambda ref_id, version: (SimpleNamespace(atoms=[]), {})
+        )
+
+    host = LaneHost()
+    host.jobs.slice_budget_s.return_value = 10
+    host.jobs.lane_has_waiters.return_value = True
+    ctx, events = _job_ctx(
+        host, 9, {"executor": "worker", "params": {"structure_ref_id": 3}}
+    )
+    clock = Mock(return_value=100)
+    monkeypatch.setattr(hexfold_relax, "time", SimpleNamespace(monotonic=clock))
+    monkeypatch.setenv("PRECIS_RELAX_CKPT_DIR", str(tmp_path))
+    monkeypatch.delenv("PRECIS_NODE", raising=False)
+    monkeypatch.setattr(hexfold_relax, "job_stop_reason", lambda ctx: None)
+    release = Mock(return_value=None)
+    monkeypatch.setattr(hexfold_relax, "yield_claim", release)
+
+    def checkpoint_child(*args, on_event, should_stop, **kwargs):
+        clock.return_value = 109
+        on_event("checkpoint", {"stage_steps": 1})
+        assert should_stop() is None
+        host.jobs.lane_has_waiters.assert_not_called()
+        clock.return_value = 111
+        on_event("checkpoint", {"stage_steps": 2})
+        assert should_stop() == "yield"
+        raise hexfold_relax.ChildStopped("yield", {"kill_verified": True})
+
+    monkeypatch.setattr(hexfold_relax, "run_in_child", checkpoint_child)
+    hexfold_relax._dispatch(ctx, hexfold_relax.SPEC)
+    host.jobs.slice_budget_s.assert_called_once_with("worker")
+    host.jobs.lane_has_waiters.assert_called_once_with(
+        executor="worker", node=None, exclude=9
+    )
+    assert release.call_args.args == (host, 9)
+    assert any(k == "job_event" and "yielded after slice" in t for k, t in events)
 
 
 def test_yield_releases_claim_and_records_slice(store: Any, monkeypatch) -> None:

@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
-from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -158,18 +157,7 @@ class PendingGenerate:
     generated: dict[str, Any] | None = None
     #: Tags the generator asks for on the minted structure ref
     #: (:attr:`GeneratedBlock.tags`), applied right after ``structure_save``.
-    tags: tuple[str, ...] = ()
-
-
-def _tag_structure(
-    store: Store, ref_id: int, tags: tuple[str, ...], conn: Any = None
-) -> None:
-    """Put the generator's tags (``terminated:h`` and the like) on the
-    minted structure ref, as the system actor."""
-    from precis.store.types import Tag
-
-    for text in tags:
-        host_of(store).links.add_tag(ref_id, Tag.parse(text), set_by="system", tx=conn)
+    tags: list[str] = dataclasses.field(default_factory=list)
 
 
 def prepare_generate(
@@ -403,7 +391,7 @@ def prepare_generate(
         provenance=block.provenance,
         ports_map=ports_map,
         generated=generated_record(gen_name, block.topology),
-        tags=tuple(block.tags),
+        tags=list(block.tags),
     )
     topo = ", ".join(f"{k}={_topo_brief(v)}" for k, v in block.topology.items())
     echo = (
@@ -521,22 +509,13 @@ def finish_generate(
     pointing at it, because nothing is minted until every op — including
     any later ones — has already proven itself valid.
 
-    The one residual: a hard crash between this function's
-    ``structure_save`` and the caller's ``persist.save_tree`` (two separate
-    transactions; receipt stamping joins ``structure_save(conn=...)``,
-    while the caller still saves the SE tree independently) would leave a
-    real, valid structure design that
-    this call's tree edit never got to reference — not a dangling pointer
-    (nothing points at it yet), just a design an operator would need to
-    notice and clean up by hand. Skips entirely (no mint at all) if a
-    *later* op in the same list already removed the block this pending
-    write was for — never mint something the caller's own later op just
-    undid.
+    The structure, its bound receipt and its tags commit together. The
+    design tree normally saves in a separate unit, so a crash between the
+    two can leave an unbound structure. Skip the mint when a later op in
+    the same list removed the block.
 
-    ``conn`` joins the caller's transaction (the workspace importer's
-    ``tree_mutation``, structure-workspaces slice 0) — the mint then
-    commits with the tree write and the documented orphan window closes:
-    there is no second transaction to crash between."""
+    The SQL workspace importer supplies its design transaction as ``conn``.
+    The adapter joins that unit so the structure and tree commit together."""
     node = tree.blocks.get(pending.block_name)
     if node is None:
         return
@@ -551,29 +530,31 @@ def finish_generate(
             {"generated": pending.generated} if pending.generated is not None else None
         ),
     )
-    if pending.generated is not None and "surface_target" in pending.generated:
+    generated = pending.generated
+    if generated is not None and "surface_target" in generated:
         from precis_se.atomic.surface_target import bind_target
 
-        # Ref/cell/rows/receipt commit together. The separate SE-tree save
-        # still has its documented possible orphan boundary (above).
-        with (
-            nullcontext(conn)
-            if conn is not None
-            else host_of(store).transaction() as conn
-        ):
-            ref, _created = host_of(store).structures.save(**save_args, tx=conn)
-            snapshot = host_of(store).structures.positions_snapshot(ref.id, tx=conn)
+        def bind_snapshot(snapshot: Any) -> dict[str, Any]:
             if snapshot is None:
                 raise ValueError("generated structure snapshot unavailable during save")
-            generated = dict(pending.generated)
-            generated["surface_target"] = bind_target(
-                generated["surface_target"], snapshot
-            )
-            host_of(store).records.stamp_meta(ref.id, {"generated": generated}, tx=conn)
-            _tag_structure(store, ref.id, pending.tags, conn=conn)
+            return {
+                "generated": {
+                    **generated,
+                    "surface_target": bind_target(
+                        generated["surface_target"], snapshot
+                    ),
+                }
+            }
+
+        save_args["finish"] = bind_snapshot
+
+    if conn is None:
+        structures = host_of(store).structures
     else:
-        ref, _created = host_of(store).structures.save(**save_args, tx=conn)
-        _tag_structure(store, ref.id, pending.tags, conn=conn)
+        from precis_se.host_precis import workspace_structures
+
+        structures = workspace_structures(store, conn)
+    structures.save(**save_args, tags=pending.tags)
     node.bound_kind = "structure"
     node.bound = pending.struct_slug
     for port_name, atom_label in pending.ports_map.items():

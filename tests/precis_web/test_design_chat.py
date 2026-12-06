@@ -111,6 +111,23 @@ def client(store, runtime_with_store, tmp_path) -> TestClient:
     )
 
 
+@pytest.mark.parametrize(
+    ("path", "data"), [("chat", {"message": "hello"}), ("chat/apply", {"ops": "[]"})]
+)
+def test_unavailable_host_chat_displays_its_refusal(monkeypatch, path, data):
+    from fastapi import FastAPI
+
+    from precis_se.host import Host
+    from precis_se.web.routes import blocktree_view
+
+    monkeypatch.setattr(blocktree_view, "get_store", lambda request: Host())
+    app = FastAPI()
+    app.include_router(blocktree_view.router)
+    response = TestClient(app).post(f"/se/wheel/{path}", data=data)
+    assert response.status_code == 503
+    assert "design chat is not available on this host" in response.text
+
+
 def _ref_id(store: Any, kind: str, slug: str) -> int:
     ref = store.get_ref(kind=kind, id=slug)
     assert ref is not None

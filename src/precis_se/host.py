@@ -37,8 +37,9 @@ The needs, by the attribute of :class:`Host` that fills them:
                                      taxa
 ``hexfold``     :class:`Hexfold`     catalogue rows keyed by environment
 ``links``       :class:`Links`       links between records, and their tags
-``text``        :class:`Text`        search text, transcripts, drafts
-``jobs``        :class:`Jobs`        queue work or record work already done
+``text``        :class:`Text`        search text, chunks and drafts
+``chat``        :class:`Chat`        read and append a design's own chat
+``jobs``        :class:`Jobs`        queue and record work, check job lanes
 ``models``      :class:`Models`      ask a language model or embed a query
 ==============  ===================  =========================================
 
@@ -46,8 +47,9 @@ A design, its history and its states share a unit of work. Use
 :meth:`Designs.creation` for a new design and :meth:`Designs.mutation`
 for an existing one. Pass the token as ``tx=`` and look up a new design's
 number after the unit ends. A document host applies the staged documents
-together. The SQL host also offers host-wide units through
-:meth:`Host.transaction` and :meth:`Host.atomic`. Put validates tags
+together. Job lane queries, chat ownership checks and appends, and structure
+saves with metadata and tags use units opened by the host. Workspace import
+still uses :meth:`Host.atomic` on the SQL host. Put validates tags
 before the design unit and applies them afterwards. A workspace fork
 records its origin in the design unit and adds the host link afterwards.
 
@@ -525,10 +527,16 @@ class Structures(Need, Protocol):
         """The scene of a structure and its handles."""
         ...
 
-    def save(self, *, tx: Tx | None = None, **fields: Any) -> tuple[Any, bool]:
-        """Store a scene as the next version of a structure (``slug``,
-        ``title``, ``scene``, ``version``, ``card_text`` and what else the
-        host takes)."""
+    def save(
+        self,
+        *,
+        tags: list[str] | None = None,
+        finish: Callable[[Any], dict[str, Any]] | None = None,
+        **fields: Any,
+    ) -> tuple[Any, bool]:
+        """Save a structure and tag it in one unit of the host. ``finish``, when given, is called
+        inside that unit with the stored structure's positions snapshot and returns keys to set on
+        the structure's meta in the same unit."""
         ...
 
     def version(self, ref_id: int) -> int: ...
@@ -726,6 +734,53 @@ class Text(Need, Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class Turn:
+    """One stored chat turn in transcript order."""
+
+    handle: str
+    ord: int
+    text: str
+    meta: dict[str, Any]
+
+
+def conv_slug(slug: str, *, kind: str | None = None) -> str:
+    """The design's transcript ref slug — one ``conv`` per design."""
+    return f"design-chat-{slug}"
+
+
+class Chat(Need, Protocol):
+    """The chat belonging to a design."""
+
+    def append_turn(
+        self,
+        design: str,
+        *,
+        kind: str,
+        owner: int | None,
+        turn: str,
+        role: str,
+        text: str,
+        meta: dict[str, Any],
+    ) -> str:
+        """Append one turn to the chat of the design ``design`` of kind ``kind`` and give its handle.
+        The host checks that the chat belongs to that design (``owner``, when given, is the design's
+        number as the caller read it) and refuses with BadInput when it does not; the check and the
+        append are one unit of the host."""
+        ...
+
+    def turns(self, design: str, *, kind: str | None) -> list[Turn]:
+        """The turns of the design's chat, oldest first, after the same ownership check; [] when the
+        design has no chat or the chat is not the design's. A kind of None reads every
+        ordinal of the se design's owned conversation, including generic messages."""
+        ...
+
+    def owns(self, design: str, *, kind: str) -> bool:
+        """Whether the design has a chat that is its own (the check ``append_turn`` makes).
+        False when no conversation exists. A conflicting conversation raises BadInput."""
+        ...
+
+
 # ── jobs and models ──────────────────────────────────────────────────────
 
 
@@ -750,6 +805,17 @@ class Answer:
 
 class Jobs(Need, Protocol):
     """Work the host queues or records."""
+
+    def slice_budget_s(self, executor: str) -> float | None:
+        """Seconds a job of this executor may run before it yields its lane; None when slicing is off."""
+        ...
+
+    def lane_has_waiters(
+        self, *, executor: str, node: str | None, exclude: int | None
+    ) -> bool:
+        """Whether another job waits for this executor's lane on ``node``; ``exclude`` is the id of
+        the running job as the host handed it to the job."""
+        ...
 
     def queue(
         self,
@@ -839,6 +905,7 @@ class Host:
     hexfold: Hexfold = _Unfilled("hexfold")  # type: ignore[assignment]
     links: Links = _Unfilled("links")  # type: ignore[assignment]
     text: Text = _Unfilled("text")  # type: ignore[assignment]
+    chat: Chat = _Unfilled("chat")  # type: ignore[assignment]
     jobs: Jobs = _Unfilled("jobs")  # type: ignore[assignment]
     models: Models = _Unfilled("models")  # type: ignore[assignment]
 

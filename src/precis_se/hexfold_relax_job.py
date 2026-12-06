@@ -87,11 +87,7 @@ from precis.workers.child_compute import (
     job_stop_reason,
     run_in_child,
 )
-from precis.workers.executors._common import (
-    lane_has_waiters,
-    slice_budget_s,
-    yield_claim,
-)
+from precis.workers.executors._common import yield_claim
 from precis.workers.job_types import JobTypeSpec
 from precis.workers.job_types.struct_relax import _relax_timeout_s
 from precis_se.host import host_of
@@ -1058,9 +1054,7 @@ def _dispatch(ctx: Any, spec: Any) -> None:
     started = time.monotonic()
     executor = str((ctx.meta or {}).get("executor") or "")
     node = os.environ.get("PRECIS_NODE")
-    budget: float | None = None
-    with host_of(ctx.store).reading() as _conn:
-        budget = slice_budget_s(_conn, executor)
+    budget = host_of(ctx.store).jobs.slice_budget_s(executor)
     yield_due = {"due": False}
 
     def _maybe_yield() -> None:
@@ -1071,14 +1065,10 @@ def _dispatch(ctx: Any, spec: Any) -> None:
             return
         if time.monotonic() - started < budget:
             return
-        with host_of(ctx.store).reading() as conn:
-            if lane_has_waiters(
-                conn,
-                executor=executor,
-                node=node,
-                exclude_ref_id=int(ctx.ref_id),
-            ):
-                yield_due["due"] = True
+        if host_of(ctx.store).jobs.lane_has_waiters(
+            executor=executor, node=node, exclude=int(ctx.ref_id)
+        ):
+            yield_due["due"] = True
 
     def _event(kind: str, payload: Any) -> None:
         # The child's per-step event is only the small file pointer; the
