@@ -1649,17 +1649,22 @@
   ]
  },
  "tests/test_se_design_history.py": {
+  "host": [
+   "test_put_and_pin_render_with_the_host_numbers"
+  ],
   "kernel": [
    "test_a_replacing_put_measures_tightening_against_the_stored_tree",
    "test_checkpoint_label_cannot_take_the_revision_namespace",
    "test_checkpoint_then_restore_round_trips",
    "test_diff_joins_parent_and_branch_on_uid",
+   "test_failed_pin_discards_the_branch_and_its_first_save",
    "test_fresh_design_is_at_revision_zero",
    "test_history_ops_ride_alone",
    "test_pin_carries_scenario_revisions_and_states_to_the_branch",
    "test_pin_refuses_an_existing_slug_and_needs_a_reason",
    "test_pin_reports_what_broke",
    "test_pin_returns_a_branch_result_and_keeps_both_designs_live",
+   "test_put_and_pin_render_with_the_host_numbers",
    "test_restore_of_a_tighter_revision_counts_as_a_tightening",
    "test_restore_unknown_label_names_the_checkpoints",
    "test_set_envelope_on_a_surviving_block_mints_a_revision",
@@ -1681,6 +1686,9 @@
    "test_a_slug_is_free_again_when_its_design_is_retired",
    "test_a_tree_built_again_takes_the_uids_by_label",
    "test_an_edit_keeps_the_uids_and_mints_for_what_is_new",
+   "test_creation_publishes_tree_history_and_states_together",
+   "test_failed_creation_leaves_nothing",
+   "test_reference_names_the_design_revision",
    "test_saving_what_was_loaded_changes_nothing",
    "test_the_list_of_designs_counts_the_blocks",
    "test_the_newest_designs_come_first",
@@ -1702,6 +1710,7 @@
    "test_a_tree_of_a_document_host_is_wired_to_that_host",
    "test_a_write_under_a_mutation_makes_it_fail_and_wins",
    "test_an_edit_keeps_the_uids_and_mints_for_what_is_new",
+   "test_failed_creation_leaves_nothing",
    "test_saving_what_was_loaded_changes_nothing",
    "test_the_list_of_designs_counts_the_blocks",
    "test_the_two_stores_keep_the_same_tree",
@@ -2542,6 +2551,11 @@
    "test_wants_kwarg_reaches_the_handler_over_the_mcp_door"
   ]
  },
+ "tests/test_se_load_documents.py": {
+  "kernel": [
+   "test_load_database_export"
+  ]
+ },
  "tests/test_se_mcpd_parity.py": {
   "host": [
    "test_the_installed_handler_of_the_kind_is_the_one_compared",
@@ -2580,6 +2594,11 @@
    "test_surface_view_unsupported_without_tblite",
    "test_water_classes_and_esp_signs",
    "test_water_points_sit_on_their_scaled_vdw_sphere"
+  ]
+ },
+ "tests/test_se_namespace.py": {
+  "host": [
+   "test_get_by_the_number_of_a_displaced_design_says_why_it_is_not_found"
   ]
  },
  "tests/test_se_notes_freedom.py": {
@@ -2790,6 +2809,7 @@
    "test_put_bogus_top_level_shape_leaves_existing_design_unchanged",
    "test_put_derived_slug_never_clobbers",
    "test_put_derives_slug_from_title",
+   "test_put_reports_tag_failure_after_saving_the_design",
    "test_put_valid_payload_still_works",
    "test_relation_source_must_be_a_single_string",
    "test_remove_block_drops_owned_measures_keeps_danglers",
@@ -3973,6 +3993,7 @@
    "test_dry_run_writes_nothing",
    "test_edit_op_imports_run_and_files",
    "test_example_hexfold_script_imports_via_the_op",
+   "test_failed_fork_link_keeps_origin_and_imported_tree",
    "test_files_py_must_compile",
    "test_files_py_null_byte_refuses",
    "test_files_ref_lint_flags_unresolved_handles",
@@ -4008,10 +4029,12 @@
   ],
   "kernel": [
    "test_case_folded_slug_collision_is_not_a_restore",
+   "test_document_fork_returns_the_source_revision_and_missing_link",
    "test_dry_run_reports_sha_verification",
    "test_dry_run_writes_nothing",
    "test_edit_op_imports_run_and_files",
    "test_example_hexfold_script_imports_via_the_op",
+   "test_failed_fork_link_keeps_origin_and_imported_tree",
    "test_files_ref_lint_flags_unresolved_handles",
    "test_files_sync_update_and_retire",
    "test_folder_belonging_to_another_design_refused",
