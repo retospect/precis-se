@@ -2,12 +2,10 @@
 
 The contract is ``tests/docstore_contract.py``: one function over a store
 factory, with nothing of this package in it. It is the same file as in
-precis-pcb, whose ``precis_pcb.docstore`` is the same interface. Here it
-runs against :class:`MemoryStore`, :class:`DirectoryStore` and the store
-of the tests whose revisions are serial numbers (``tests/_documents.py``),
-one case per rule. What is of the two stores of the package only (their
-revisions are hashes of the content), and what only a directory can show
-(the files it leaves, what it ignores), follows.
+the other package that carries the stores. Here it runs against
+:class:`MemoryStore`, :class:`DirectoryStore` and the logging store used
+by the design tests, one case per rule. Tests of the package's helpers
+and of how each store keeps its documents follow.
 """
 
 from __future__ import annotations
@@ -17,6 +15,7 @@ import json
 import sys
 import tempfile
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -31,14 +30,16 @@ from precis_se.docstore import (
     DirectoryStore,
     DocumentStore,
     MemoryStore,
+    Restore,
     RevisionConflict,
+    Version,
     Write,
     canonical_json,
     check_name,
     readable_json,
     revision_of,
 )
-from tests._documents import SerialStore
+from tests._documents import LoggingStore
 
 pytest.register_assert_rewrite("tests.docstore_contract")
 from tests import docstore_contract as contract
@@ -48,14 +49,14 @@ def _factory(kind: str, tmp_path: Path) -> Callable[[], DocumentStore]:
     def fresh() -> DocumentStore:
         if kind == "memory":
             return MemoryStore()
-        if kind == "serial":
-            return SerialStore()
+        if kind == "logging":
+            return LoggingStore()
         return DirectoryStore(tempfile.mkdtemp(dir=tmp_path))
 
     return fresh
 
 
-@pytest.fixture(params=["memory", "directory", "serial"])
+@pytest.fixture(params=["memory", "directory", "logging"])
 def make(request: pytest.FixtureRequest, tmp_path: Path) -> Callable[[], DocumentStore]:
     """A factory of fresh, empty stores of one kind: every kind there is."""
     return _factory(request.param, tmp_path)
@@ -133,6 +134,22 @@ def test_the_documents_of_a_host_are_this_interface() -> None:
     assert host.Documents is DocumentStore
 
 
+def test_the_module_exports_the_contract_api() -> None:
+    api = {
+        "ANY",
+        "Write",
+        "Delete",
+        "Restore",
+        "Document",
+        "Version",
+        "BadName",
+        "BadDocument",
+        "DocumentMissing",
+        "RevisionConflict",
+    }
+    assert api <= set(docstore.__all__)
+
+
 # --- what is of the two stores of the package ----------------------------------
 
 
@@ -140,15 +157,16 @@ def test_every_store_is_a_document_store(make: Callable[[], DocumentStore]) -> N
     assert isinstance(make(), DocumentStore)
 
 
-def test_a_unit_is_atomic_in_memory_and_not_on_a_directory(tmp_path: Path) -> None:
-    assert MemoryStore().atomic is True
-    assert DirectoryStore(tmp_path).atomic is False
+def test_each_store_says_what_it_keeps(tmp_path: Path) -> None:
+    memory, directory = MemoryStore(), DirectoryStore(tmp_path)
+    assert memory.atomic is True and memory.history is True
+    assert directory.atomic is False and directory.history is False
 
 
 def test_the_revision_is_a_hash_of_the_content(documents: DocumentStore) -> None:
     """Of the value for JSON, so its spelling does not count, and the same
     in both stores, so a design moved from one to the other keeps its
-    documents' revisions. A caller of the interface must not count on it."""
+    documents' revisions."""
     value = {"b": [1, 2.5, None, True], "a": {"é": "x", "n": -0.0}}
     assert documents.write_json("d/design.json", value, expect=None) == revision_of(
         value
@@ -164,24 +182,49 @@ def test_the_revision_is_a_hash_of_the_content(documents: DocumentStore) -> None
     assert made == {"c.json": revision_of(value)}
 
 
-def test_a_serial_revision_is_new_with_every_write() -> None:
-    """The store the designs are tested on: a write that changes nothing is
-    a new revision there, as with the version of a database record."""
-    store = SerialStore()
+def test_the_design_tests_can_count_writes_that_keep_the_same_revision() -> None:
+    store = LoggingStore()
     first = store.write_json("a.json", {"n": 1}, expect=None)
     second = store.write_json("a.json", {"n": 1}, expect=first)
-    assert second != first and store.revision("a.json") == second
+    assert second == first == store.revision("a.json")
     store.delete("a.json", expect=second)
-    assert store.log == [("write", "a.json"), ("write", "a.json"), ("delete", "a.json")]
+    store.restore("a.json", first, expect=None)
+    assert store.log == [
+        ("write", "a.json"),
+        ("write", "a.json"),
+        ("delete", "a.json"),
+        ("restore", "a.json"),
+    ]
 
 
-def test_a_change_is_a_write_or_a_delete_and_names_its_expectation() -> None:
+def test_a_change_names_its_expectation() -> None:
     write = Write("a.json", {"n": 1}, expect=None)
     assert (write.name, write.content, write.expect) == ("a.json", {"n": 1}, None)
     assert Delete("a.json", expect=ANY) == Delete("a.json", expect=ANY)
+    restore = Restore("a.json", "old", expect="current")
+    assert (restore.name, restore.revision, restore.expect) == (
+        "a.json",
+        "old",
+        "current",
+    )
     assert repr(ANY) == "ANY"
     with pytest.raises(TypeError):
         Write("a.json", {}, None)  # type: ignore[misc]
+
+
+def test_memory_records_one_time_and_author_for_a_unit() -> None:
+    local = datetime(2026, 1, 2, 10, tzinfo=timezone(timedelta(hours=2)))
+    earlier = datetime(2026, 1, 1)
+    clock = iter([local, earlier])
+    store = MemoryStore(by="editor", clock=clock.__next__)
+    first = store.write_json("a.json", 1, expect=None)
+    made = store.apply([Delete("a.json", expect=first), Write("b", b"b", expect=None)])
+    at = local.astimezone(UTC)
+    assert store.versions("a.json") == [
+        Version(None, at, "editor"),
+        Version(first, at, "editor"),
+    ]
+    assert store.versions("b") == [Version(made["b"], at, "editor")]
 
 
 def test_a_bad_name_says_the_rule() -> None:
@@ -290,6 +333,9 @@ def test_directory_reads_a_file_a_person_edited(tmp_path: Path) -> None:
     path.write_text('{ "n": [1,\n 2], "title": "a" }', encoding="utf-8")
     assert store.revision("d/design.json") == before
     assert store.read("d/design.json").revision == before
+    assert store.versions("d/design.json") == [
+        Version(before, datetime.fromtimestamp(path.stat().st_mtime, UTC), None)
+    ]
     # Changed: another revision, and a write that expected the old one fails.
     path.write_text('{"n": [1, 2], "title": "b"}', encoding="utf-8")
     assert store.revision("d/design.json") != before

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Document stores now use SHA-256 content revisions, reject surrogate code points in JSON, and support listing, reading and restoring held versions. Memory keeps history, including removals. A directory exposes only the current file.
+
 Design history, block states and design scenarios now go through the host.
 The `history` and `states` needs have 13 operations each, bringing the
 total to 91 operations across nine needs. This moves 56 calls behind the

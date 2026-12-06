@@ -90,6 +90,15 @@ retired, to a directory, in the layout that `precis_se.design_documents`
 reads. It is the copy to keep before the `se_*` tables are left behind: a
 document store goes on from it with no database.
 
+`precis_se.docstore` gives each document a SHA-256 revision taken from its
+bytes or its canonical JSON. JSON strings and keys must be encodable as UTF-8.
+`versions(name)` lists held states newest first. `read(name, revision)` reads
+one, and `restore(name, revision, expect=...)` makes it current again.
+`apply` can combine a restore with writes and deletes in one checked unit.
+`MemoryStore` has `history=True` and keeps earlier states, including removals,
+for its lifetime. `DirectoryStore` has `history=False` and lists only the
+current file, with its modification time.
+
 ```sh
 precis se export-documents --dry-run     # read and report, write nothing
 precis se export-documents --root DIR    # DIR must hold no export yet

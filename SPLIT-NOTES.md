@@ -125,30 +125,32 @@ operation is named anywhere else; SQL is run in five modules (`persist.py`,
 `Documents` is the interface for named documents, `DocumentStore` of
 `precis_se.docstore`: a name is a relative path of lower-case segments, a
 name that ends in `.json` is a JSON value and any other is bytes, and a
-document has a revision. The name of one document is not a directory of
-another's: a write that would put `a` beside `a/b.json` is refused in
-every store, also in one that could hold both, so that any set of
-documents can be kept as files. It is compared with the documents that
-are there before the unit and with the other writes of the unit. Every
-write and delete names what it expects to replace (`expect=`: a revision,
-`None` for a document that must not exist yet, or `ANY`). `apply` makes
-several writes and deletes as one unit: all of it is checked before
-anything changes, and the store says with `atomic` whether a unit survives
-the death of the process whole.
+document's revision is the lower-case SHA-256 hex digest of its bytes or
+its canonical JSON encoded as UTF-8. JSON string values and keys with
+surrogate code points are refused. A write or restore that would put
+`a` beside `a/b.json` is refused in every store, so that any set of
+documents can be kept as files. The check includes documents present
+before the unit and other names written or restored in the unit. Every
+write, delete and restore names what it expects to replace in `expect=`.
+It takes a revision, `None` for a document that must not exist yet, or
+`ANY`. `apply` checks the whole unit before anything changes. The store
+says with `atomic` whether a unit survives the death of the process whole.
 
-The module has two implementations, `DirectoryStore` (files under a
-root, JSON spelled so that a diff shows a change) and `MemoryStore`. It is
-the same interface and the same code as `precis_pcb.docstore` of
-precis-pcb (its commit `c14d022`), and imports the standard library only.
-Both packages hold their stores to `tests/docstore_contract.py`, 16 rules
-as one function over a store factory. The file is the same in both
-repositories, byte for byte: a rule is changed in both or in neither. Here
-it runs against the two stores and against a third in the tests whose
-revisions are serial numbers (`tests/_documents.py`), so that the store of
-designs cannot count on a revision being a hash. A store over records of
-a database (JSON in a jsonb column, bytes in a versioned blob, the
-version of the record as the revision) fits the interface and is not
-written.
+`versions(name)` lists states newest first, with their revision, UTC time
+and author when known. `read(name, revision)` reads a held state and
+`restore(name, revision, expect=...)` makes it current again. An unavailable
+revision raises `DocumentMissing`. `MemoryStore` has `history=True` and
+keeps earlier states, including a removal with revision `None`. Restoring
+the current revision checks the expectation and adds no entry.
+`DirectoryStore` keeps files under a root, with JSON spelled so that a
+diff shows a change. It has `history=False` and lists only the current
+file, with its modification time and no author.
+
+The store module uses only the standard library. The two packages carry
+the same implementation and keep `tests/docstore_contract.py` identical
+byte for byte. Here its 22 rules run against both stores and the logging
+store used by the design tests. A store over database records can use the
+same interface by taking the revision from the content of each record.
 
 A new design is one unit: the index, the retired design of the slug moved
 aside, the design. The index goes first because it hands out the ids: on

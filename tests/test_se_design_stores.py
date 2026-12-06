@@ -8,9 +8,8 @@ database, in memory and as files in a directory, and the SQL store with a
 database. The tests that take ``store`` put the same saves into both and
 compare what each gives back.
 
-The named documents in memory are ``tests/_documents.py``, whose revisions
-are serial numbers; the interface itself is held in
-``tests/test_se_docstore.py``.
+The memory store in ``tests/_documents.py`` logs changes so that the tests
+can see which documents a design operation writes.
 """
 
 from __future__ import annotations
@@ -37,7 +36,7 @@ from precis_se.design_documents import (
 from precis_se.docstore import DirectoryStore, RevisionConflict
 from precis_se.host import Host, NotSetUp, host_of
 from precis_se.ops import SeTree, apply_ops
-from tests._documents import SerialStore
+from tests._documents import LoggingStore
 from tests.test_design_revisions import _CASTER_OPS
 from tests.test_se_block_uid import _ALL_REFS
 from tests.test_se_ops_export import _CART
@@ -166,7 +165,7 @@ EDITS: dict[str, list[dict[str, Any]]] = {
 
 
 def _documents_store() -> DocumentDesigns:
-    return DocumentHost(SerialStore()).designs
+    return DocumentHost(LoggingStore()).designs
 
 
 @pytest.fixture(
@@ -602,7 +601,7 @@ def test_a_mutation_that_fails_leaves_the_design_as_it_was(designs: Any) -> None
 
 
 def test_a_design_is_one_document_beside_the_index() -> None:
-    documents = SerialStore()
+    documents = LoggingStore()
     designs = DocumentHost(documents).designs
     ref_id = _saved(designs, "caster", SAMPLES["caster"])
     assert documents.names() == ["designs/caster/design.json", "designs/index.json"]
@@ -626,7 +625,7 @@ def test_a_design_is_one_document_beside_the_index() -> None:
 
 
 def test_a_mutation_writes_the_design_once() -> None:
-    documents = SerialStore()
+    documents = LoggingStore()
     designs = DocumentHost(documents).designs
     ref_id = _saved(designs, "caster", SAMPLES["caster"])
     del documents.log[:]
@@ -674,7 +673,7 @@ def test_what_the_document_store_refuses() -> None:
 def test_a_retired_design_keeps_the_tree_it_had() -> None:
     """Beside the live tree, which is empty from then on. A later design of
     the slug moves the retired one aside."""
-    documents = SerialStore()
+    documents = LoggingStore()
     designs = DocumentHost(documents).designs
     first = _saved(designs, "caster", SAMPLES["caster"])
     designs.retire(first)
@@ -692,7 +691,7 @@ def test_a_retired_design_keeps_the_tree_it_had() -> None:
     assert aside == {**retired, "slug": None, "slug_was": "caster"}
 
 
-class _Interrupted(SerialStore):
+class _Interrupted(LoggingStore):
     """A store in which another writer gets in first: ``before`` is called
     once, when the next unit is handed over and before it is made."""
 
@@ -791,7 +790,7 @@ class _HostWithRecords(Host):
 
     def __init__(self, records: _Records) -> None:
         self.records = records
-        self.designs = DocumentDesigns(SerialStore(), self)
+        self.designs = DocumentDesigns(LoggingStore(), self)
 
 
 _HOLDER: list[dict[str, Any]] = [
