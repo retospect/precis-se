@@ -484,6 +484,8 @@ def test_an_operation_hands_on_what_it_was_given(
 #: host_precis.py for the rest. Each is held by a test below; the names are checked against the
 #: tables so that a new one cannot go untested.
 BY_PERSIST = {
+    ("designs", "uses"),
+    ("designs", "set_ray_digests"),
     ("designs", "mutation"),
     ("designs", "load"),
     ("designs", "save"),
@@ -644,6 +646,8 @@ def test_the_tree_operations_are_persist_s_looked_up_when_called(
         "load_tree",
         "save_tree",
         "retire_design",
+        "design_uses",
+        "set_ray_digests",
         "provenance_rows",
         "design_header",
         "set_design_header",
@@ -671,6 +675,9 @@ def test_the_tree_operations_are_persist_s_looked_up_when_called(
         assert tx is TX
     designs.save(ref_id=3, tree="tree", card_text="card")
     designs.save(ref_id=3, tree="tree", card_text="card", tx=TX)
+    assert designs.uses("cad", "x") == "design_uses"
+    designs.uses("structure", "x", tx=TX)
+    designs.set_ray_digests(3, block="b", ray="r", digests=[], tx=TX)
     assert designs.retire(3) == "retire_design"
     designs.provenance()
     designs.provenance(ref_id=3, margin_only=True)
@@ -692,6 +699,13 @@ def test_the_tree_operations_are_persist_s_looked_up_when_called(
             "save_tree",
             (store,),
             {"ref_id": 3, "tree": "tree", "card_text": "card", "conn": TX},
+        ),
+        ("design_uses", (store, "cad", "x"), {}),
+        ("design_uses", (store, "structure", "x"), {"conn": TX}),
+        (
+            "set_ray_digests",
+            (3,),
+            {"block": "b", "ray": "r", "digests": [], "conn": TX},
         ),
         ("retire_design", (store, 3), {}),
         ("provenance_rows", (store,), {}),
@@ -881,6 +895,19 @@ def test_the_statements_a_loaded_tree_asks_by() -> None:
         "SELECT text FROM chunks WHERE ref_id = %s AND chunk_kind = %s "
         "ORDER BY ord DESC"
     )
+
+
+def test_reobserve_without_the_rays_table_reads_only_the_catalog() -> None:
+    from precis_se.rays import reobserve_rays
+
+    class Connection(Statements):
+        @contextmanager
+        def cursor(self):
+            yield self
+
+    conn = Connection([(False,)])
+    assert reobserve_rays(host_of(Pooled(conn)), "sheet") == []
+    assert conn.ran == [("SELECT to_regclass('se_rays') IS NOT NULL AS ok", ())]
 
 
 def test_a_database_without_the_pi_table_has_no_pi_data() -> None:

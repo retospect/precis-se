@@ -3601,6 +3601,17 @@
    "test_stepped_washer_reading_after_relax"
   ]
  },
+ "tests/test_se_uses_stores.py": {
+  "host": [
+   "test_live_designs_using_a_record",
+   "test_reobserve_only_rays_of_bound_blocks",
+   "test_retire_shared_and_unshared_structures",
+   "test_set_ray_digests_in_place"
+  ],
+  "kernel": [
+   "test_reobserve_only_rays_of_bound_blocks"
+  ]
+ },
  "tests/test_se_validate_bounded.py": {
   "host": [
    "test_drc_view_shares_one_deadline",

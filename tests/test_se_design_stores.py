@@ -806,9 +806,9 @@ _HOLDER: list[dict[str, Any]] = [
 ]
 
 
-def test_a_retired_design_leaves_the_structures_it_bound() -> None:
-    """The SQL store retires the structures only this design bound. This
-    store retires none and says which are still there."""
+def test_a_host_that_only_reads_records_keeps_its_structures() -> None:
+    """A host that looks records up names those still there. A store
+    without records knows of none and names none."""
     host = _HostWithRecords(_Records({("structure", "cnt-10-10"): {"version": 1}}))
     ref_id = _saved(host.designs, "holder", _HOLDER)
     assert host.designs.retire(ref_id) == (2, [], {"cnt-10-10": STRUCTURE_STAYS})

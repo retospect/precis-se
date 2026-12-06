@@ -160,6 +160,23 @@ class Designs(Need, Protocol):
         uid it was saved under."""
         ...
 
+    def uses(self, kind: str, slug: str, *, tx: Tx | None = None) -> list[int]:
+        """Ids of live designs binding the record by block or, for a structure,
+        by port, in ascending order."""
+        ...
+
+    def set_ray_digests(
+        self,
+        ref_id: int,
+        *,
+        block: str,
+        ray: str,
+        digests: list[dict[str, Any]],
+        tx: Tx,
+    ) -> None:
+        """Replace one live ray's digests within the design mutation."""
+        ...
+
     def keep_run(
         self,
         ref_id: int,

@@ -42,11 +42,14 @@ import math
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from precis.structure.probe import RAY_FIELDS
+
+if TYPE_CHECKING:
+    from precis_se.host import Host
 
 #: Every ``kind`` a ray may carry — §Macro leg's four plus the bare probe.
 RAY_KINDS = ("probe", "bolt_axis", "tool_access", "load_path", "manufacturability")
@@ -946,6 +949,46 @@ def all_rays(tree: Any) -> list[tuple[str, RaySpec]]:
         if node.template is None
         for _n, spec in sorted((node.rays or {}).items())
     ]
+
+
+def reobserve_rays(
+    host: Host, structure_slug: str, *, service: dict[str, Any] | None = None
+) -> list[tuple[str, str]]:
+    """Refresh rays on blocks bound to the relaxed structure. Return each
+    design slug and ray name whose digest was stored. Hosts without ray storage
+    have nothing to update."""
+    designs = host.designs
+    done: list[tuple[str, str]] = []
+    if not designs.fills("set_ray_digests"):
+        return done
+    for ref_id in designs.uses("structure", structure_slug):
+        with designs.mutation(ref_id) as tx:
+            ref = designs.find(ref_id, tx=tx)
+            if ref is None:
+                continue
+            tree = designs.load(ref_id, tx=tx)
+            # A ray lives on a template block; it is touched when that block
+            # (or one of its instances) binds the relaxed structure.
+            touched = {
+                node.template or name
+                for name, node in tree.blocks.items()
+                if (owner := tree.blocks.get(node.template or "") or node).bound
+                == structure_slug
+                and owner.bound_kind == "structure"
+            }
+            for block, spec in all_rays(tree):
+                if block not in touched:
+                    continue
+                try:
+                    obs = observe(tree, block, spec, slug=str(ref.slug))
+                except RayError:
+                    continue
+                push_digest(spec, digest(obs, service=service))
+                designs.set_ray_digests(
+                    ref_id, block=block, ray=spec.name, digests=spec.digests, tx=tx
+                )
+                done.append((str(ref.slug), spec.name))
+    return done
 
 
 def render_rays(tree: Any, slug: str = "") -> str:

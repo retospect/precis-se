@@ -80,8 +80,9 @@ and so that two designs saved at once do not wait on each other.
   (:func:`precis_se.docstore.check_name`): lower-case letters, digits,
   ``.``, ``_`` and ``-``, starting with a letter or a digit and not ending
   with a dot. The SQL store takes any text.
-* ``updated_at`` moves with every write of the design; in the SQL store
-  it moves with ``stamp_meta`` only.
+* ``updated_at`` moves with every write of the design but one, the
+  digests of a ray alone; in the SQL store it moves with ``stamp_meta``
+  only.
 * A save to a design that is not there raises ``NotFound``; the SQL store
   fails on the foreign key.
 
@@ -92,8 +93,11 @@ and so that two designs saved at once do not wait on each other.
 * a search index: ``card`` is in the document and nothing indexes it;
 * :meth:`~precis_se.host.Designs.completion_snapshot`, which answers
   :class:`~precis_se.host.NotSetUp`;
-* structures: :meth:`DocumentDesigns.retire` retires the design and names
-  the structures it bound as kept;
+* structures: their records are the host's. :meth:`DocumentDesigns.retire`
+  writes the design first and then retires, through the host's records
+  and in a call each, the structures no other live design binds; the SQL
+  store does all of it in one transaction. A host that only looks
+  records up names them as kept, and a host without records names none;
 * a unit of work over more than one design. A design shares its unit
   with its history. :class:`DocumentHost` has no ``transaction``.
 """
@@ -148,6 +152,8 @@ _FILLED: Final = frozenset(
         "mutation",
         "load",
         "save",
+        "uses",
+        "set_ray_digests",
         "keep_run",
         "retire",
         "provenance",
@@ -480,13 +486,21 @@ class DocumentDesigns:
             retired_at=_when(body.get("retired_at")),
         )
 
-    def _live(self, *, include_retired: bool = False) -> Iterator[dict[str, Any]]:
+    def _live(
+        self, *, include_retired: bool = False, tx: _Mutation | None = None
+    ) -> Iterator[dict[str, Any]]:
         """The documents of the live designs, the newest first."""
-        ids = sorted((int(key) for key in self._index()[0]["folders"]), reverse=True)
-        for ref_id in ids:
-            kept = self._read(ref_id, include_retired=include_retired)
-            if kept is not None:
-                yield kept.body
+        folders = self._index()[0]["folders"]
+        for ref_id in sorted(map(int, folders), reverse=True):
+            if isinstance(tx, _Mutation) and tx.ref_id == ref_id:
+                kept = tx.kept
+            elif include_retired:
+                kept = self._read(ref_id, include_retired=True)
+            else:
+                kept = self._at(self._design_path(folders[str(ref_id)]))
+            if kept is not None and kept.body["id"] == ref_id:
+                if include_retired or kept.body.get("retired_at") is None:
+                    yield kept.body
 
     # ── the record of a design ───────────────────────────────────────────
 
@@ -503,6 +517,11 @@ class DocumentDesigns:
             kept = self._read(design, include_retired=include_retired)
             body = kept.body if kept is not None else None
         return self._record(body) if body is not None else None
+
+    def uses(self, kind: str, slug: str, *, tx: _Mutation | None = None) -> list[int]:
+        return sorted(
+            body["id"] for body in self._live(tx=tx) if (kind, slug) in _bindings(body)
+        )
 
     def newest(self, *, limit: int, offset: int = 0) -> list[DesignRecord]:
         records: list[DesignRecord] = []
@@ -767,6 +786,29 @@ class DocumentDesigns:
                 )
         tree.op_frames.clear()
 
+    def set_ray_digests(
+        self,
+        ref_id: int,
+        *,
+        block: str,
+        ray: str,
+        digests: list[dict[str, Any]],
+        tx: _Mutation,
+    ) -> None:
+        with self._writing(ref_id, tx, require_design=False) as unit:
+            if unit.kept is None:
+                return
+            body = unit.kept.body
+            for position, node in enumerate(_blocks(body)):
+                if node["name"] == block and ray in (node.get("rays") or {}):
+                    # A checkpoint in this unit may still name the old tree.
+                    if unit.snapshots:
+                        body["tree"] = copy.deepcopy(body["tree"])
+                        node = body["tree"]["blocks"][position]
+                    node["rays"][ray]["digests"] = copy.deepcopy(digests)
+                    unit.changed = True
+                    return
+
     def _trace_time(self, unit: _Mutation, runs: list[int]) -> str:
         """Keep append order when the op trace and a run get the same clock reading."""
         folder = f"{unit.folder}/traces"
@@ -856,37 +898,44 @@ class DocumentDesigns:
             unit.writes[name] = Write(name, row, expect=None)
 
     def retire(self, ref_id: int) -> tuple[int, list[str], dict[str, str]]:
-        """Retire the design. The structures it bound stay: each one the
-        host keeps is named in the third part of the answer with the
-        reason. The SQL store retires those no other design binds."""
+        """Write the retired design first, then retire its unshared structures
+        through the host, one call per structure. These writes are separate
+        units of work. A failure leaves earlier writes in place."""
         kept = self._read(ref_id)
         if kept is None:
             raise NotFound(f"se design {ref_id} not found (or already retired)")
         body = kept.body
         blocks = _blocks(body)
-        bound = {
-            str(block["bound"])
-            for block in blocks
-            if block.get("bound_kind") == "structure" and block.get("bound")
-        } | {
-            str(port["bound_design"])
-            for block in blocks
-            for port in (block.get("ports") or {}).values()
-            if port.get("bound_design")
-        }
+        bound = sorted({slug for kind, slug in _bindings(body) if kind == "structure"})
         body["retired_at"] = body["updated_at"] = self._now().isoformat()
         # No block of a retired design is live. What it had stays readable.
         body["retired_tree"], body["tree"] = body.get("tree"), None
         self._documents.write_json(kept.path, body, expect=kept.revision)
-        still: dict[str, str] = {}
         records = self._host.records if self._host is not None else None
-        if records is not None and records.fills("get"):
-            still = {
-                slug: STRUCTURE_STAYS
-                for slug in sorted(bound)
-                if records.get("structure", slug) is not None
-            }
-        return len(blocks), [], still
+        if records is None or not records.fills("get"):
+            # Without a lookup nothing is known of a structure, so none
+            # is said to stay.
+            return len(blocks), [], {}
+        retired: list[str] = []
+        still: dict[str, str] = {}
+        for slug in bound:
+            record = records.get("structure", slug)
+            if record is None:
+                continue
+            if not records.fills("retire"):
+                still[slug] = STRUCTURE_STAYS
+                continue
+            names = sorted(
+                name
+                for other in self.uses("structure", slug)
+                if (name := self.slug_of(other)) is not None
+            )
+            if names:
+                still[slug] = "bound by " + ", ".join(names)
+            else:
+                records.retire(record.id)
+                retired.append(slug)
+        return len(blocks), retired, still
 
     def provenance(
         self, *, ref_id: int | None = None, margin_only: bool = False
@@ -922,6 +971,15 @@ class DocumentDesigns:
 
 def _blocks(body: dict[str, Any]) -> list[dict[str, Any]]:
     return list((body.get("tree") or {}).get("blocks") or [])
+
+
+def _bindings(body: dict[str, Any]) -> Iterator[tuple[str, str]]:
+    for block in _blocks(body):
+        if block.get("bound_kind") and block.get("bound"):
+            yield block["bound_kind"], block["bound"]
+        for port in (block.get("ports") or {}).values():
+            if port.get("bound_design"):
+                yield "structure", port["bound_design"]
 
 
 def _uids(body: dict[str, Any]) -> dict[str, int]:

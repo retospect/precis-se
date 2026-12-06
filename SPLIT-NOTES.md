@@ -73,11 +73,11 @@ pcb) and `precis_geom._board`.
 ## What the package asks of its host
 
 `precis_se.host` names what the package needs from outside itself: ten
-needs, each a set of named operations, 95 in all.
+needs, each a set of named operations, 97 in all.
 
 | Need | What it is | Operations |
 |---|---|---|
-| `designs` | the package's own designs: the record of a design, its tree, its workspace import runs, a unit of work on one design | 17 |
+| `designs` | the package's own designs: the record of a design, its tree, its workspace import runs, a unit of work on one design, bindings across designs and ray digests | 19 |
 | `history` | revisions, checkpoints and branches of a design | 13 |
 | `states` | the states and transitions of a design's blocks, and its scenario | 13 |
 | `records` | things of other kinds, found by kind and slug or id | 10 |
@@ -116,7 +116,7 @@ operation is named anywhere else; SQL is run in five modules (`persist.py`,
 ### Two stores of designs
 
 `designs` has two implementations, held to the same tests
-(`tests/test_se_design_stores.py`):
+(`tests/test_se_design_stores.py` and `tests/test_se_uses_stores.py`):
 
 - `precis_se.persist`: the rows of the `se_*` tables. Unchanged in what it
   does.
@@ -237,11 +237,27 @@ sorted ends of a connect, the time of a note, what counts as nothing, which
 numbers are floats) is `persist.saved_json`; the rule by which a block
 keeps or gets its uid is `persist.assign_uids`. Both stores use the two.
 
+Both stores find the live designs that bind a record by block, or a
+structure by port. After a relax, the host uses this lookup to refresh the
+rays on blocks bound to that structure. The digests change in the design's
+unit of work without recording a design revision. On a database without
+`se_rays`, the SQL host answers false for `fills("set_ray_digests")` and
+re-observation returns an empty list before looking up designs.
+
+Retiring a design also retires the structures that only it bound. The
+SQL store checks for other bindings in the transaction that retires the
+design. The document store writes the retired design first, then checks
+the remaining designs and asks its host to retire each unshared structure.
+These writes are separate units of work. If a call fails, the design and
+any structures retired before the failure stay retired. A host that
+cannot retire records keeps the structures. With `records.get` it reports
+`STRUCTURE_STAYS` for the live structures it finds. Without a lookup it
+knows of no structure and names none.
+
 The docstring of `precis_se.design_documents` lists where the document
 store differs and what it does not keep: the uid of a block
 of another design that a template names, a search index, the completion
-snapshot, the retiring of structures, and a unit of work over more than one
-design.
+snapshot, and a unit of work over more than one design.
 
 ### The export of the SQL store
 

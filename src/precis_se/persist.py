@@ -187,6 +187,12 @@ def _has_rays_table(cur: Any) -> bool:
     return bool(row["ok"] if isinstance(row, dict) else row[0])
 
 
+def can_store_rays(store: Any) -> bool:
+    """Whether the database has the table for ray definitions and digests."""
+    with store.pool.connection() as conn, conn.cursor() as cur:
+        return _has_rays_table(cur)
+
+
 _BOM_COLS = (
     "block, block_uid, a_block, a_block_uid, a_port, b_block, b_block_uid, "
     "b_port, item_kind, item, qty, uom, reason"
@@ -2158,61 +2164,38 @@ def _is_protected_structure(store: Any, ref_id: int) -> bool:
     return False
 
 
-def reobserve_rays(
-    store: Any, structure_slug: str, *, service: dict[str, Any] | None = None
-) -> list[tuple[str, str]]:
-    """Re-observe every ray on every live se block bound to
-    ``structure_slug`` and store the new digest beside ``service`` (the
-    relax write-back's ``{job, version, rung}`` — structure-workspaces
-    2r: "what did the relax change along the pore" is then one
-    ``against='last'`` diff). Observation only: the digest is written to
-    the live ``se_rays`` row in place under the tree lock — no tree save,
-    no new block rows. Returns ``[(design slug, ray name)]``; a DB
-    without ``se_rays`` returns ``[]``."""
-    from precis_se import rays as se_rays
-
-    done: list[tuple[str, str]] = []
-    with store.pool.connection() as c:
-        with c.cursor() as cur:
-            if not _has_rays_table(cur):
-                return done
+def design_uses(
+    store: Any, kind: str, slug: str, *, conn: Connection | None = None
+) -> list[int]:
+    """Ids of live designs with a matching block or structure port."""
+    with _on(store, conn) as c:
         rows = c.execute(
-            "SELECT DISTINCT b.ref_id FROM se_blocks b "
-            "WHERE b.bound_kind = 'structure' AND b.bound_design = %s "
-            "AND b.retired_at IS NULL",
-            (structure_slug,),
+            "SELECT DISTINCT b.ref_id FROM se_blocks b JOIN refs d ON d.ref_id = b.ref_id "
+            "WHERE d.kind = 'se' AND d.retired_at IS NULL AND b.retired_at IS NULL "
+            "AND ((b.bound_kind = %s AND b.bound_design = %s) OR "
+            "(%s = 'structure' AND EXISTS (SELECT 1 FROM se_ports p WHERE "
+            "p.block_id = b.id AND p.retired_at IS NULL AND p.bound_design = %s))) "
+            "ORDER BY b.ref_id",
+            (kind, slug, kind, slug),
         ).fetchall()
-    for (ref_id,) in rows:
-        ref = host_of(store).designs.find(int(ref_id))
-        if ref is None:
-            continue
-        with tree_mutation(store, int(ref_id)) as conn:
-            tree = load_tree(store, int(ref_id), conn=conn)
-            # A ray lives on a template block; it is touched when that block
-            # (or one of its instances) binds the relaxed structure.
-            touched = {
-                node.template or name
-                for name, node in tree.blocks.items()
-                if (owner := tree.blocks.get(node.template or "") or node).bound
-                == structure_slug
-                and owner.bound_kind == "structure"
-            }
-            for block, spec in se_rays.all_rays(tree):
-                if block not in touched:
-                    continue
-                try:
-                    obs = se_rays.observe(tree, block, spec, slug=str(ref.slug))
-                except se_rays.RayError:
-                    continue
-                se_rays.push_digest(spec, se_rays.digest(obs, service=service))
-                conn.execute(
-                    "UPDATE se_rays SET digests = %s WHERE name = %s "
-                    "AND retired_at IS NULL AND block_id = (SELECT id FROM "
-                    "se_blocks WHERE ref_id = %s AND name = %s AND retired_at IS NULL)",
-                    (Jsonb(list(spec.digests)), spec.name, int(ref_id), block),
-                )
-                done.append((str(ref.slug), spec.name))
-    return done
+    return [int(row[0]) for row in rows]
+
+
+def set_ray_digests(
+    ref_id: int,
+    *,
+    block: str,
+    ray: str,
+    digests: list[dict[str, Any]],
+    conn: Connection,
+) -> None:
+    """Replace one live ray's digests under the design lock."""
+    conn.execute(
+        "UPDATE se_rays SET digests = %s WHERE name = %s "
+        "AND retired_at IS NULL AND block_id = (SELECT id FROM "
+        "se_blocks WHERE ref_id = %s AND name = %s AND retired_at IS NULL)",
+        (Jsonb(digests), ray, ref_id, block),
+    )
 
 
 def observe_all_rays(store: Any, ref_id: int) -> dict[str, Any]:
@@ -2249,10 +2232,8 @@ def reobserve_after_rebuild(
     from precis_se import rays as se_rays
 
     lines: list[str] = []
-    with store.pool.connection() as c:
-        with c.cursor() as cur:
-            if not _has_rays_table(cur):
-                return lines
+    if not can_store_rays(store):
+        return lines
     with tree_mutation(store, int(ref_id)) as conn:
         tree = load_tree(store, int(ref_id), conn=conn)
         ref = host_of(store).designs.find(int(ref_id), tx=conn)
@@ -2276,11 +2257,8 @@ def reobserve_after_rebuild(
                 lines.append("  after:")
                 lines.extend(f"  {ln}" for ln in se_rays.hit_lines(obs))
             se_rays.push_digest(spec, dg)
-            conn.execute(
-                "UPDATE se_rays SET digests = %s WHERE name = %s "
-                "AND retired_at IS NULL AND block_id = (SELECT id FROM "
-                "se_blocks WHERE ref_id = %s AND name = %s AND retired_at IS NULL)",
-                (Jsonb(list(spec.digests)), spec.name, int(ref_id), block),
+            set_ray_digests(
+                ref_id, block=block, ray=spec.name, digests=spec.digests, conn=conn
             )
     return lines
 

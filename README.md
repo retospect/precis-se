@@ -83,10 +83,11 @@ scripts/_gr514251_rebuild_unicycle_c1.py   rebuilds one design; kept for its tes
 docs/backlog/             design notes that came with the code
 ```
 
-The package asks its host for 95 operations across ten needs. These include
-the history of a design, its workspace import runs, the states and transitions
-of its blocks, its scenario, and the shared hexfold catalogue. Outside the adapter,
-34 calls still hand the store to 19 functions directly.
+The package asks its host for 97 operations across ten needs. These include
+finding the designs that bind a record, refreshing ray digests, the history
+of a design, its workspace import runs, the states and transitions of its
+blocks, its scenario, and the shared hexfold catalogue. Outside the
+adapter, 34 calls still hand the store to 19 functions directly.
 
 ## The designs of a database as documents
 

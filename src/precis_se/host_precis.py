@@ -57,9 +57,10 @@ class _Need:
         self._store = store
 
     def fills(self, *operations: str) -> bool:
-        return all(self._has(self._OPS[op]) for op in operations)
+        return all(self._has(op) for op in operations)
 
-    def _has(self, dotted: str) -> bool:
+    def _has(self, operation: str) -> bool:
+        dotted = self._OPS[operation]
         if dotted.startswith("precis."):
             module, _, name = dotted.rpartition(".")
             return callable(getattr(import_module(module), name, None))
@@ -88,6 +89,8 @@ class _Designs(_Need):
         "mutation": "tx",
         "load": "pool",
         "save": "tx",
+        "uses": "pool",
+        "set_ray_digests": "pool",
         "keep_run": "tx",
         "retire": "tx",
         "provenance": "pool",
@@ -99,6 +102,11 @@ class _Designs(_Need):
         "overview": "pool",
         "completion_snapshot": "pool",
     }
+
+    def _has(self, operation: str) -> bool:
+        return super()._has(operation) and (
+            operation != "set_ray_digests" or persist.can_store_rays(self._store)
+        )
 
     def find(
         self, design: int | str, *, include_retired: bool = _UNSET, tx: Tx = _UNSET
@@ -143,6 +151,20 @@ class _Designs(_Need):
             card_text=card_text,
             **_given(conn=tx),
         )
+
+    def uses(self, kind: str, slug: str, *, tx: Tx = _UNSET) -> list[int]:
+        return persist.design_uses(self._store, kind, slug, **_given(conn=tx))
+
+    def set_ray_digests(
+        self,
+        ref_id: int,
+        *,
+        block: str,
+        ray: str,
+        digests: list[dict[str, Any]],
+        tx: Tx,
+    ) -> None:
+        persist.set_ray_digests(ref_id, block=block, ray=ray, digests=digests, conn=tx)
 
     def keep_run(
         self,

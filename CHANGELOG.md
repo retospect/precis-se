@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Both design stores now find the live designs that bind a record. After a
+relax, both update the affected rays in place without recording a design
+revision. A document host that can retire records also retires structures
+used only by the retired design and names the designs that still use the
+others. The two new operations bring the host total to 97.
+
 The hexfold catalogue now goes through the host. A document host keeps one
 row per environment in `catalogue/<key_hash>.json`. A row is shared by all
 designs and survives a failed design mutation. The SQL host keeps the same

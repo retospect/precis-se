@@ -597,11 +597,11 @@ def _reobserve_rays(ctx: Any, slug: str, version: int, rung: str) -> None:
     block bound to the relaxed structure stores a fresh digest beside
     this job, so ``view='ray' args={'against': 'last'}`` reads what the
     relax moved. Best-effort — an observation never fails a relax."""
-    from precis_se import persist as se_persist
+    from precis_se.rays import reobserve_rays
 
     try:
-        se_persist.reobserve_rays(
-            ctx.store,
+        reobserve_rays(
+            host_of(ctx.store),
             slug,
             service={"job": int(ctx.ref_id), "version": int(version), "rung": rung},
         )

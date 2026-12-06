@@ -35,8 +35,9 @@ from precis.handlers.structure import StructureHandler
 from precis.store import Store
 from precis.structure import probe as st_probe
 from precis.utils.llm.admit import estimate_tokens
-from precis_se import persist
+from precis_se import persist, rays
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.workspace_import import import_workspace_run
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -492,6 +493,12 @@ def test_load_save_without_rays_table(store: Store) -> None:
         ).body
         assert body
         assert persist.load_tree(store, _se_id(store, "hcol-a2nr")).blocks
+        host = host_of(store)
+        assert host.designs.uses("structure", "hcol-a2nr-p") == [
+            _se_id(store, "hcol-a2nr")
+        ]
+        assert not host.designs.fills("set_ray_digests")
+        assert rays.reobserve_rays(host, "hcol-a2nr-p") == []
     finally:
         with store.pool.connection() as conn:
             conn.execute("ALTER TABLE se_rays_0024x RENAME TO se_rays")
@@ -501,8 +508,10 @@ def test_reobserve_after_relax_writeback(a2: SeHandler, store: Store) -> None:
     """The relax write-back hook: every ray on a block bound to the
     relaxed structure gets a fresh digest carrying the service record."""
     _edit(a2, SLUG, [AXIS, {"op": "observe_ray", "name": "axis"}])
-    done = persist.reobserve_rays(
-        store, f"{SLUG}-p", service={"job": 7, "version": 2, "rung": "hexfold:x"}
+    done = rays.reobserve_rays(
+        host_of(store),
+        f"{SLUG}-p",
+        service={"job": 7, "version": 2, "rung": "hexfold:x"},
     )
     assert done == [(SLUG, "axis")]
     tree = persist.load_tree(store, _se_id(store, SLUG))
@@ -510,7 +519,7 @@ def test_reobserve_after_relax_writeback(a2: SeHandler, store: Store) -> None:
     assert len(dg) == 2 and dg[-1]["service"]["job"] == 7
     assert dg[-1]["hash"] == dg[0]["hash"]  # nothing moved
     # a structure no block binds touches nothing
-    assert persist.reobserve_rays(store, f"{SLUG}-nope") == []
+    assert rays.reobserve_rays(host_of(store), f"{SLUG}-nope") == []
 
 
 def test_hexfold_writeback_calls_reobserve(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -520,22 +529,24 @@ def test_hexfold_writeback_calls_reobserve(monkeypatch: pytest.MonkeyPatch) -> N
 
     seen: list[tuple[Any, ...]] = []
 
-    def fake(store: Any, slug: str, *, service: Any = None) -> list[Any]:
-        seen.append((slug, service))
+    host = host_of(None)
+
+    def fake(given_host: Any, slug: str, *, service: Any = None) -> list[Any]:
+        seen.append((given_host, slug, service))
         return []
 
-    monkeypatch.setattr(persist, "reobserve_rays", fake)
+    monkeypatch.setattr(rays, "reobserve_rays", fake)
     hexfold_relax_job._reobserve_rays(
-        SimpleNamespace(store=None, ref_id=11), "s1", 3, "r"
+        SimpleNamespace(store=host, ref_id=11), "s1", 3, "r"
     )
-    assert seen == [("s1", {"job": 11, "version": 3, "rung": "r"})]
+    assert seen == [(host, "s1", {"job": 11, "version": 3, "rung": "r"})]
 
     def boom(*_a: Any, **_k: Any) -> None:
         raise RuntimeError("db down")
 
-    monkeypatch.setattr(persist, "reobserve_rays", boom)
+    monkeypatch.setattr(rays, "reobserve_rays", boom)
     hexfold_relax_job._reobserve_rays(
-        SimpleNamespace(store=None, ref_id=11), "s1", 3, "r"
+        SimpleNamespace(store=host, ref_id=11), "s1", 3, "r"
     )
 
 
