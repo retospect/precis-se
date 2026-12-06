@@ -1,4 +1,4 @@
-# SPLIT-NOTES: precis-se at 0.1.0
+# SPLIT-NOTES: precis-se at 0.2.0
 
 The `se` kind left precis-mcp on 5 Dec 2026. This file says where the code
 came from, how it is arranged now, how it meets precis-mcp, what was changed
@@ -290,10 +290,11 @@ handler that reads only a tree fails the test.
   named in four modules (the handler is made with it; the design chat and
   the pages run se calls through it). The table `AROUND` in the same test
   counts all of it.
-- **Imports.** 700 import statements name modules of precis-mcp: the cad
-  kernel (`precis.cad`, 200 in 51 files), `precis.structure` (68 in 26),
-  `hexfold` (76), `precis.utils` (63), `precis.errors` (47), and the rest
-  listed under "What stayed in precis-mcp and this package needs".
+- **Imports.** 700 import statements name modules of precis-mcp or of
+  hexfold: the cad kernel (`precis.cad`, 200 in 51 files),
+  `precis.structure` (68 in 26), `hexfold` (76), `precis.utils` (63),
+  `precis.errors` (47), and the rest listed under "What stayed in
+  precis-mcp and this package needs".
 - **A host of documents fills one need.** `DocumentHost` over a
   `DirectoryStore` keeps designs as files, and fills `designs` only: it
   has no `transaction`, so the handler does not run on it yet. The store
@@ -467,8 +468,8 @@ parity test walks its built-in wrappers only),
 Every test is marked by what it needs besides this package:
 
 - `db`: the test database. Set from the fixtures of the test.
-- `kernel`: it runs code of the computing libraries of precis-mcp (the cad
-  kernel, `hexfold`, `precis.structure` and the others that
+- `kernel`: it runs code of the computing libraries (the cad kernel and
+  `precis.structure` of precis-mcp, `hexfold`, and the others that
   `tests/_needs_table.py` lists).
 - `host`: it runs code of the service of precis-mcp besides its store: the
   dispatch and the hub, handlers of other kinds, jobs, the web app, the
@@ -488,8 +489,8 @@ the service without the mark, and `scripts/ci test` passes it. A mark
 that a run did not need is no failure, because a result may come from a
 cache.
 
-Measured on 5 Dec 2026 against precis-mcp 9.0.0, over the 4,554 tests
-that run in the dev container:
+Measured on 6 Dec 2026 against precis-mcp 9.0.1 and hexfold 0.3.6, over
+the 4,554 tests that run in the dev container:
 
 | A test needs | Tests |
 |---|---|
@@ -518,18 +519,19 @@ container agreed with a run in the container on all 2,832 they shared.
 The table keeps a mark per test function, so a test with several
 parameter cases carries what any of its cases needs: 137 cases carry a
 mark that they did not show themselves (73 `kernel`, 64 `host`). What
-the marks select, of the 4,545 tests collected beside a wheel of
-precis-mcp, without its source tree and without precis-pcb:
+the marks select, of the 4,551 tests collected beside the wheels of
+precis-mcp 9.0.1 and hexfold 0.3.6, without the source tree of precis-mcp
+and without precis-pcb:
 
 | Selection | Tests |
 |---|---|
-| `not db` | 2941 |
-| `not db and not host` | 2776 |
+| `not db` | 2947 |
+| `not db and not host` | 2782 |
 | `not db and not host and not kernel` | 1233 |
 | `db and not host` | 728 |
 
 The numbers to watch: `not db` is what stage a of the plan counts, the
-tests that need no database. 2,776 of its 2,941 run no service: of
+tests that need no database. 2,782 of its 2,947 run no service: of
 precis-mcp they run the kernels and the small libraries, or nothing. The
 other 165 are marked `host`. 101 of them run the service without a
 database, and stage a holds only when they no longer do. 64 are cases of
@@ -549,16 +551,18 @@ copies where its tests still read them.
 
 ### The last full run
 
-`scripts/test --needs-check` on 5 Dec 2026, against a checkout of
-precis-mcp 9.0.0: 4551 passed, none failed, 5 skipped, 3 expected
-failures, in 11 minutes, and no test ran more than its marks say. The count includes
-the slow tests and the ones precis-mcp runs nightly.
+`scripts/test --needs-check` on 6 Dec 2026, against a checkout of
+precis-mcp at its tag of 9.0.1 and with hexfold 0.3.6 installed: 4551
+passed, none failed, 5 skipped, 3 expected failures, in 11 minutes, and no
+test ran more than its marks say. The count includes the slow tests and
+the ones precis-mcp runs nightly.
 
 Skipped:
 
 - `test_se_pcb_binding.py` (the file) and
   `test_se_finding_id.py::test_se_and_pcb_share_the_hash_rule_shape` need
-  precis-pcb. With `PRECIS_PCB_DIR` set they run and pass.
+  precis-pcb. With `PRECIS_PCB_DIR` set they run and pass, and their
+  marks are in the table: measured with precis-pcb 0.1.0 installed.
 - `test_se_held_shape_pocket.py::test_real_gfn2_strain_of_nh2_frozen_at_nh3_is_positive`,
   `test_se_molecule_surface.py::test_surface_view_real_gfn2_water_and_no`
   and `test_structure_relax_xtb.py::test_xtb_relaxes_the_pillar_neck` need
@@ -576,41 +580,56 @@ The three expected failures are named under "Open" (items 6 and 9).
 registries hold the five job types, the wrapper and the eval cases) and
 `test` (`pytest -m "not db and not slow"` with `--needs-check`).
 
-Run whole on 5 Dec 2026 in a container of the image `python:3.13-slim`
+Run whole on 6 Dec 2026 in a container of the image `python:3.13-slim`
 (arm64, four CPUs, node 20 from Debian, uv from PyPI) against precis-mcp
-9.0.0 from PyPI, as the workflow installs it: every step passed, the
-install in 6 s and the tests in 90 s with 2587 passed and 6 skipped. Two of
-the skips need precis-pcb. The other four stand for the 11 tests that run
-in the dev container without a database and do not run from a wheel
-install, because they read files that precis-mcp keeps in its source tree
-and not in its wheel:
+9.0.1 and hexfold 0.3.6 from PyPI, as the workflow installs them: every
+step passed, the install in 5 s and the tests in 103 s with 2863 passed and
+3 skipped. Two of the skips need precis-pcb. The third stands for the 5
+tests of `workspaces/test_mol_examples.py`, which run in the dev container
+without a database and do not run from a wheel install: they read
+`examples/hexfold/`, the workspace examples that precis-mcp keeps in its
+source tree and not in its wheel. `_run_example` of
+`workspaces/test_import_entry.py` reads `examples/hexfold/<name>/main.py`
+and needs a database as well.
 
-| Test | File of precis-mcp it reads |
-|---|---|
-| `test_se_hexfold_h2.py` (the module, 4 of the 11) | `hexfold/examples/tunnel_two_steps.hx` |
-| `workspaces/test_mol_examples.py` (the module, 5) | `examples/hexfold/` |
-| `test_se_hexfold_generator.py::test_hexfold_output_is_pinned_golden[pillar]` | `hexfold/examples/pillar.hx` |
-| `test_se_hexfold_open_pole.py::test_the_nanobud_open_example_checks_clean_with_the_ring_census` | `hexfold/examples/nanobud_open.hx` |
-
-Two more read such a file and need a database as well: the fixture `posed`
-of `test_se_pocket_from_molecule.py` (`hexfold/examples/capped_tube.hx`) and
-`_run_example` of `workspaces/test_import_entry.py`
-(`examples/hexfold/<name>/main.py`).
+The tests that read an example of hexfold itself take it from the
+installed package. Six of them were skipped from a wheel install up to
+0.1.0 and run now: the four of `test_se_hexfold_h2.py`
+(`tunnel_two_steps.hx`),
+`test_se_hexfold_generator.py::test_hexfold_output_is_pinned_golden[pillar]`
+(`pillar.hx`) and
+`test_se_hexfold_open_pole.py::test_the_nanobud_open_example_checks_clean_with_the_ring_census`
+(`nanobud_open.hx`). The fixture `posed` of
+`test_se_pocket_from_molecule.py` reads `capped_tube.hx` the same way and
+needs a database.
 
 ## What stayed in precis-mcp and this package needs
 
 - The libraries it imports: `precis.cad` (200 import statements),
-  `precis.structure` (68), `hexfold` (76), `precis_chain`, `precis_surface`,
-  `precis_geom`, `precis_flow`, `precis.blocktree`, `precis.design`,
-  `precis.structsolve`, `precis.utils.units`.
+  `precis.structure` (68), `precis_chain`, `precis_surface`, `precis_geom`,
+  `precis_flow`, `precis.blocktree`, `precis.design`, `precis.structsolve`,
+  `precis.utils.units`.
+- `hexfold` (76 import statements) did not stay: from 0.3.6 on it is a
+  distribution of its own and a dependency of this package
+  (`hexfold>=0.3.6`). Its constant `hexfold.__version__` is the key of the
+  checked-in plan table (`atomic/generators/hexfold_top_plans.json`) and
+  goes into the provenance of generated blocks, so the distribution is
+  numbered from that constant. The precis-mcp 9.0 releases ship the same 41
+  files, byte for byte: an environment with both has them from two
+  distributions, and an in-place upgrade of precis-mcp across the release
+  that drops them empties `hexfold/` (the installer removes the files with
+  the old precis-mcp and still counts hexfold as installed). The repair is
+  `pip install --force-reinstall --no-deps hexfold`, or a new environment.
 - `se_capabilities.json` and `se_profiles.json` (the design tree and the cad
   printability check of precis-mcp read them).
 - Six sealed migrations that concern se in `src/precis/migrations`. New
   migrations go into `precis_se/migrations` under the namespace `precis_se`.
 - Example files that tests read from a precis-mcp source tree:
-  `hexfold/examples/*.hx`, `examples/hexfold/`. The wheel of precis-mcp does
+  `examples/hexfold/`, the workspace examples. The wheel of precis-mcp does
   not carry them, so those tests are skipped when precis-mcp is installed
-  from a wheel.
+  from a wheel. The examples of hexfold itself (`*.hx`) come with its
+  wheel and are read from the installed package
+  (`tests/_host.py::hexfold_example`).
 - One script that imports `precis_se`: `scripts/viewer_check.py`. A second,
   `scripts/_gr514251_rebuild_unicycle_c1.py`, came here after the split
   with its test: its dry run imports `precis_se.ops` and its `--apply` puts
@@ -676,12 +695,12 @@ In this repository:
    migrations of precis-mcp, and is not set up. They run under
    `scripts/test`.
 8. **The package is not independent of precis-mcp.** It imports the cad
-   kernel, `precis.structure`, `hexfold` and the other libraries listed
-   above from it. Of the stages a to d of the split plan (no import of
-   `precis`, a design as files, an export of the stored designs, the needs
-   of the host declared), d is done and b has its store but nothing to
-   keep the documents in. "What the package asks of its host" says what is
-   left.
+   kernel, `precis.structure` and the other libraries listed above from
+   it. Of the stages a to d of the split plan (no import of `precis`, a
+   design as files, an export of the stored designs, the needs of the host
+   declared), c and d are done, and b has its store and a directory to
+   keep the documents in, but the handler does not run on it yet. "What
+   the package asks of its host" says what is left.
 9. Two tests came over marked as expected failures:
    `test_se_flow.py::test_flow_workspace_run_to_player` waits for the run
    loop of a flow workspace, which does not exist yet;
@@ -691,12 +710,13 @@ In this repository:
     `mcp.server.fastmcp`, which mcp 2 no longer has, and the precis-mcp
     releases before the split allow mcp 2. precis-mcp 9.0.0 names `mcp<2`
     itself, and the checks run against it without the line here.
-11. The tests that read files of the precis-mcp source tree (the table under
-    "The checks without a container"). All of them read example files of
-    hexfold. They stay here and skip from a wheel install with a reason that
-    names the file. When hexfold becomes a distribution of its own it ships
-    the examples as package data, and the tests read them from there. The
-    examples are not copied into this repository.
+11. Done for the examples of hexfold: its distribution ships them as
+    package data and the tests read them from there, so six tests more run
+    from a wheel install. Left: the tests that read the workspace examples
+    of precis-mcp (`examples/hexfold/` in its source tree, the table under
+    "The checks without a container"). They stay here and skip from a wheel
+    install with a reason that names the file. The examples are not copied
+    into this repository.
 
 Found on 5 Dec 2026, for precis-mcp to settle:
 
@@ -709,3 +729,14 @@ Found on 5 Dec 2026, for precis-mcp to settle:
     (`test_script_writes_the_run_with_no_db_and_no_se`). All 22 pass from
     their text at `018eb3def`. precis-mcp takes them back in its first
     commit after the split; they are not added here.
+13. **A private module of precis-mcp.** `precis_se.completion` imports
+    `COMPLETION_COLUMNS`, `completion_from_row` and `decode_json` from
+    `precis.store._structure_completion` and runs its own statement over
+    job rows with them. precis-mcp 9.0.0 and 9.0.1 have the three names.
+    Its `main` after 9.0.1 lost `COMPLETION_COLUMNS` there for a time (its
+    commit `eb19b71f1`), and against that the module did not import: 12
+    tests failed. precis-mcp puts the name back before its next release
+    and holds every name that this package imports from it with a test of
+    its own. The import and the statement leave this package with the
+    port of the database, when precis-mcp gives the snapshot through a
+    function.

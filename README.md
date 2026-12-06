@@ -8,20 +8,27 @@ joints and fasteners, design checks, printing, mould, flat-pack and enclosure
 output, flow, and an atomic mode for molecular machines, with its web pages,
 guides and job types.
 
-**Status: 0.1.0, the first release with code** (`0.0.1` on PyPI holds
-none). The code was split out of precis-mcp on 5 Dec 2026 and needs
-precis-mcp 9.0.0 or later, the first release from which the se kind is
-removed (the lower bound in `pyproject.toml`). `SPLIT-NOTES.md` says what
-moved, what stayed in precis-mcp and what is still open.
+**Status: 0.2.0.** The code was split out of precis-mcp on 5 Dec 2026
+(0.1.0 was the first release with code) and needs precis-mcp 9.0.0 or
+later, the first release from which the se kind is removed, and hexfold
+0.3.6 or later (the lower bounds in `pyproject.toml`). `SPLIT-NOTES.md` says
+what moved, what stayed in precis-mcp and what is still open.
+
+The precis-mcp 9.0 releases ship the files of hexfold themselves, the same
+bytes; the release after them depends on hexfold instead. An in-place
+upgrade of precis-mcp across that release empties `hexfold/`, because the
+installer removes the files with the old precis-mcp and still counts hexfold
+as installed. Repair it with `pip install --force-reinstall --no-deps
+hexfold`, or build the environment new.
 
 ## What the package is
 
 One import package, `precis_se`. It is a library user of precis-mcp: it
 imports `precis` (the store, the cad kernel, the block-tree spine,
-structure), `precis_web`, `precis_geom`, `precis_chain`, `precis_flow`,
-`precis_surface` and `hexfold`, which all come with the `precis-mcp`
-distribution. Nothing in precis-mcp imports `precis_se`; it finds the package
-through entry points:
+structure), `precis_web`, `precis_geom`, `precis_chain`, `precis_flow` and
+`precis_surface`, which all come with the `precis-mcp` distribution, and
+`hexfold`, a distribution of its own. Nothing in precis-mcp imports
+`precis_se`; it finds the package through entry points:
 
 | Entry-point group | Name | Object | What it adds |
 |---|---|---|---|
@@ -140,7 +147,7 @@ Every test carries marks that say what it needs besides this package:
 | Mark | The test needs | Set from |
 |---|---|---|
 | `db` | the test database | the fixtures of the test |
-| `kernel` | the computing libraries of precis-mcp: the cad kernel, `hexfold`, `precis.structure` and the like | `tests/needs.json` |
+| `kernel` | the computing libraries: the cad kernel and `precis.structure` of precis-mcp, `hexfold` and the like | `tests/needs.json` |
 | `host` | the service of precis-mcp besides its store: the hub, handlers of other kinds, jobs, the web app, the MCP runtime, the model router | `tests/needs.json` |
 
 A test with none of the three needs this package and the small libraries of
@@ -185,7 +192,7 @@ tests that need a database run only under `scripts/test`.
 
 ## Versions
 
-Plain semantic versions. 0.1.0 is the first release with code. A tag
+Plain semantic versions. 0.1.0 was the first release with code. A tag
 `v<version>` publishes to PyPI after `check.yml` passes on the tagged commit.
 
 ## Licence

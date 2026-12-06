@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (6 Dec 2026)
+
+The package names what it needs of its host, can keep designs as files, and
+copies the designs of a database into that form. hexfold is a dependency of
+its own.
 
 - **hexfold is a dependency of its own.** `hexfold>=0.3.6`, the release
   with which hexfold became a distribution; before, it came inside

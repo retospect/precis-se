@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "precis-se"
-version = "0.1.0"
+version = "0.2.0"
 description = "Structural envelope: mechanical and molecular designs for an assistant, as trees of blocks with ports and connections, with checks and fabrication output. The `se` kind of precis, as a plugin package."
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
