@@ -1,7 +1,7 @@
 """The design-chat panel — design-workbench build, slice 3, the route +
 page half (the engine's own tests are ``tests/test_design_turn.py``).
-The model is a stub: ``precis_se.web.design_turn._router_call`` is
-monkeypatched, so the router is never reached.
+The model router returns canned replies, so the real request and the
+handling of its answer run offline.
 
 * ``POST /se/{slug}/chat`` with two valid pure se ops → 303 → the page
   shows the transcript block and a link to ``?rev=<new>``; one new
@@ -22,6 +22,7 @@ page reads.
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -34,8 +35,8 @@ from fastapi.testclient import TestClient
 from precis.design import history
 from precis.dispatch import Hub
 from precis.handlers.structure import StructureHandler
+from precis.utils.llm.router import LlmRequest
 from precis_se.handler import SeHandler
-from precis_se.web import design_turn
 from precis_web.app import create_app
 from precis_web.config import WebConfig
 
@@ -90,15 +91,12 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> Any:
         reply: str = _reply([])
         prompts: list[str] = []
 
-        def __call__(self, ref_id: int) -> Any:
-            def call(prompt: str) -> str:
-                self.prompts.append(prompt)
-                return self.reply
-
-            return call
+        def __call__(self, req: LlmRequest) -> Any:
+            self.prompts.append(req.prompt)
+            return SimpleNamespace(text=self.reply, data=None, error=None)
 
     s = _Stub()
-    monkeypatch.setattr(design_turn, "_router_call", s)
+    monkeypatch.setattr("precis.utils.llm.router.route", s)
     return s
 
 
@@ -275,13 +273,10 @@ def test_model_failure_is_flashed_and_writes_nothing(
 ) -> None:
     _seed_se(runtime_with_store, store)
 
-    def down(ref_id: int):
-        def call(prompt: str) -> str:
-            raise RuntimeError("router down")
+    def down(req: LlmRequest):
+        return SimpleNamespace(text="", data=None, error="router down")
 
-        return call
-
-    monkeypatch.setattr(design_turn, "_router_call", down)
+    monkeypatch.setattr("precis.utils.llm.router.route", down)
     r = client.post("/se/caster_chat/chat", data={"message": "move it"})
     assert r.status_code == 303
     q = _query(r.headers["location"])

@@ -81,7 +81,6 @@ from precis.structure.ops import OpError as StructOpError
 from precis.structure.scene import Scene as StructScene
 from precis.structure.validate import validate as structure_validate
 from precis.structure.vsepr import advisories as structure_advisories
-from precis.utils.llm.router import LlmRequest, Tier, route
 from precis.utils.units import format_quantity
 from precis.workers.job_types import JobTypeSpec
 from precis_se import validate as se_validate
@@ -589,20 +588,18 @@ def _dispatch(ctx: Any, spec: Any) -> None:
     # mechanical op translation). PRECIS_SE_PROPOSE_ATOMIC_MODEL overrides the
     # routing model.
     try:
-        res = route(
-            LlmRequest(
-                tier=Tier.FRONTIER,
-                source="se_propose_atomic",
-                ref_id=se_ref_id,  # attribute spend to the se design (gr162130)
-                prompt=prompt,
-                tools_needed=True,  # the agent wrapper; no MCP tools wired
-                model=model,
-                mcp_config=None,  # tool-less: the agent cannot mutate anything
-                disallowed_tools=("WebFetch", "WebSearch"),
-                output_format="stream-json",
-                extra_args=("--verbose",),
-                log_event=(ctx.store, ctx.ref_id, "se_propose_atomic"),
-            )
+        res = host_of(ctx.store).models.ask(
+            tier="frontier",
+            source="se_propose_atomic",
+            ref_id=se_ref_id,  # attribute spend to the se design (gr162130)
+            prompt=prompt,
+            tools_needed=True,  # the agent wrapper; no MCP tools wired
+            model=model,
+            mcp_config=None,  # tool-less: the agent cannot mutate anything
+            disallowed_tools=("WebFetch", "WebSearch"),
+            output_format="stream-json",
+            extra_args=("--verbose",),
+            log_event=(ctx.store, ctx.ref_id, "se_propose_atomic"),
         )
     except Exception as exc:
         ctx.record_failure(f"se_propose_atomic: agent failed: {exc}")

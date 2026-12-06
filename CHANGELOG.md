@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Jobs and models now go through the host. With a precis-mcp store the
+package can record a completed job and ask a language model. With the hub
+it can also queue jobs and embed search queries. These four operations
+bring the total to 101 across twelve needs.
+
 Both design stores now find the live designs that bind a record. After a
 relax, both update the affected rays in place without recording a design
 revision. A document host that can retire records also retires structures

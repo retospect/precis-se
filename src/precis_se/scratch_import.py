@@ -30,7 +30,6 @@ from psycopg.conninfo import conninfo_to_dict
 from precis.dispatch import Hub
 from precis.mcpd.verbcall import render_verb
 from precis.store import Store
-from precis.workers._mint import mint_background_job
 from precis_se.handler import SeHandler
 from precis_se.host import host_of
 from precis_se.workspace_import import ImportResult, import_workspace_run
@@ -51,9 +50,8 @@ def import_scratch_run(
     # The run record is a terminal ``succeeded`` job (never claimed):
     # minted through the origin door so the job-origin contract holds.
     with host_of(store).atomic() as conn:
-        job = mint_background_job(
-            store,
-            conn=conn,
+        job = host_of(store).jobs.record(
+            tx=conn,
             job_type="ws_run",
             executor="job_inproc",
             title=f"scratch import {design}",

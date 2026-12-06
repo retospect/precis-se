@@ -1,8 +1,7 @@
-"""precis-mcp as the host: every need of :mod:`precis_se.host` filled from
-precis-mcp's store.
+"""precis-mcp as the host for :mod:`precis_se.host`.
 
-Each entry in the ``_OPS`` table names an attribute of the store or a
-function of a precis-mcp module that takes the store. The adapter passes
+Each entry in the ``_OPS`` table names a store operation, a hub call or a
+function of a precis-mcp module. The adapter passes
 only the arguments the caller gave, so a read-only store or a double in
 a test can take fewer arguments than precis-mcp's store. The store calls
 ``tx`` its ``conn`` and ``include_retired`` its ``include_deleted``.
@@ -30,9 +29,10 @@ from precis.design import history as design_history
 from precis.design import scenarios as design_scenarios
 from precis.design import states as block_states
 from precis_se import catalogue_sql, persist
-from precis_se.host import Host, Tx
+from precis_se.host import Answer, Host, NotSetUp, Queued, Tx
 
 if TYPE_CHECKING:
+    from precis.dispatch import Hub
     from precis_se.ops import SeTree
 
 #: The default of an argument the caller did not give.
@@ -934,14 +934,120 @@ class _Text(_Need):
         return [(int(r[0]), r[1]) for r in rows]
 
 
+class _HubNeed(_Need):
+    __slots__ = ("_hub",)
+
+    def __init__(self, store: Any, hub: Hub | None) -> None:
+        super().__init__(store)
+        self._hub = hub
+
+    def _require_hub(self, operation: str) -> Hub:
+        if self._hub is None:
+            raise NotSetUp(f"{operation} requires a hub")
+        return self._hub
+
+
+class _Jobs(_HubNeed):
+    __slots__ = ()
+    _OPS: ClassVar[dict[str, str]] = {
+        "queue": "hub.sibling('job').put",
+        "record": "precis.workers._mint.mint_background_job",
+    }
+
+    def _has(self, operation: str) -> bool:
+        if operation == "queue":
+            return self._hub is not None
+        return super()._has(operation)
+
+    def queue(
+        self,
+        *,
+        job_type: str,
+        executor: str,
+        parent_id: int,
+        params: dict[str, Any],
+        idem_key: str,
+    ) -> Queued:
+        job = self._require_hub("jobs.queue").sibling("job")
+        result = job.put(
+            job_type=job_type,
+            executor=executor,
+            parent_id=parent_id,
+            params=params,
+            idem_key=idem_key,
+        )
+        return Queued(
+            result.body,
+            getattr(result, "ref_id", None),
+            bool(getattr(result, "reused", False)),
+        )
+
+    def record(
+        self,
+        *,
+        job_type: str,
+        executor: str,
+        title: str,
+        status: str,
+        tx: Tx | None = None,
+    ) -> Any:
+        from precis.workers._mint import mint_background_job
+
+        with self._store.tx() if tx is None else nullcontext(tx) as conn:
+            return mint_background_job(
+                self._store,
+                conn=conn,
+                job_type=job_type,
+                executor=executor,
+                title=title,
+                status=status,
+            )
+
+
+class _Models(_HubNeed):
+    __slots__ = ()
+    _OPS: ClassVar[dict[str, str]] = {
+        "ask": "precis.utils.llm.router.route",
+        "embed": "precis.utils.embed_query.embed_query",
+    }
+
+    def _has(self, operation: str) -> bool:
+        if operation == "embed" and self._hub is None:
+            return False
+        return super()._has(operation)
+
+    def ask(
+        self,
+        *,
+        tier: str,
+        source: str,
+        prompt: str,
+        ref_id: int | None = None,
+        **options: Any,
+    ) -> Answer:
+        from precis.utils.llm.router import LlmRequest, Tier, route
+
+        result = route(
+            LlmRequest(
+                tier=Tier(tier), source=source, prompt=prompt, ref_id=ref_id, **options
+            )
+        )
+        return Answer(result.text, result.data, result.error)
+
+    def embed(self, text: str) -> list[float] | None:
+        from precis.utils.embed_query import embed_query
+
+        return embed_query(self._require_hub("models.embed").embedder, text)
+
+
 class PrecisHost(Host):
-    """A precis-mcp store as the host. It keeps nothing but the store, so
-    one is made wherever one is asked for."""
+    """A precis-mcp store and the hub when the caller supplied one."""
 
-    __slots__ = ("store",)
+    __slots__ = ("hub", "store")
 
-    def __init__(self, store: Any) -> None:
+    def __init__(self, store: Any, *, hub: Hub | None = None) -> None:
         self.store = store
+        self.hub = hub
 
     @property
     def designs(self) -> _Designs:  # type: ignore[override]
@@ -983,6 +1089,14 @@ class PrecisHost(Host):
     def text(self) -> _Text:  # type: ignore[override]
         return _Text(self.store)
 
+    @property
+    def jobs(self) -> _Jobs:  # type: ignore[override]
+        return _Jobs(self.store, self.hub)
+
+    @property
+    def models(self) -> _Models:  # type: ignore[override]
+        return _Models(self.store, self.hub)
+
     def transaction(self) -> AbstractContextManager[Tx]:
         return self.store.tx()
 
@@ -1004,4 +1118,6 @@ NEEDS: dict[str, type[_Need]] = {
     "hexfold": _Hexfold,
     "links": _Links,
     "text": _Text,
+    "jobs": _Jobs,
+    "models": _Models,
 }

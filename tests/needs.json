@@ -2279,6 +2279,14 @@
   ]
  },
  "tests/test_se_host.py": {
+  "host": [
+   "test_a_hub_over_another_host_gives_that_host",
+   "test_ask_hands_on_the_request_and_returns_the_answer",
+   "test_embed_uses_the_hubs_embedder_and_returns_its_vector",
+   "test_handler_searches_hand_the_hubs_vector_to_the_store",
+   "test_jobs_and_models_fill_what_the_handle_can_reach",
+   "test_queue_hands_on_the_job_and_returns_its_receipt"
+  ],
   "kernel": [
    "test_keep_run_writes_the_import_chunks_on_one_connection"
   ]

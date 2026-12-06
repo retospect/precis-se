@@ -120,7 +120,6 @@ from precis.mcpd.verbcall import render_verb
 from precis.protocol import ArgsSpec, Handler, KindSpec
 from precis.response import Response
 from precis.store._mappers import SEMANTIC_DISTANCE_FLOOR
-from precis.utils.embed_query import embed_query
 from precis.utils.next_block import render_next_section
 from precis.utils.search_merge import (
     SearchHit,
@@ -762,7 +761,6 @@ class SeHandler(Handler):
             raise InitError("se: store required")
         self.hub = hub
         self.store = hub.store
-        self.embedder = hub.embedder
 
     def _apply(
         self,
@@ -826,7 +824,7 @@ class SeHandler(Handler):
                 **req.to_params(),
             }
             try:
-                job_resp = self.hub.sibling("job").put(
+                job_resp = host_of(self.hub).jobs.queue(
                     job_type=simp_bridge.JOB_TYPE,
                     executor="job_inproc",
                     parent_id=int(ref.id),
@@ -876,7 +874,7 @@ class SeHandler(Handler):
         if req.dft is not None:
             params["dft"] = req.dft
         try:
-            job_resp = self.hub.sibling("job").put(
+            job_resp = host_of(self.hub).jobs.queue(
                 job_type="se_pocket_realize",
                 executor="ssh_node",
                 parent_id=int(ref.id),
@@ -933,7 +931,7 @@ class SeHandler(Handler):
             **req.to_params(),
         }
         try:
-            job_resp = self.hub.sibling("job").put(
+            job_resp = host_of(self.hub).jobs.queue(
                 job_type=se_manufacture.JOB_TYPE,
                 executor="job_inproc",
                 parent_id=int(ref.id),
@@ -4004,7 +4002,7 @@ class SeHandler(Handler):
                 # (gr614312).
                 query_vec = None
                 if (mode or "").strip().lower() != "lexical":
-                    query_vec = embed_query(self.embedder, str(q))
+                    query_vec = host_of(self.hub).models.embed(str(q))
                 triples = self._card_search(
                     str(q), query_vec=query_vec, mode=mode, page_size=500
                 )
@@ -4035,7 +4033,7 @@ class SeHandler(Handler):
         # Resolve once here — ``_card_search`` never embeds (gr614312).
         query_vec = None
         if (mode or "").strip().lower() != "lexical":
-            query_vec = embed_query(self.embedder, str(q))
+            query_vec = host_of(self.hub).models.embed(str(q))
         triples = self._card_search(
             str(q), query_vec=query_vec, mode=mode, page_size=page_size
         )
@@ -4091,7 +4089,7 @@ class SeHandler(Handler):
         if (mode or "").strip().lower() == "lexical":
             query_vec = None
         elif query_vec is None:
-            query_vec = embed_query(self.embedder, q)
+            query_vec = host_of(self.hub).models.embed(q)
         triples = self._card_search(
             q, query_vec=query_vec, mode=mode, page_size=page_size
         )

@@ -3034,24 +3034,23 @@ def _note_anchors(payload: Any) -> tuple[list[str], JSONResponse | None]:
         return [], JSONResponse({"error": str(exc)}, status_code=400)
 
 
-def _rewrite_note_comment(comment: str, block: str | None) -> dict[str, Any]:
+def _rewrite_note_comment(
+    store: Any, comment: str, block: str | None
+) -> dict[str, Any]:
     """One MEDIUM-tier judge call: raw comment → ``{'text', 'kind'}``.
     Raises on any transport/parse failure — the route degrades to the raw
     text, this helper never does."""
     from precis.utils.llm.json_reply import extract_json_object
-    from precis.utils.llm.router import LlmRequest, Tier, route
 
     prompt = _NOTE_REWRITE_PROMPT.format(
         block=block or "(no anchors — a whole-design argument)", comment=comment
     )
-    res = route(
-        LlmRequest(
-            tier=Tier.MEDIUM,
-            source="se-note-rewrite",
-            prompt=prompt,
-            max_usd=0.10,
-            timeout_s=60.0,
-        )
+    res = host_of(store).models.ask(
+        tier="medium",
+        source="se-note-rewrite",
+        prompt=prompt,
+        max_usd=0.10,
+        timeout_s=60.0,
     )
     if res.error:
         raise RuntimeError(res.error)
@@ -3097,7 +3096,7 @@ async def se_note_rewrite(request: Request, slug: str) -> JSONResponse:
         return err
     try:
         proposal = await asyncio.to_thread(
-            _rewrite_note_comment, comment, ", ".join(anchors)
+            _rewrite_note_comment, store, comment, ", ".join(anchors)
         )
     except Exception:
         # Degrade honestly: the raw words come back editable, flagged —

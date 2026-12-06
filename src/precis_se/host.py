@@ -2,15 +2,15 @@
 
 precis-se keeps designs and works on them. Everything else it is given: a
 place to keep the designs, the things of other kinds that a design points
-at, the links between them, text to search. This module names those needs
-as interfaces. The code of the package reaches them through
+at, the links between them, text to search, work to queue and models to
+ask. This module names those needs as interfaces. The code reaches them through
 :func:`host_of` and calls no store of its own accord
 (``tests/test_se_host_routing.py`` holds it to that).
 
 Two hosts are meant:
 
-* **precis-mcp** (:mod:`precis_se.host_precis`). Every need is filled from
-  precis-mcp's store, and the designs are rows of the ``se_*`` tables
+* **precis-mcp** (:mod:`precis_se.host_precis`). It fills the needs from its
+  store, hub and model router. The designs are rows of the ``se_*`` tables
   (:mod:`precis_se.persist`).
 * **a host that keeps designs as documents**
   (:mod:`precis_se.design_documents`). Its design store is written against
@@ -36,31 +36,18 @@ The needs, by the attribute of :class:`Host` that fills them:
 ``hexfold``     :class:`Hexfold`     catalogue rows keyed by environment
 ``links``       :class:`Links`       links between records, and their tags
 ``text``        :class:`Text`        search text, transcripts, drafts
+``jobs``        :class:`Jobs`        queue work or record work already done
+``models``      :class:`Models`      ask a language model or embed a query
 ==============  ===================  =========================================
 
 A unit of work spans them: :meth:`Host.transaction` yields a token that the
 operations take as ``tx=``, and :meth:`Host.atomic` makes every operation
 in its scope part of one unit without the token.
 
-The code still names its handle ``store``: a function is handed whatever
-its caller holds (precis-mcp's store today) and asks ``host_of(store)`` for
-the need. A :class:`Host` passes through :func:`host_of` unchanged, so the
-same code runs on a host that is not a precis-mcp store.
-
-Two more needs are named here and are not attributes of :class:`Host`
-yet. The package reaches them around its handle, so only precis-mcp serves
-them today:
-
-==========  ===============  =============================================
-``jobs``    :class:`Jobs`    work that runs after the call. Queued through
-                             the hub of precis-mcp
-                             (``hub.sibling("job").put``); the job types
-                             and their context are ``precis.workers``
-``models``  :class:`Models`  a question to a language model
-                             (``precis.utils.llm.router.route``) and the
-                             vector of a search query (the embedder of the
-                             hub)
-==========  ===============  =============================================
+Most callers hold a store. The handler also has the hub, which it gives to
+:func:`host_of` to queue a job or embed a query. With a store alone the
+precis-mcp adapter can record a job and ask the model router. A :class:`Host`
+passes through :func:`host_of` unchanged.
 
 The web app (``precis_web``) and the handlers of other kinds are imported
 where they are used. Where the package hands its handle to a function of
@@ -73,6 +60,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from precis.errors import Unsupported
@@ -699,6 +687,82 @@ class Text(Need, Protocol):
         ...
 
 
+# ── jobs and models ──────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Queued:
+    """The text to show and the job id if known. Reuse defaults to false
+    when the host does not report an idempotency match."""
+
+    body: str
+    ref_id: int | None
+    reused: bool
+
+
+@dataclass(frozen=True)
+class Answer:
+    """A model's reply, its parsed data and any error reported by the host."""
+
+    text: str
+    data: Any
+    error: str | None
+
+
+class Jobs(Need, Protocol):
+    """Work the host queues or records."""
+
+    def queue(
+        self,
+        *,
+        job_type: str,
+        executor: str,
+        parent_id: int,
+        params: dict[str, Any],
+        idem_key: str,
+    ) -> Queued:
+        """Queue one job under the record ``parent_id``. A second request
+        with the same ``idem_key`` queues nothing. The answer has a
+        ``body`` to show to the caller."""
+        ...
+
+    def record(
+        self,
+        *,
+        job_type: str,
+        executor: str,
+        title: str,
+        status: str,
+        tx: Tx | None = None,
+    ) -> Any:
+        """Keep the record of work that was done elsewhere and is not to
+        be run."""
+        ...
+
+
+class Models(Need, Protocol):
+    """Language models and query embeddings."""
+
+    def ask(
+        self,
+        *,
+        tier: str,
+        source: str,
+        prompt: str,
+        ref_id: int | None = None,
+        **options: Any,
+    ) -> Answer:
+        """One question to a language model. ``tier`` says how strong a
+        model it takes; ``source`` says what asks, and the spend is booked
+        on it and on the record ``ref_id``. The answer has ``text``,
+        ``data`` and ``error``."""
+        ...
+
+    def embed(self, text: str) -> list[float] | None:
+        """The search vector, or ``None`` when no embedder is available."""
+        ...
+
+
 # ── the host ─────────────────────────────────────────────────────────────
 
 
@@ -736,6 +800,8 @@ class Host:
     hexfold: Hexfold = _Unfilled("hexfold")  # type: ignore[assignment]
     links: Links = _Unfilled("links")  # type: ignore[assignment]
     text: Text = _Unfilled("text")  # type: ignore[assignment]
+    jobs: Jobs = _Unfilled("jobs")  # type: ignore[assignment]
+    models: Models = _Unfilled("models")  # type: ignore[assignment]
 
     def transaction(self) -> AbstractContextManager[Tx]:
         """A unit of work. The operations that are to be part of it take
@@ -752,85 +818,31 @@ class Host:
         raise NotSetUp("this host has no units of work")
 
 
-_wrap: Callable[[Any], Host] | None = None
+#: precis-mcp's hub class and the adapter, imported at the first call.
+_precis: tuple[type, Callable[..., Host]] | None = None
 
 
 def host_of(handle: Any) -> Host:
     """The host behind ``handle``: the handle itself when it is a
-    :class:`Host`, otherwise precis-mcp's store wrapped as one."""
+    :class:`Host`, otherwise precis-mcp's store wrapped as one. A hub of
+    precis-mcp gives the host of its store, with the hub beside it where
+    that store is precis-mcp's own."""
     if isinstance(handle, Host):
         return handle
-    global _wrap
-    if _wrap is None:
+    global _precis
+    if _precis is None:
+        from precis.dispatch import Hub
         from precis_se.host_precis import PrecisHost
 
-        _wrap = PrecisHost
-    return _wrap(handle)
-
-
-# ── named, and not asked of a host yet ───────────────────────────────────
-
-
-class Jobs(Need, Protocol):
-    """Work the host runs after the call that asks for it.
-
-    Declared, and not an attribute of :class:`Host`: the handler queues
-    through the hub of precis-mcp, which the handle does not reach (module
-    docstring)."""
-
-    def queue(
-        self,
-        *,
-        job_type: str,
-        executor: str,
-        parent_id: int,
-        params: dict[str, Any],
-        idem_key: str,
-    ) -> Any:
-        """Queue one job under the record ``parent_id``. A second request
-        with the same ``idem_key`` queues nothing. The answer has a
-        ``body`` to show to the caller."""
-        ...
-
-    def record(
-        self,
-        *,
-        job_type: str,
-        executor: str,
-        title: str,
-        status: str,
-        tx: Tx | None = None,
-    ) -> Any:
-        """Keep the record of work that was done elsewhere and is not to
-        be run."""
-        ...
-
-
-class Models(Need, Protocol):
-    """The models the host can ask.
-
-    Declared, and not an attribute of :class:`Host`: the three callers ask
-    the router of precis-mcp, which takes no handle, and the handler takes
-    the embedder from the hub (module docstring)."""
-
-    def ask(
-        self,
-        *,
-        tier: str,
-        source: str,
-        prompt: str,
-        ref_id: int | None = None,
-        **options: Any,
-    ) -> Any:
-        """One question to a language model. ``tier`` says how strong a
-        model it takes; ``source`` says what asks, and the spend is booked
-        on it and on the record ``ref_id``. The answer has ``text``,
-        ``data`` and ``error``."""
-        ...
-
-    def embed(self, text: str) -> Any:
-        """The vector of a search query, as :meth:`Text.search` takes it."""
-        ...
+        _precis = Hub, PrecisHost
+    hub_type, wrap = _precis
+    if isinstance(handle, hub_type):
+        # A hub over a host that is not precis-mcp's store: that host
+        # answers, and what only a hub can do it does not fill.
+        if isinstance(handle.store, Host):
+            return handle.store
+        return wrap(handle.store, hub=handle)
+    return wrap(handle)
 
 
 # ── named documents ──────────────────────────────────────────────────────

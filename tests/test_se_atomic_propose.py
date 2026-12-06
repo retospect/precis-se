@@ -607,6 +607,7 @@ def test_dispatch_is_tool_less(
     )
 
     class _Res:
+        data = None
         error = None
         text = reply
 
@@ -615,7 +616,7 @@ def test_dispatch_is_tool_less(
         return _Res()
 
     store, ref_id = seeded_ctx
-    monkeypatch.setattr(sej, "route", _capture_request)
+    monkeypatch.setattr("precis.utils.llm.router.route", _capture_request)
     sej._dispatch(
         _FakeCtx(
             store, ref_id, {"se_ref_id": ref_id, "slug": "rotaxane1", "block": "hub"}

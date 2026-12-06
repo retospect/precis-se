@@ -112,7 +112,6 @@ from precis.dispatch import Hub
 from precis.errors import BadInput, NotFound
 from precis.handlers.conversation import ConversationHandler
 from precis.utils.llm.json_reply import extract_json_object
-from precis.utils.llm.router import LlmRequest, Tier, route
 from precis_se import persist as se_persist
 from precis_se.atomic.apply import HANDLER_LEVEL_OPS, all_op_names
 from precis_se.atomic.bind import bind_structure, unbind_structure
@@ -975,22 +974,20 @@ def pending_proposal(
 # ── the turn ───────────────────────────────────────────────────────────
 
 
-def _router_call(ref_id: int) -> ModelCall:
+def _router_call(store: Any, ref_id: int) -> ModelCall:
     """The default ``model_call``: one tool-less ``Tier.BIG`` route, spend
     attributed to the design. Raises on a transport error."""
 
     def call(prompt: str) -> str:
-        res = route(
-            LlmRequest(
-                tier=Tier.BIG,
-                source="design-chat",
-                ref_id=ref_id,
-                prompt=prompt,
-                tools_needed=False,
-                mcp_config=None,
-                disallowed_tools=("WebFetch", "WebSearch"),
-                timeout_s=120.0,
-            )
+        res = host_of(store).models.ask(
+            tier="big",
+            source="design-chat",
+            ref_id=ref_id,
+            prompt=prompt,
+            tools_needed=False,
+            mcp_config=None,
+            disallowed_tools=("WebFetch", "WebSearch"),
+            timeout_s=120.0,
         )
         if res.error:
             raise RuntimeError(res.error)
@@ -1065,7 +1062,7 @@ def run_turn(
         message=message,
         handles=clicked,
     )
-    call = model_call or _router_call(ref.id)
+    call = model_call or _router_call(store, ref.id)
     try:
         reply = call(prompt)
     except Exception as exc:

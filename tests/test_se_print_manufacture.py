@@ -717,7 +717,9 @@ def test_stale_fuse_is_flagged_after_a_member_moves(handler: SeHandler) -> None:
     assert any(f.rule == "manufacture_stale" for f in report.findings)
 
 
-def test_refusals_and_the_request_shape(handler: SeHandler) -> None:
+def test_refusals_and_the_request_shape(handler: SeHandler, monkeypatch) -> None:
+    from precis.workers import job_types
+
     _realized_hinge(handler, "mf-refuse")
     with pytest.raises(
         BadInput, match="not a print group root with intent 'manufacture'"
@@ -743,10 +745,22 @@ def test_refusals_and_the_request_shape(handler: SeHandler) -> None:
     assert manufacture_job.SPEC.name == "se_manufacture"
     assert manufacture_job.SPEC.compatible_executors == frozenset({"job_inproc"})
     # a finer pitch pushes the grid over the inline cap: the op enqueues
+    op = _mfg(gap=_GAP, pitch=0.0001)
     _e, big = se_manufacture.prepare_manufacture(
-        tree, _mfg(gap=_GAP, pitch=0.0001), cad_store_reader=handler.store
+        tree, op, cad_store_reader=handler.store
     )
     assert not big.sync
+    monkeypatch.setitem(job_types._REGISTRY, "se_manufacture", manufacture_job.SPEC)
+    for _ in range(2):
+        assert (
+            "se_manufacture — hinge enqueued"
+            in handler.edit(id="mf-refuse", ops=[op]).body
+        )
+    ref = handler.store.get_ref(kind="se", id="mf-refuse")
+    assert ref is not None
+    assert _job_params(handler.store, ref.id) == [
+        {"se_ref_id": ref.id, "slug": ref.slug, **big.to_params()}
+    ]
 
 
 def test_classify_joints_is_pure_over_the_tree() -> None:

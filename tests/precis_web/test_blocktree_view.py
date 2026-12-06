@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -1226,17 +1227,16 @@ def test_se_note_routes_404_on_unknown_slug(client: TestClient) -> None:
 def test_se_note_rewrite_returns_proposal(
     blocktree_client, runtime_with_store, monkeypatch
 ) -> None:
-    from precis_se.web.routes import blocktree_view as btv
-
     _seed_se(runtime_with_store)
-    monkeypatch.setattr(
-        btv,
-        "_rewrite_note_comment",
-        lambda comment, block: {
-            "text": f"Should {block}'s bore be 17 mm?",
-            "kind": "question",
-        },
-    )
+
+    def rewrite(req):
+        assert "hub bore 17?" in req.prompt and "anchored to hub." in req.prompt
+        assert req.source == "se-note-rewrite" and req.ref_id is None
+        assert req.max_usd == 0.10 and req.timeout_s == 60.0
+        data = {"text": "Should hub's bore be 17 mm?", "kind": "question"}
+        return SimpleNamespace(text="", data=data, error=None)
+
+    monkeypatch.setattr("precis.utils.llm.router.route", rewrite)
     r = blocktree_client.post(
         "/se/unicycle_web/note/rewrite",
         json={"comment": "hub bore 17?", "block": "hub"},
@@ -1255,14 +1255,11 @@ def test_se_note_rewrite_degrades_to_raw_text_on_llm_failure(
     """Capture must never block on the model: a failed rewrite comes
     back 200 with the raw words, flagged ``degraded`` so the UI says so
     honestly."""
-    from precis_se.web.routes import blocktree_view as btv
-
     _seed_se(runtime_with_store)
-
-    def _boom(comment: str, block: str | None) -> dict[str, Any]:
-        raise RuntimeError("llm down")
-
-    monkeypatch.setattr(btv, "_rewrite_note_comment", _boom)
+    monkeypatch.setattr(
+        "precis.utils.llm.router.route",
+        lambda req: SimpleNamespace(text="", data=None, error="llm down"),
+    )
     r = blocktree_client.post(
         "/se/unicycle_web/note/rewrite",
         json={"comment": "hub bore 17?", "block": "hub"},

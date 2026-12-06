@@ -4,7 +4,7 @@
 Three things are held here:
 
 - the interfaces and the precis-mcp host name the same operations;
-- every operation hands on to the store operation its table names, with
+- every operation hands on to the precis-mcp operation its table names, with
   exactly the arguments the caller gave, and that operation exists in the
   installed precis-mcp;
 - a need that is not filled says so.
@@ -13,7 +13,7 @@ Three things are held here:
 from __future__ import annotations
 
 import inspect
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from importlib import import_module
 from typing import Any
 from unittest.mock import Mock
@@ -21,6 +21,8 @@ from unittest.mock import Mock
 import psycopg
 import pytest
 
+from precis.dispatch import Hub
+from precis.response import Response
 from precis_se import host, host_precis, persist
 from precis_se.host import Host, NotSetUp, host_of
 
@@ -35,6 +37,8 @@ NEED_PROTOCOLS = {
     "hexfold": host.Hexfold,
     "links": host.Links,
     "text": host.Text,
+    "jobs": host.Jobs,
+    "models": host.Models,
 }
 
 #: Store operations that precis-pcb adds; the package asks ``fills`` first.
@@ -108,6 +112,11 @@ def test_the_store_of_precis_mcp_has_every_operation_named() -> None:
     missing = []
     for need, filled in host_precis.NEEDS.items():
         for operation, target in filled._OPS.items():
+            if target == "hub.sibling('job').put":
+                from precis.handlers.job import JobHandler
+
+                assert callable(Hub.sibling) and callable(JobHandler.put)
+                continue
             if target.startswith("precis."):
                 module, _, name = target.rpartition(".")
                 assert callable(getattr(import_module(module), name))
@@ -615,7 +624,156 @@ def test_every_operation_of_the_tables_is_exercised() -> None:
     statements = {key for key, target in by_table.items() if target in ("pool", "tx")}
     assert statements == BY_PERSIST | BY_STATEMENT
     store_calls = {(row[0], row[1]) for row in HANDED_ON}
-    assert store_calls == set(by_table) - statements - BY_MODULE
+    jobs_and_models = {
+        ("jobs", "queue"),
+        ("jobs", "record"),
+        ("models", "ask"),
+        ("models", "embed"),
+    }
+    assert store_calls == set(by_table) - statements - BY_MODULE - jobs_and_models
+
+
+def test_jobs_and_models_fill_what_the_handle_can_reach() -> None:
+    from precis_se.design_documents import DocumentHost
+    from precis_se.docstore import MemoryStore
+
+    store = Recorder()
+    hub = Hub(store=store)
+    bare = host_of(store)
+    whole = host_of(hub)
+    assert whole.store is store and whole.hub is hub
+    assert whole.jobs.fills("queue", "record") and whole.models.fills("ask", "embed")
+    assert bare.jobs.fills("record") and bare.models.fills("ask")
+    assert not bare.jobs.fills("queue") and not bare.models.fills("embed")
+    with pytest.raises(NotSetUp, match=r"jobs\.queue"):
+        bare.jobs.queue(
+            job_type="run", executor="worker", parent_id=3, params={}, idem_key="k"
+        )
+    with pytest.raises(NotSetUp, match=r"models\.embed"):
+        bare.models.embed("query")
+    documents = DocumentHost(MemoryStore())
+    for need, name in (
+        (documents.jobs, "queue"),
+        (documents.jobs, "record"),
+        (documents.models, "ask"),
+        (documents.models, "embed"),
+    ):
+        assert not need.fills(name)
+        with pytest.raises(NotSetUp, match=name):
+            getattr(need, name)
+
+
+@pytest.mark.parametrize(("ref_id", "reused"), [(17, True), (21, False), (None, None)])
+def test_queue_hands_on_the_job_and_returns_its_receipt(ref_id, reused) -> None:
+    job = Mock()
+    job.put.return_value = Response(body="job reply", ref_id=ref_id, reused=reused)
+    jobs = host_of(Hub(store=Recorder(), handlers={"job": job})).jobs
+    assert jobs._OPS["queue"] == "hub.sibling('job').put"
+    args = dict(
+        job_type="run", executor="worker", parent_id=3, params={"n": 2}, idem_key="k"
+    )
+    assert jobs.queue(**args) == host.Queued("job reply", ref_id, bool(reused))
+    job.put.assert_called_once_with(**args)
+    job.put.side_effect = ValueError("queue unavailable")
+    with pytest.raises(ValueError, match="queue unavailable"):
+        jobs.queue(**args)
+
+
+@pytest.mark.parametrize("with_tx", [True, False])
+def test_record_mints_the_job_in_one_transaction(with_tx, monkeypatch) -> None:
+    store = Mock()
+    store.tx.return_value = nullcontext(TX)
+    jobs = host_of(store).jobs
+    assert jobs._OPS["record"] == "precis.workers._mint.mint_background_job"
+    mint = Mock()
+    monkeypatch.setattr(jobs._OPS["record"], mint)
+    args = dict(
+        job_type="ws_run",
+        executor="job_inproc",
+        title="scratch import",
+        status="succeeded",
+    )
+    assert jobs.record(**args, **({"tx": TX} if with_tx else {})) is mint.return_value
+    mint.assert_called_once_with(store, conn=TX, **args)
+    assert store.tx.call_count == (0 if with_tx else 1)
+
+
+@pytest.mark.parametrize("with_ref", [True, False])
+def test_ask_hands_on_the_request_and_returns_the_answer(with_ref, monkeypatch) -> None:
+    from precis.utils.llm.router import LlmRequest, LlmResult, Tier
+
+    models = host_of(Recorder()).models
+    assert models._OPS["ask"] == "precis.utils.llm.router.route"
+    data = {"kind": "question"} if with_ref else None
+    error = None if with_ref else "unavailable"
+    result = LlmResult(
+        text="reply",
+        data=data,
+        error=error,
+        tier=Tier.BIG,
+        model="model",
+        cost_usd=None,
+        turns_used=None,
+    )
+    route = Mock(return_value=result)
+    monkeypatch.setattr(models._OPS["ask"], route)
+    options = dict(tools_needed=False, timeout_s=120.0, disallowed_tools=("WebFetch",))
+    if with_ref:
+        options["ref_id"] = 3
+    assert models.ask(
+        tier="big", source="design-chat", prompt="question", **options
+    ) == host.Answer("reply", data, error)
+    route.assert_called_once_with(
+        LlmRequest(tier=Tier.BIG, source="design-chat", prompt="question", **options)
+    )
+    assert route.call_args.args[0].tier is Tier.BIG
+
+
+def test_a_hub_over_another_host_gives_that_host() -> None:
+    """A hub whose store is a host of documents is not precis-mcp's: the
+    host answers as it is, and queues no job through the hub."""
+    from precis_se.design_documents import DocumentHost
+    from precis_se.docstore import MemoryStore
+
+    documents = DocumentHost(MemoryStore())
+    assert host_of(Hub(store=documents)) is documents
+    with pytest.raises(NotSetUp):
+        _ = host_of(Hub(store=documents)).jobs.queue
+
+
+def test_embed_uses_the_hubs_embedder_and_returns_its_vector(monkeypatch) -> None:
+    hub = Hub(store=Recorder())
+    models = host_of(hub).models
+    assert models._OPS["embed"] == "precis.utils.embed_query.embed_query"
+    assert models.embed("query") is None
+    hub.embedder = Mock()
+    vector = [0.1, 0.3]
+    embed_query = Mock(return_value=vector)
+    monkeypatch.setattr(models._OPS["embed"], embed_query)
+    assert models.embed("query") is vector
+    embed_query.assert_called_once_with(hub.embedder, "query")
+
+
+@pytest.mark.parametrize(
+    ("method", "options"),
+    [("search", {}), ("search", {"wants": {"length": 1}}), ("search_hits", {})],
+)
+def test_handler_searches_hand_the_hubs_vector_to_the_store(
+    method, options, monkeypatch
+):
+    from precis_se.handler import SeHandler
+
+    store = Mock()
+    store.chunks.search_chunks.return_value = []
+    vector = [0.2, 0.1]
+    embedder = Mock()
+    embedder.embed_one.return_value = vector
+    handler = SeHandler(hub=Hub(store=store, embedder=embedder))
+    monkeypatch.setattr("precis_se.library.render_search", Mock(return_value="matches"))
+    getattr(handler, method)(q="wheel", **options)
+    embedder.embed_one.assert_called_once_with("wheel")
+    store.chunks.search_chunks.assert_called_once()
+    assert store.chunks.search_chunks.call_args.kwargs["query_vec"] is vector
 
 
 def test_units_of_work_are_the_store_s() -> None:
@@ -1021,7 +1179,7 @@ def test_fills_asks_the_store_for_the_operation_behind_the_name() -> None:
         whole.catalogue.fills("no-such-operation")
 
 
-def test_a_host_passes_through_and_anything_else_is_a_precis_store() -> None:
+def test_a_host_passes_through_and_a_store_is_wrapped() -> None:
     class Mine(Host):
         pass
 

@@ -72,8 +72,8 @@ pcb) and `precis_geom._board`.
 
 ## What the package asks of its host
 
-`precis_se.host` names what the package needs from outside itself: ten
-needs, each a set of named operations, 97 in all.
+`precis_se.host` names what the package needs from outside itself: twelve
+needs, each a set of named operations, 101 in all.
 
 | Need | What it is | Operations |
 |---|---|---|
@@ -87,23 +87,29 @@ needs, each a set of named operations, 97 in all.
 | `hexfold` | catalogue rows keyed by environment | 3 |
 | `links` | links and tags between records | 7 |
 | `text` | chunks of text, search, drafts, the files of a workspace | 10 |
+| `jobs` | queue work or record a completed job | 2 |
+| `models` | ask a language model or embed a search query | 2 |
 
 Besides the needs a host gives units of work: `transaction()`, `atomic()`
 and `reading()`.
 
-Two more needs are named in the module and are not asked of a host yet,
-because the package reaches them around its handle: `Jobs` (work that runs
-after the call; the handler queues through the hub of precis-mcp) and
-`Models` (a question to a language model, through the router of precis-mcp,
-and the vector of a search query, from the embedder of the hub).
+The package calls `host_of(handle)` in 383 places across 50 modules. A
+`Host` passes through unchanged. The precis-mcp adapter wraps a store or,
+when given a hub, keeps the hub beside its store. Either handle can
+record a job and ask a language model. The hub is needed to queue a job
+and to embed a query. A hub without an embedder returns `None` for the
+vector. A document host fills neither `jobs` nor `models`, also behind a
+hub: a hub whose store is a host gives that host. An unfilled operation
+raises `NotSetUp`, and `fills(...)` says beforehand whether the host fills
+it. `models.embed` is to go when the search of precis-mcp takes the words
+of a query and embeds them itself.
 
-The code still holds the handle it is given, which under precis-mcp is a
-store. It calls `host_of(handle)` in 373 places across 50 modules.
-`host_of` hands a `Host` back unchanged and wraps anything else in
-the adapter, `precis_se.host_precis`. The adapter is the one module that
-names what a precis-mcp store can do. A need that a host does not fill
-answers `NotSetUp` when it is asked, and `fills(...)` says beforehand
-whether it would.
+The handler still takes the hub and gives it to the literature view to
+search the paper kind. The design chat and pages use it to keep turns
+through the conversation handler and apply edits through the se handler.
+The scratch importer's optional design view, the page that saves a note
+and the taxon lookup for a measurand each construct a hub from a store
+to use a handler. These three calls are counted in `HANDED_ON`.
 
 `tests/test_se_host_routing.py` reads the source of the package and holds
 this, each as an exact table: an attribute of a store is read in the adapter and in the SQL store of
@@ -365,19 +371,18 @@ handler that reads only a tree fails the test.
 
 ### What is left before the package runs without precis-mcp
 
-- **Functions of precis-mcp that take the handle.** 34 calls give the
-  handle to 19 functions that have no operation in `precis_se.host`.
+- **Functions of precis-mcp that take the handle.** 33 calls give the
+  handle to 18 functions that have no operation in `precis_se.host`.
   Of these calls, 16 find a record by what a caller wrote, four handle
-  links, tags and placement, two concern jobs, and 12 do other work.
+  links, tags and placement, one yields a job claim, and 12 do other work.
   The table `HANDED_ON` in `tests/test_se_host_routing.py` counts each
   one and fails when a count changes.
-- **What goes around the handle.** Three calls queue a job through the hub,
-  three ask the model router, and the handler takes the embedder from the
-  hub. `Jobs` and `Models` in `precis_se.host` name what a host would have
-  to give instead; nothing asks a host for them yet. The hub itself is
-  named in four modules (the handler is made with it; the design chat and
-  the pages run se calls through it). The table `AROUND` in the same test
-  counts all of it.
+- **What goes around the handle.** The hub is still named in four modules
+  outside the adapter. The handler takes it at construction and passes it
+  to the literature view for paper searches. The design chat and pages
+  use it for conversations and se edits. The table `AROUND` counts those
+  mentions, including the handler giving the hub to `host_of`. Its counts
+  for direct job submissions, model requests and embedder reads are zero.
 - **Imports.** 700 import statements name modules of precis-mcp or of
   hexfold: the cad kernel (`precis.cad`, 200 in 51 files),
   `precis.structure` (68 in 26), `hexfold` (76), `precis.utils` (63),

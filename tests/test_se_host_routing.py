@@ -1,7 +1,7 @@
 """The package asks its host and does not reach into the store behind it.
 
 ``precis_se.host`` names what the package needs from outside. Under
-precis-mcp the handle the package is given is a precis-mcp store, and
+precis-mcp the handle may be a store or its hub, and
 ``precis_se.host_precis`` is the one module that knows what a store can do.
 These tests read the source of the package and hold these lines:
 
@@ -14,10 +14,9 @@ These tests read the source of the package and hold these lines:
    :data:`HANDED_ON`. That table is the rest of the way to a package that
    runs without precis-mcp: each row is a function that takes a store and
    has no operation in ``precis_se.host`` yet.
-5. What goes around the handle is counted in :data:`AROUND`: the hub of
-   precis-mcp, the model router and the embedder. ``precis_se.host`` names
-   the two needs behind them (``Jobs``, ``Models``); no host is asked for
-   them yet.
+5. Jobs, model requests and query embeddings go through the host.
+   :data:`AROUND` counts the remaining mentions of the hub outside the
+   adapter, including the handler asking for the host of its hub.
 6. ``precis_se.tree_views`` holds what the handler shows of a tree without
    a host: it names no store, hub, unit of work or host, and imports none
    of the modules that are one.
@@ -90,7 +89,6 @@ HANDED_ON: dict[str, int] = {
     "precis.utils.link_tag_ops.apply_link_ops": 1,
     "precis.utils.link_tag_ops.apply_tag_ops": 1,
     # jobs
-    "precis.workers._mint.mint_background_job": 1,
     "precis.workers.executors._common.yield_claim": 1,
     # the rest (resolve_edge is given a catalogue in memory, NOT_A_STORE
     # below, and is counted here because the variable is called a store)
@@ -106,26 +104,25 @@ HANDED_ON: dict[str, int] = {
 }
 
 
+#: Adapter targets reached through the hub or the router without passing a store.
+WITHOUT_STORE = {
+    "hub.sibling('job').put",
+    "precis.utils.llm.router.route",
+    "precis.utils.embed_query.embed_query",
+}
+
+
 #: What the package reaches around its handle, and in which module how
 #: often.
 AROUND: dict[str, dict[str, int]] = {
-    # hub.sibling("job").put(...): the handler queues its three job types
-    "a job is queued through the hub": {"handler.py": 3},
-    # precis.utils.llm.router.route(LlmRequest(...))
-    "a language model is asked": {
-        "atomic/propose.py": 1,
-        "web/design_turn.py": 1,
-        "web/routes/blocktree_view.py": 1,
-    },
-    # embed_query(self.embedder, q): the three searches of the handler,
-    # and the line that takes the embedder from the hub (read and kept)
-    "the embedder of the hub is read": {"handler.py": 5},
-    # any other use of the hub: the handler is made with it and hands it
-    # to the literature view, which searches the paper kind; the design
-    # chat and the pages run se calls through it
+    "a job is queued through the hub": {},
+    "a language model is asked": {},
+    "the embedder of the hub is read": {},
+    # The handler receives its hub, asks for its host and passes it to the
+    # paper search. The chat and the pages call handlers with it.
     "the hub is named": {
         "atomic/render.py": 1,
-        "handler.py": 9,
+        "handler.py": 11,
         "web/design_turn.py": 13,
         "web/routes/blocktree_view.py": 4,
     },
@@ -219,7 +216,7 @@ def test_no_operation_of_a_store_is_named_outside_the_adapter() -> None:
         target.split(".")[-1]
         for table in tables
         for target in table.values()
-        if target not in ("pool", "tx")
+        if target not in ("pool", "tx") and target not in WITHOUT_STORE
     } - of_the_host
     assert {"get_ref", "insert_ref", "structure_load", "search_chunks"} <= of_a_store
 
@@ -277,13 +274,15 @@ def test_the_handle_is_handed_to_the_functions_that_are_counted() -> None:
         target
         for need in host_precis.NEEDS.values()
         for target in need._OPS.values()
-        if target.startswith("precis.")
+        if target.startswith("precis.") and target not in WITHOUT_STORE
     )
 
 
 def test_what_goes_around_the_handle_is_counted() -> None:
     found: dict[str, Counter[str]] = {reach: Counter() for reach in AROUND}
     for rel, tree in _modules():
+        if rel == ADAPTER:
+            continue
         routers = {
             alias.asname or alias.name
             for node in ast.walk(tree)
