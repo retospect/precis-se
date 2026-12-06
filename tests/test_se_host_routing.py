@@ -70,7 +70,7 @@ REACHES: dict[str, dict[str, str]] = {
 SQL_MODULES: dict[str, str] = {
     "persist.py": "the SQL store of designs",
     "completion.py": "the completion snapshot of the SQL store of designs",
-    "atomic/catalogue.py": "the package's own table se_hexfold_catalogue",
+    "catalogue_sql.py": "the package's own table se_hexfold_catalogue",
     "export_documents.py": "the export of the SQL store of designs into documents",
     ADAPTER: "statements on tables of precis-mcp, each behind a named operation",
 }

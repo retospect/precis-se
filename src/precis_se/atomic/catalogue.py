@@ -1,4 +1,4 @@
-"""``catalogue`` — the DB-backed :class:`~hexfold.catalogue.CatalogueStore`
+"""``catalogue`` — the host-backed :class:`~hexfold.catalogue.CatalogueStore`
 (``me630421``, the retired ``docs/backlog/hexfold-integration.md`` step 6 slice 2; table
 ``se_hexfold_catalogue``, migration ``precis_se/0016``).
 
@@ -50,10 +50,7 @@ wildcards, restating :mod:`hexfold.join`'s constants) or from an explicit
 
 from __future__ import annotations
 
-from contextlib import nullcontext
-from typing import TYPE_CHECKING, Any
-
-from psycopg.types.json import Jsonb
+from typing import Any
 
 from hexfold import catalogue as hx_catalogue
 from hexfold.catalogue import (
@@ -63,10 +60,7 @@ from hexfold.catalogue import (
     Row,
     SeamMotif,
 )
-from precis_se.host import host_of
-
-if TYPE_CHECKING:  # pragma: no cover - typing only
-    from psycopg import Connection
+from precis_se.host import Tx, host_of
 
 #: ``se_hexfold_catalogue.zone`` doubles as the row-type discriminator:
 #: the mapping is total and one-to-one, so the table carries one column
@@ -87,13 +81,10 @@ UNTRUSTED_SOURCE = "measured"
 
 class DbCatalogueStore:
     """:class:`~hexfold.catalogue.CatalogueStore` over
-    ``se_hexfold_catalogue``.
+    the host's environment-keyed catalogue.
 
-    ``store`` is the precis :class:`~precis.store.Store` (untyped here for
-    the same circular-import reason the rest of :mod:`precis_se` keeps it
-    ``Any``). ``conn`` joins an outer transaction when the caller owns
-    one — the handler idiom — and is left ``None`` for a standalone
-    lookup, which takes a pooled connection per call.
+    ``conn`` is passed to the host as its unit of work. On SQL this joins
+    the caller's transaction. On documents a write is published at once.
 
     ``trust_measured=True`` lets measured rows reach
     :func:`~hexfold.catalogue.resolve_edge`. Read the module docstring
@@ -106,24 +97,14 @@ class DbCatalogueStore:
         self,
         store: Any,
         *,
-        conn: Connection | None = None,
+        conn: Tx | None = None,
         trust_measured: bool = False,
     ) -> None:
-        self._store = store
+        self._hexfold = host_of(store).hexfold
         self._conn = conn
         self.trust_measured = trust_measured
 
     # ---------- plumbing ----------
-
-    def _read(self) -> Any:
-        if self._conn is not None:
-            return nullcontext(self._conn)
-        return host_of(self._store).reading()
-
-    def _write(self) -> Any:
-        if self._conn is not None:
-            return nullcontext(self._conn)
-        return host_of(self._store).transaction()
 
     @staticmethod
     def _hydrate(zone: str, row_json: dict[str, Any]) -> Row:
@@ -141,11 +122,7 @@ class DbCatalogueStore:
         """The row for exactly this key, measured or not — the gate in
         :meth:`rows` is about what ``resolve_edge`` may *prefer*, not
         about hiding rows from a caller that asked for one by name."""
-        with self._read() as conn:
-            got = conn.execute(
-                "SELECT zone, row_json FROM se_hexfold_catalogue WHERE key_hash = %s",
-                (key.hash(),),
-            ).fetchone()
+        got = self._hexfold.get(key.hash(), tx=self._conn)
         if got is None:
             return None
         return self._hydrate(got[0], got[1])
@@ -157,50 +134,18 @@ class DbCatalogueStore:
         method does not rewrite it, because a caller re-loading a pinned
         dump under ``force`` is not thereby producing a ``"forced"``
         measurement."""
-        payload = row.to_dict()
-        params = (
-            row.key.hash(),
-            row.key.zone,
-            Jsonb(payload["key"]),
-            Jsonb(payload),
-            row.source,
-            getattr(row, "hexfold_version", None),
-        )
-        conflict = (
-            "DO UPDATE SET zone = EXCLUDED.zone, key_json = EXCLUDED.key_json, "
-            "row_json = EXCLUDED.row_json, source = EXCLUDED.source, "
-            "hexfold_version = EXCLUDED.hexfold_version, updated_at = now()"
-            if force
-            else "DO NOTHING"
-        )
-        with self._write() as conn:
-            conn.execute(
-                "INSERT INTO se_hexfold_catalogue "
-                "(key_hash, zone, key_json, row_json, source, hexfold_version) "
-                "VALUES (%s, %s, %s, %s, %s, %s) "
-                f"ON CONFLICT (key_hash) {conflict}",
-                params,
-            )
+        self._hexfold.put([_stored_row(row)], force=force, tx=self._conn)
 
     def rows(self, zone: str | None = None) -> list[Row]:
         """The rows :func:`~hexfold.catalogue.resolve_edge` is allowed to
         choose from — everything except ``source="measured"``, unless
         this store was built ``trust_measured=True``. See the module
         docstring for why the default is the restrictive one."""
-        sql = "SELECT zone, row_json FROM se_hexfold_catalogue"
-        params: list[Any] = []
-        where: list[str] = []
-        if zone is not None:
-            where.append("zone = %s")
-            params.append(zone)
-        if not self.trust_measured:
-            where.append("source <> %s")
-            params.append(UNTRUSTED_SOURCE)
-        if where:
-            sql += " WHERE " + " AND ".join(where)
-        sql += " ORDER BY key_hash"
-        with self._read() as conn:
-            got = conn.execute(sql, tuple(params)).fetchall()
+        got = self._hexfold.rows(
+            zone=zone,
+            without_source=None if self.trust_measured else UNTRUSTED_SOURCE,
+            tx=self._conn,
+        )
         return [self._hydrate(z, rj) for z, rj in got]
 
     # ---------- beyond the protocol ----------
@@ -209,14 +154,7 @@ class DbCatalogueStore:
         """The rows :meth:`rows` withholds. Reporting and comparison
         only: a caller that wants to show what a warm-up measured next to
         the pinned constant it did not replace reads them here."""
-        sql = "SELECT zone, row_json FROM se_hexfold_catalogue WHERE source = %s"
-        params: list[Any] = [UNTRUSTED_SOURCE]
-        if zone is not None:
-            sql += " AND zone = %s"
-            params.append(zone)
-        sql += " ORDER BY key_hash"
-        with self._read() as conn:
-            got = conn.execute(sql, tuple(params)).fetchall()
+        got = self._hexfold.rows(zone=zone, source=UNTRUSTED_SOURCE, tx=self._conn)
         return [self._hydrate(z, rj) for z, rj in got]
 
     def seed(self) -> int:
@@ -225,26 +163,34 @@ class DbCatalogueStore:
         :mod:`hexfold.join`'s constants) if they are not already here.
         Idempotent and first-wins, so calling it on every join is cheap
         and never overwrites a forced load. Returns the number of rows
-        offered, not the number inserted — the insert is
-        ``ON CONFLICT DO NOTHING`` and does not report."""
-        rows = hx_catalogue.seed_rows()
-        with self._write() as conn:
-            inner = DbCatalogueStore(self._store, conn=conn)
-            for row in rows:
-                inner.put(row)
+        offered, including those already present."""
+        rows = [_stored_row(row) for row in hx_catalogue.seed_rows()]
+        self._hexfold.put(rows, tx=self._conn)
         return len(rows)
+
+
+def _stored_row(row: Row) -> dict[str, Any]:
+    payload = row.to_dict()
+    return {
+        "key_hash": row.key.hash(),
+        "zone": row.key.zone,
+        "key": payload["key"],
+        "row": payload,
+        "source": row.source,
+        "hexfold_version": getattr(row, "hexfold_version", None),
+    }
 
 
 def for_store(
     store: Any,
     *,
-    conn: Connection | None = None,
+    conn: Tx | None = None,
     trust_measured: bool = False,
 ) -> DbCatalogueStore:
     """A seeded :class:`DbCatalogueStore` — the ordinary entry point for
     a caller (the se join op) that wants a catalogue to hand
     :func:`hexfold.join.compose`. Seeding is idempotent, so this is safe
-    to call per join; it is the DB twin of
+    to call per join. It is the persistent twin of
     :meth:`~hexfold.catalogue.MemoryStore.seeded`."""
     cat = DbCatalogueStore(store, conn=conn, trust_measured=trust_measured)
     cat.seed()
@@ -253,11 +199,11 @@ def for_store(
 
 def readonly_for_store(store: Any) -> hx_catalogue.MemoryStore:
     """What :func:`for_store` would hand ``compose``, without the seeding
-    write: the DB's preferred rows (``measured`` withheld, as
+    write: the host's preferred rows (``measured`` withheld, as
     :meth:`DbCatalogueStore.rows` does) first, then the pinned wildcards
     first-wins — exactly the state ``seed()`` leaves behind. A join dry
     run uses this so it resolves identically to the real join and still
-    writes nothing, even on a database nobody has seeded yet."""
+    writes nothing, even on a host nobody has seeded yet."""
     mem = hx_catalogue.MemoryStore()
     for row in DbCatalogueStore(store).rows():
         mem.put(row)
@@ -271,7 +217,7 @@ def warm_edge(
     nm: tuple[int, int],
     *,
     rung: str = "stick",
-    conn: Connection | None = None,
+    conn: Tx | None = None,
     **kwargs: Any,
 ) -> tuple[EdgeMotif, BulkCell] | None:
     """Measure one edge environment and store both rows it yields.
@@ -296,10 +242,7 @@ def warm_edge(
         edge, bulk = hx_catalogue.measure_environment(nm, rung=rung, **kwargs)
     except hx_catalogue.CatalogueError:
         return None
-    with nullcontext(conn) if conn is not None else host_of(store).transaction() as c:
-        inner = DbCatalogueStore(store, conn=c)
-        inner.put(edge)
-        inner.put(bulk)
+    host_of(store).hexfold.put([_stored_row(edge), _stored_row(bulk)], tx=conn)
     return edge, bulk
 
 

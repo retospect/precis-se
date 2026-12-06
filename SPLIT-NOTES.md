@@ -72,8 +72,8 @@ pcb) and `precis_geom._board`.
 
 ## What the package asks of its host
 
-`precis_se.host` names what the package needs from outside itself: nine
-needs, each a set of named operations, 92 in all.
+`precis_se.host` names what the package needs from outside itself: ten
+needs, each a set of named operations, 95 in all.
 
 | Need | What it is | Operations |
 |---|---|---|
@@ -84,6 +84,7 @@ needs, each a set of named operations, 92 in all.
 | `structures` | atoms: the stored structure a block or a port is bound to | 7 |
 | `cad` | cad designs and the fields computed on them | 5 |
 | `catalogue` | components, boards, materials, measurands, findings of the design tree | 10 |
+| `hexfold` | catalogue rows keyed by environment | 3 |
 | `links` | links and tags between records | 7 |
 | `text` | chunks of text, search, drafts, the files of a workspace | 10 |
 
@@ -97,7 +98,7 @@ after the call; the handler queues through the hub of precis-mcp) and
 and the vector of a search query, from the embedder of the hub).
 
 The code still holds the handle it is given, which under precis-mcp is a
-store. It calls `host_of(handle)` in 374 places across 50 modules.
+store. It calls `host_of(handle)` in 373 places across 50 modules.
 `host_of` hands a `Host` back unchanged and wraps anything else in
 the adapter, `precis_se.host_precis`. The adapter is the one module that
 names what a precis-mcp store can do. A need that a host does not fill
@@ -109,7 +110,7 @@ this, each as an exact table: an attribute of a store is read in the adapter and
 designs (and, each pinned with its reason, in `completion.py`,
 `scratch_import.py`, `export_documents.py` and `cli/se.py`); no store
 operation is named anywhere else; SQL is run in five modules (`persist.py`,
-`completion.py`, `atomic/catalogue.py` for the package's own table,
+`completion.py`, `catalogue_sql.py` for the package's own table,
 `export_documents.py` for the export, and the adapter).
 
 ### Two stores of designs
@@ -204,6 +205,14 @@ service environment or null. Without this document the host uses the
 database presets: `prototype`, `small_batch` and `mass_production`.
 `tests/test_se_states_stores.py` compares the presets with the seeded
 database and runs the state operations on the three stores.
+
+The document host fills `hexfold` with one document per environment hash
+at `catalogue/<key_hash>.json` beside the designs folder. Each holds
+`format` (1), `zone`, `key`, `row`, `source`, `hexfold_version` and
+`updated_at`. A put writes its rows in one document-store unit. An existing
+row stays unless the caller forces the write. A row is shared by every
+design, so it is available at once and survives a failed design mutation.
+The SQL host includes the same put in the caller's transaction when given.
 
 The checkpoint list gives both kinds of label, newest first. Loading a
 label reads `design.json` at the named revision and rebuilds the tree as
@@ -358,10 +367,11 @@ handler that reads only a tree fails the test.
   `precis.structure` (68 in 26), `hexfold` (76), `precis.utils` (63),
   `precis.errors` (47), and the rest listed under "What stayed in
   precis-mcp and this package needs".
-- **A host of documents keeps designs, their history and their states.** `DocumentHost`
+- **A host of documents keeps designs, history, states and the hexfold catalogue.** `DocumentHost`
   fills `designs` apart from the completion snapshot, and all 13 operations
-  of each of `history` and `states`. Its mutation covers a design, its
-  history, its traces, the states of its blocks and its scenario.
+  of each of `history` and `states`. It fills all three operations of `hexfold`.
+  Its mutation covers a design, its history, its traces, the states of its
+  blocks and its scenario.
   The handler still needs a host-wide `transaction` and other needs such
   as `records`. Where the SQL side raises an error class of the database
   driver for a caller's mistake (a design or a parent that does not exist,

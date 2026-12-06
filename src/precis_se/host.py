@@ -33,6 +33,7 @@ The needs, by the attribute of :class:`Host` that fills them:
 ``cad``         :class:`Cad`         cad designs and the fields they refer to
 ``catalogue``   :class:`Catalogue`   components, materials, boards, reactions,
                                      taxa
+``hexfold``     :class:`Hexfold`     catalogue rows keyed by environment
 ``links``       :class:`Links`       links between records, and their tags
 ``text``        :class:`Text`        search text, transcripts, drafts
 ==============  ===================  =========================================
@@ -574,6 +575,36 @@ class Catalogue(Need, Protocol):
         ...
 
 
+class Hexfold(Need, Protocol):
+    """The hexfold catalogue, shared by every design."""
+
+    def get(
+        self, key_hash: str, *, tx: Tx | None = None
+    ) -> tuple[str, dict[str, Any]] | None:
+        """The zone and row stored under this environment hash."""
+        ...
+
+    def put(
+        self, rows: list[dict[str, Any]], *, force: bool = False, tx: Tx | None = None
+    ) -> None:
+        """Keep the rows in one unit. The first row for a key wins unless forced.
+
+        Each row gives key_hash, zone, key, row, source and hexfold_version.
+        """
+        ...
+
+    def rows(
+        self,
+        *,
+        zone: str | None = None,
+        source: str | None = None,
+        without_source: str | None = None,
+        tx: Tx | None = None,
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """Matching (zone, row) pairs in key hash order."""
+        ...
+
+
 class Links(Need, Protocol):
     """Links between records, and the tags on a record."""
 
@@ -685,6 +716,7 @@ class Host:
     structures: Structures = _Unfilled("structures")  # type: ignore[assignment]
     cad: Cad = _Unfilled("cad")  # type: ignore[assignment]
     catalogue: Catalogue = _Unfilled("catalogue")  # type: ignore[assignment]
+    hexfold: Hexfold = _Unfilled("hexfold")  # type: ignore[assignment]
     links: Links = _Unfilled("links")  # type: ignore[assignment]
     text: Text = _Unfilled("text")  # type: ignore[assignment]
 

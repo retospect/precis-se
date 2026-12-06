@@ -9,7 +9,8 @@ a test can take fewer arguments than precis-mcp's store. The store calls
 
 The designs are the rows of the ``se_*`` tables: :class:`_Designs` hands
 the tree operations and the other statements on those rows to
-:mod:`precis_se.persist`.
+:mod:`precis_se.persist`. :class:`_Hexfold` uses :mod:`precis_se.catalogue_sql`
+for the environment-keyed catalogue table.
 
 A few operations have no operation of the store behind them and are a
 statement on precis-mcp's tables. Those statements are here and nowhere
@@ -28,7 +29,7 @@ import psycopg
 from precis.design import history as design_history
 from precis.design import scenarios as design_scenarios
 from precis.design import states as block_states
-from precis_se import persist
+from precis_se import catalogue_sql, persist
 from precis_se.host import Host, Tx
 
 if TYPE_CHECKING:
@@ -735,6 +736,36 @@ class _Catalogue(_Need):
         return int(row[0]) if row is not None else None
 
 
+class _Hexfold(_Need):
+    __slots__ = ()
+    _OPS: ClassVar[dict[str, str]] = {"get": "pool", "put": "tx", "rows": "pool"}
+
+    def get(
+        self, key_hash: str, *, tx: Tx | None = None
+    ) -> tuple[str, dict[str, Any]] | None:
+        with self._on(tx) as conn:
+            return catalogue_sql.get(conn, key_hash)
+
+    def put(
+        self, rows: list[dict[str, Any]], *, force: bool = False, tx: Tx | None = None
+    ) -> None:
+        with self._store.tx() if tx is None else nullcontext(tx) as conn:
+            catalogue_sql.put(conn, rows, force=force)
+
+    def rows(
+        self,
+        *,
+        zone: str | None = None,
+        source: str | None = None,
+        without_source: str | None = None,
+        tx: Tx | None = None,
+    ) -> list[tuple[str, dict[str, Any]]]:
+        with self._on(tx) as conn:
+            return catalogue_sql.rows(
+                conn, zone=zone, source=source, without_source=without_source
+            )
+
+
 class _Links(_Need):
     __slots__ = ()
     _OPS: ClassVar[dict[str, str]] = {
@@ -919,6 +950,10 @@ class PrecisHost(Host):
         return _Catalogue(self.store)
 
     @property
+    def hexfold(self) -> _Hexfold:  # type: ignore[override]
+        return _Hexfold(self.store)
+
+    @property
     def links(self) -> _Links:  # type: ignore[override]
         return _Links(self.store)
 
@@ -944,6 +979,7 @@ NEEDS: dict[str, type[_Need]] = {
     "structures": _Structures,
     "cad": _Cad,
     "catalogue": _Catalogue,
+    "hexfold": _Hexfold,
     "links": _Links,
     "text": _Text,
 }

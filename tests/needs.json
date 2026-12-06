@@ -1342,6 +1342,16 @@
    "TestDerivedEnvelope::test_an_authored_envelope_wins_over_the_catalog"
   ]
  },
+ "tests/test_se_catalogue_stores.py": {
+  "kernel": [
+   "test_catalogue_answers_on_documents",
+   "test_catalogue_put_survives_a_failed_design_mutation",
+   "test_each_environment_has_one_document",
+   "test_seed_retries_one_unit_after_a_competing_insert",
+   "test_seeded_and_readonly_catalogues",
+   "test_sql_and_documents_give_the_same_catalogue"
+  ]
+ },
  "tests/test_se_catalogue_view.py": {
   "host": [
    "test_design_without_joins_says_so",

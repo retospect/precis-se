@@ -35,6 +35,9 @@ taken again, these documents and the traces move into ``retired-<id>/``
 in that folder.
 An earlier state of the design itself stays at the name it was saved at.
 
+:mod:`precis_se.catalogue_documents` keeps the shared hexfold catalogue
+beside the designs folder, one document per environment hash.
+
 **Designs that come from the SQL store.**
 :mod:`precis_se.export_documents` writes the designs of a database into
 this layout, each with the id it had. A retired design that had lost its
@@ -110,6 +113,7 @@ from psycopg.errors import ForeignKeyViolation
 from precis.errors import BadInput, Conflict, NotFound
 from precis_geom import trace_schema
 from precis_se import persist
+from precis_se.catalogue_documents import DocumentHexfold
 from precis_se.docstore import (
     ANY,
     BadName,
@@ -930,9 +934,9 @@ def _uids(body: dict[str, Any]) -> dict[str, int]:
 
 
 class DocumentHost(Host):
-    """A host that keeps designs, their history and their states as documents. A
-    design that binds a structure, a cad design or a component says, where
-    it is asked for one, that the host keeps none."""
+    """A host that keeps designs, history, states and the hexfold catalogue
+    as documents. A design that binds a structure, a cad design or a component
+    says, where it is asked for one, that the host keeps none."""
 
     def __init__(
         self,
@@ -947,3 +951,4 @@ class DocumentHost(Host):
         self.designs = DocumentDesigns(documents, self, prefix=prefix, now=now)
         self.history = DocumentHistory(self.designs)
         self.states = DocumentStates(self.designs)
+        self.hexfold = DocumentHexfold(documents, prefix, self.designs._now)

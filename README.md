@@ -61,6 +61,8 @@ src/precis_se/            the package
   design_documents.py     designs kept as JSON documents (no database)
   history_documents.py    revisions, checkpoints, envelope revisions and branches of those designs
   states_documents.py     block states, transitions and the scenario of each design
+  catalogue_sql.py        hexfold catalogue rows in the SQL table
+  catalogue_documents.py  hexfold catalogue rows as documents, one per environment
   scenario_presets.py     the three default scenarios and their service environments
   docstore.py             named documents with revisions: in a directory, in memory
   export_documents.py     the designs of a database written as documents
@@ -81,10 +83,10 @@ scripts/_gr514251_rebuild_unicycle_c1.py   rebuilds one design; kept for its tes
 docs/backlog/             design notes that came with the code
 ```
 
-The package asks its host for 92 operations across nine needs. These include
+The package asks its host for 95 operations across ten needs. These include
 the history of a design, its workspace import runs, the states and transitions
-of its blocks, and its scenario. Outside the adapter, 34 calls still hand
-the store to 19 functions directly.
+of its blocks, its scenario, and the shared hexfold catalogue. Outside the adapter,
+34 calls still hand the store to 19 functions directly.
 
 ## The designs of a database as documents
 

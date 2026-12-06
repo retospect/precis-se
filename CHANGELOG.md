@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+The hexfold catalogue now goes through the host. A document host keeps one
+row per environment in `catalogue/<key_hash>.json`. A row is shared by all
+designs and survives a failed design mutation. The SQL host keeps the same
+table. The three operations of `hexfold` bring the total to 95 across ten needs.
+
 A document host now saves a design's op trace with its tree. Each
 workspace import keeps its manifest and optional trace together, including
 imports run by a job. A loaded design resolves both kinds of trace.

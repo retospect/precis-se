@@ -32,6 +32,7 @@ NEED_PROTOCOLS = {
     "structures": host.Structures,
     "cad": host.Cad,
     "catalogue": host.Catalogue,
+    "hexfold": host.Hexfold,
     "links": host.Links,
     "text": host.Text,
 }
@@ -479,8 +480,8 @@ def test_an_operation_hands_on_what_it_was_given(
 
 
 #: Operations with no store operation behind them: they are a statement,
-#: in persist.py for the rows of a design and in host_precis.py for the
-#: rest. Each is held by a test below; the names are checked against the
+#: in persist.py for designs, catalogue_sql.py for hexfold, and
+#: host_precis.py for the rest. Each is held by a test below; the names are checked against the
 #: tables so that a new one cannot go untested.
 BY_PERSIST = {
     ("designs", "mutation"),
@@ -500,6 +501,9 @@ BY_STATEMENT = {
     ("designs", "keep_run"),
     ("records", "kind_of"),
     ("catalogue", "design_tree_finding"),
+    ("hexfold", "get"),
+    ("hexfold", "put"),
+    ("hexfold", "rows"),
     ("links", "targets"),
     ("structures", "pi_data"),
     ("text", "texts_of"),
@@ -815,6 +819,48 @@ def test_the_statements_of_the_precis_host() -> None:
         "SELECT dst_ref_id FROM links WHERE src_ref_id=%s AND relation=%s "
         "ORDER BY dst_ref_id"
     )
+
+
+def test_hexfold_uses_the_callers_connection_or_one_unit_of_its_own():
+    class Store(Pooled):
+        tx = Pooled.connection
+
+    row = dict(
+        key_hash="abc",
+        zone="edge",
+        key={},
+        row={"k": 1},
+        source="measured",
+        hexfold_version="v",
+    )
+    stored = ("edge", row["row"])
+    for caller_owns in (True, False):
+        conn = Statements([], [], [stored], [stored])
+        store = Store(conn)
+        catalogue = host_of(store).hexfold
+        tx = conn if caller_owns else None
+        catalogue.put([row, row], force=caller_owns, tx=tx)
+        assert catalogue.get("abc", tx=tx) == stored
+        assert catalogue.rows(
+            zone="edge", source="measured", without_source="forced", tx=tx
+        ) == [stored]
+        assert store.lent == (0 if caller_owns else 3)
+        for sql, params in conn.ran[:2]:
+            assert ("DO UPDATE SET" if caller_owns else "DO NOTHING") in sql
+            assert tuple(getattr(p, "obj", p) for p in params) == (
+                "abc",
+                "edge",
+                {},
+                {"k": 1},
+                "measured",
+                "v",
+            )
+        assert conn.ran[2][1] == ("abc",)
+        assert conn.ran[3] == (
+            "SELECT zone, row_json FROM se_hexfold_catalogue WHERE zone = %s "
+            "AND source = %s AND source <> %s ORDER BY key_hash",
+            ("edge", "measured", "forced"),
+        )
 
 
 def test_the_statements_a_loaded_tree_asks_by() -> None:
