@@ -255,7 +255,8 @@ THREAD_CAP_ENV=(
 INNER='
 set -euo pipefail
 PY=/opt/venv/bin/python
-PKGS="-e /app -e /plugin"
+# The chain extra (ViennaRNA) belongs to this package; the image has it no more.
+PKGS="-e /app -e /plugin[chain]"
 if [ -f /pcb/pyproject.toml ]; then PKGS="$PKGS -e /pcb"; fi
 # shellcheck disable=SC2086
 if ! uv pip install --python "$PY" -q $PKGS >&2; then
