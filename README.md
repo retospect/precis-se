@@ -40,7 +40,7 @@ structure), `precis_web`, `precis_geom`, `precis_chain`, `precis_flow` and
 | `precis.skill_evals` | `precis_se` | `precis_se.skill_evals` | the eval cases for those guides |
 | `precis.handle_codes` | `se` | `precis_se.handles` | the handle codes of se refs |
 | `precis.web` | `se` | `precis_se.web:register` | the pages under `/se` |
-| `precis.cli` | `se` | `precis_se.cli:COMMANDS` | the command `precis se export-documents` |
+| `precis.cli` | `se` | `precis_se.cli:COMMANDS` | the `export-documents` and `load-documents` commands |
 
 Optional dependencies:
 
@@ -65,7 +65,8 @@ src/precis_se/            the package
   catalogue_documents.py  hexfold catalogue rows as documents, one per environment
   scenario_presets.py     the three default scenarios and their service environments
   export_documents.py     the designs of a database written as documents
-  cli/                    the command `precis se export-documents`
+  load_documents.py       load and check a sealed export
+  cli/                    the se document commands
   atomic/, chain/, enclosure/, flatpack/, properties/
   migrations/             its SQL migrations (namespace `precis_se`)
   skills/                 its guides, read by precis-mcp's skill loader
@@ -92,9 +93,8 @@ the adapter, 33 calls still hand the store to 18 functions directly.
 ## The designs of a database as documents
 
 `precis se export-documents` writes every se design of a database, live and
-retired, to a directory, in the layout that `precis_se.design_documents`
-reads. It is the copy to keep before the `se_*` tables are left behind: a
-document store goes on from it with no database.
+retired, to a directory in export format 1. Keep this copy before retiring
+the `se_*` tables. A document store can load it and continue without a database.
 
 `mcp-dispatch-store` gives each document a SHA-256 revision taken from its
 bytes or its canonical JSON. JSON strings and keys must be encodable as UTF-8.
@@ -154,6 +154,40 @@ holds, and names what the database holds of the designs that no document
 carries: a table the export does not know, rows that hang on a record that
 is not an se design, a tree that could not be read. The command ends with
 status 3 when it names something and 0 when the copy is complete.
+
+### Load and check a sealed export
+
+First run the load on a restored copy. The source stays read-only. Use an
+empty destination directory, or give a new directory name.
+
+```sh
+precis se load-documents --source EXPORT --to RESTORED
+precis se load-documents --source EXPORT --to RESTORED --check-only
+```
+
+The first command writes format 2 and checks the result. The second checks
+the existing store. If the export used a custom design prefix, pass the same
+`--prefix` to both commands. The report ends with `PASS` (exit 0) or
+`FAIL (<n> findings)` (exit 3). A refused invocation exits 2. Failure lines
+identify the check and document by name. Document contents stay private.
+
+For production, the operator passes the sealed export and the host's document
+store to the same functions. In this example, `host_store` is the
+`DocumentStore` supplied by the host.
+
+```python
+from mcp_dispatch_store import DirectoryStore
+from precis_se.load_documents import check, load, report_lines
+
+source = DirectoryStore("EXPORT")
+done = load(source, host_store)
+for line in report_lines(done, check(source, host_store)):
+    print(line)
+```
+
+The load requires the design folder, its sibling catalogue, and the scenario
+library to be vacant. It submits one unit. If a directory load stops midway,
+clear the partial destination and rerun from the sealed source.
 
 ## Tests
 

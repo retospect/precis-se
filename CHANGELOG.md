@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+`precis se load-documents` loads a sealed format 1 export into an empty
+directory and reports PASS or FAIL. Use `--check-only` to verify an existing
+destination. The same `load` and `check` functions accept a host's document
+store for the production load.
+
 Document hosts now return a design's completion snapshot and digest from
 one revision of its design document. A structure binding on a block or port
 appears as dangling in the snapshot with the reason `structure-bindings-unresolved`.

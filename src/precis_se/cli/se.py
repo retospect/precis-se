@@ -17,6 +17,9 @@ something that the database holds of the designs and no document carries.
 from __future__ import annotations
 
 import argparse
+import sys
+from pathlib import Path
+from typing import Never
 
 from precis.cli._common import resolve_dsn
 
@@ -25,7 +28,7 @@ EXIT_INCOMPLETE = 3
 
 
 def add_parser(sub: argparse._SubParsersAction) -> argparse.ArgumentParser:
-    """Register the ``se`` subcommand (``export-documents``)."""
+    """Register the se document commands."""
     p = sub.add_parser(
         "se",
         help="Commands on the se designs of a database.",
@@ -61,6 +64,37 @@ def add_parser(sub: argparse._SubParsersAction) -> argparse.ArgumentParser:
         "--database-url", default=None, help="Override PRECIS_DATABASE_URL."
     )
     ed.set_defaults(func=run)
+
+    ld = ssub.add_parser(
+        "load-documents",
+        help="Load a sealed export into a directory and check it.",
+        description=(
+            "Load a sealed export into an empty directory and check it. "
+            "For production, the operator calls precis_se.load_documents.load "
+            "and check with the export and the host's document store."
+        ),
+    )
+    ld.add_argument(
+        "--source",
+        required=True,
+        type=Path,
+        metavar="DIR",
+        help="Directory holding the sealed export.",
+    )
+    ld.add_argument(
+        "--to",
+        required=True,
+        type=Path,
+        metavar="DIR",
+        help="Destination directory (created for a load).",
+    )
+    ld.add_argument(
+        "--check-only",
+        action="store_true",
+        help="Check an existing destination without writing.",
+    )
+    ld.add_argument("--prefix", default="designs", help="Design folder in the export.")
+    ld.set_defaults(func=run)
     return p
 
 
@@ -68,6 +102,8 @@ def run(args: argparse.Namespace) -> None:
     """Dispatch ``precis se <cmd>``."""
     if args.se_cmd == "export-documents":
         _export_documents(args)
+    elif args.se_cmd == "load-documents":
+        _load_documents(args)
 
 
 def read_only_dsn(dsn: str) -> str:
@@ -104,4 +140,36 @@ def _export_documents(args: argparse.Namespace) -> None:
     for line in report_lines(done, where):
         print(line)
     if not done.complete:
+        raise SystemExit(EXIT_INCOMPLETE)
+
+
+def _refuse_load(reason: str) -> Never:
+    print(f"precis se load-documents: {reason}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def _load_documents(args: argparse.Namespace) -> None:
+    from mcp_dispatch_store import DirectoryStore
+
+    from precis_se.load_documents import check, load, report_lines
+
+    try:
+        source = DirectoryStore(args.source)
+        target = Path(args.to).resolve()
+        done = None
+        if not args.check_only:
+            if target.is_relative_to(source.root.resolve()):
+                _refuse_load("destination is inside the sealed source")
+            if target.is_dir() and any(target.iterdir()):
+                _refuse_load("destination directory is not empty")
+        destination = DirectoryStore(target, create=not args.check_only)
+        if not args.check_only:
+            done = load(source, destination, prefix=args.prefix)
+        findings = check(source, destination, prefix=args.prefix)
+    except (OSError, ValueError, KeyError):
+        # Store exceptions can quote document values or local filesystem paths.
+        _refuse_load("cannot read the export or open the destination")
+    for line in report_lines(done, findings):
+        print(line)
+    if findings:
         raise SystemExit(EXIT_INCOMPLETE)

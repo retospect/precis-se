@@ -59,8 +59,8 @@ call. Nothing in precis-mcp imports `precis_se`.
   (`precis_web.plugins.add_template_dir`), the static directory
   (`add_static_dir`, served at `/ext/se`) and four routers.
 - `precis.cli`: the rows of `precis_se.cli.COMMANDS`, one for the command
-  `precis se` (`export-documents`). A row names its module, which is
-  imported when the command is asked for.
+  `precis se` (`export-documents` and `load-documents`). A row names its module,
+  which is imported when the command is asked for.
 - `precis_geom.mol._generators.register(...)`, called at the end of
   `precis_se/atomic/generators/__init__.py`: it gives `precis_geom.mol` the
   molecule generators it used to import from here.
@@ -306,9 +306,24 @@ design of a database, live and retired, into the layout of a database
 installation (`se-designs/1`), each with the id it had.
 `precis_se.load_documents.converted` turns that layout into the one the
 document store reads: numbers out, identities in, displaced designs under
-`by-id/retired-<identity>`, branch parents as paths. `precis se export-documents` runs it:
-`--root DIR` writes, `--dry-run` gives the report alone. It is the copy
-to keep before the 11 `se_*` tables are left behind.
+`by-id/retired-<identity>`, branch parents as paths. Run
+`precis se export-documents --root DIR` to write the export, or use
+`--dry-run` to see the report alone. Keep the export before retiring the
+11 `se_*` tables.
+
+The operator uses `precis se load-documents --source EXPORT --to RESTORED`
+to rehearse the load and `--check-only` to verify it again. In production,
+`load(source, host_store)` submits all converted writes with an absence
+expectation in a single apply. A host that needs to seed its existing
+thing numbers can obtain the `Adopt` rows from `converted(source)`.
+
+`check(source, host_store)` compares revisions and names (A), placement,
+identity and index (B), legacy number fields and paths (C), side document
+counts and branch parent paths (D), and library content and archive
+exclusion (E). A specific finding takes precedence over a generic revision
+mismatch on the same document. JSON revisions cover canonical JSON. For
+two directories, the library check also compares the JSON files byte for
+byte. A branch recorded without a parent keeps its null parent.
 
 What a design gets:
 
