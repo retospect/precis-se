@@ -4003,6 +4003,7 @@
  "tests/workspaces/test_import_entry.py": {
   "host": [
    "test_case_folded_slug_collision_is_not_a_restore",
+   "test_dropped_block_restores_the_cad_record_taken_by_its_successor",
    "test_dry_run_reports_sha_verification",
    "test_dry_run_writes_nothing",
    "test_edit_op_imports_run_and_files",
@@ -4017,6 +4018,7 @@
    "test_manifest_and_path_vet",
    "test_reimport_after_import_is_allowed",
    "test_retire_then_readd_file_restores",
+   "test_retry_reuses_committed_host_records",
    "test_run_map_caps_and_path_edges",
    "test_second_workspace_into_same_design_refused",
    "test_sole_op_rule_and_put_refusal",
@@ -4043,7 +4045,9 @@
   ],
   "kernel": [
    "test_case_folded_slug_collision_is_not_a_restore",
+   "test_document_dry_run_and_single_design_apply",
    "test_document_fork_returns_the_source_revision_and_missing_link",
+   "test_dropped_block_restores_the_cad_record_taken_by_its_successor",
    "test_dry_run_reports_sha_verification",
    "test_dry_run_writes_nothing",
    "test_edit_op_imports_run_and_files",
@@ -4055,6 +4059,8 @@
    "test_foreign_blocks_refused_and_fork_is_the_escape",
    "test_reimport_after_import_is_allowed",
    "test_retire_then_readd_file_restores",
+   "test_retry_matches_a_clean_document_apply",
+   "test_retry_reuses_committed_host_records",
    "test_second_workspace_into_same_design_refused",
    "test_staged_dry_run_writes_nothing",
    "test_staged_tar_imports"
