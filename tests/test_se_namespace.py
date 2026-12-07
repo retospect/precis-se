@@ -1,5 +1,7 @@
 """The namespace contract and the host's updates after a unit."""
 
+from contextlib import nullcontext
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -10,7 +12,7 @@ from precis.errors import NotFound
 from precis_se.design_documents import NAMESPACE, DocumentHost, SeNamespace
 from precis_se.handler import SeHandler
 from precis_se.host import Described, Documents, Host, Namespace, NotSetUp
-from tests._things import ThingStore
+from tests._things import ThingStore, record_things
 
 
 @pytest.mark.parametrize(
@@ -97,6 +99,44 @@ def test_a_thing_follows_the_published_design():
     store.write_json(path, {"retired_at": "today", "identity": "one"}, expect=first)
     store.write_json(path, {"title": "New", "identity": "two"}, expect=ANY)
     assert store.thing("wheel") == 3 and store.slug_of(1) is None
+
+
+def test_record_backed_things_publish_restore_and_reclaim():
+    records = Mock()
+    tx = object()
+    records.tx.side_effect = lambda: nullcontext(tx)
+    docs = record_things(records)
+    path = "designs/rim/design.json"
+    first = SimpleNamespace(id=71, slug="rim")
+    records.insert_ref.return_value = records.get_ref.return_value = first
+    body = {"title": "Rim", "identity": "first", "card": "wheel rim"}
+    revision = docs.write_json(path, body, expect=None)
+    records.insert_ref.assert_called_once_with(
+        kind="se", slug="rim", title="Rim", meta={"blocks": 0}, conn=tx
+    )
+    records.chunks.upsert_card_combined.assert_called_once_with(
+        71, "wheel rim", conn=tx
+    )
+    assert docs.thing("rim") == 71
+    records.get_ref.assert_called_with(kind="se", id="rim", include_deleted=True)
+    assert docs.slug_of(71) == "rim"
+    records.get_ref.assert_called_with(kind="se", id=71, include_deleted=True)
+    docs.delete(path, expect=revision)
+    records.retire_ref.assert_called_once_with(71, conn=tx)
+    docs.restore(path, revision, expect=None)
+    records.restore_ref.assert_called_once_with(71, conn=tx)
+    docs.delete(path, expect=revision)
+    second = SimpleNamespace(id=83, slug="rim")
+    records.insert_ref.return_value = records.get_ref.return_value = second
+    docs.write_json(path, {**body, "identity": "second"}, expect=None)
+    assert docs.thing("rim") == 83
+    assert records.insert_ref.call_count == 2
+    records.restore_ref.assert_called_once()
+
+    records.insert_ref.side_effect = RuntimeError("record rejected")
+    with pytest.raises(RuntimeError, match="record rejected"):
+        docs.write_json("designs/axle/design.json", body, expect=None)
+    assert docs.revision("designs/axle/design.json") is None
 
 
 def test_get_by_the_number_of_a_displaced_design_says_why_it_is_not_found():

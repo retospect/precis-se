@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 
 from precis.store import Store
 from precis.store.types import ChunkInsert
+from precis_se.host import host_of
 from precis_web.app import create_app
 from precis_web.config import WebConfig
 from precis_web.routes import code_view
@@ -49,6 +50,12 @@ def code_client(runtime_with_store, tmp_path) -> TestClient:
 
 def _design(store: Store, slug: str, *, kind: str = "se", ws_meta=None) -> int:
     meta = {"workspaces": ws_meta} if ws_meta is not None else {}
+    if kind == "se":
+        return int(
+            host_of(store)
+            .designs.create(slug=slug, title=f"design {slug}", meta=meta)
+            .id
+        )
     ref = store.insert_ref(kind=kind, slug=slug, title=f"design {slug}", meta=meta)
     return int(ref.id)
 

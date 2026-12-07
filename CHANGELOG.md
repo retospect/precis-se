@@ -13,8 +13,9 @@ destination. The same `load` and `check` functions accept a host's document
 store for the production load.
 
 Document hosts now return a design's completion snapshot and digest from
-one revision of its design document. A structure binding on a block or port
-appears as dangling in the snapshot with the reason `structure-bindings-unresolved`.
+one revision of its design document. Under precis-mcp, completion resolves the
+structure bindings on blocks and ports in one database read. A document-only
+host reports those bindings as dangling with the reason `structure-bindings-unresolved`.
 
 Workspace imports now compute the tree, ray digests and file changes before
 writing. Dry runs preview both design and fork targets without writing.

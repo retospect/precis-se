@@ -121,6 +121,7 @@ def test_scenario_library_and_choice(backend):
     assert s.design_scenario(ref) == presets[1]
 
 
+@pytest.mark.usefixtures("sql_adapter")
 def test_literal_matches_seeded_database(store):
     assert list(SCENARIO_PRESETS) == host_of(store).states.list_scenarios()
 
@@ -230,6 +231,7 @@ def test_copy_and_independent_blocks_with_the_same_uid(backend):
     _branch(host)
 
 
+@pytest.mark.usefixtures("sql_adapter")
 def test_sql_and_documents_answer_the_same_states(store):
     assert _branch(host_of(store)) == _branch(DocumentHost(ThingStore(MemoryStore())))
 

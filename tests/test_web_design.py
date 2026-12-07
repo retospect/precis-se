@@ -165,6 +165,8 @@ def _seed(runtime_with_store: Any, store: Store) -> dict[str, str]:
     return {"bound": "boundfrag", "loose": "loosefrag", "retired": "retiredfrag"}
 
 
+# The precis-web /design reader joins se_blocks to render the bound and array leaves.
+@pytest.mark.sql_designs
 def test_design_list_renders_every_live_structure_exactly_once(
     design_client: TestClient, runtime_with_store: Any, store: Store
 ) -> None:
@@ -210,6 +212,8 @@ def test_design_list_node_hrefs_all_resolve(
         assert resp.status_code == 200, f"{href} -> {resp.status_code}"
 
 
+# Measures the SELECT budget of the precis-web se_blocks join.
+@pytest.mark.sql_designs
 def test_design_route_queries_issue_at_most_three_selects(
     runtime_with_store: Any, store: Store
 ) -> None:

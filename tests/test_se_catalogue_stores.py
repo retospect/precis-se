@@ -105,6 +105,7 @@ def test_catalogue_answers_on_documents(documents):
     }
 
 
+@pytest.mark.usefixtures("sql_adapter")
 def test_sql_and_documents_give_the_same_catalogue(store):
     assert _catalogue_answers(host_of(store)) == _catalogue_answers(
         DocumentHost(ThingStore(MemoryStore()))

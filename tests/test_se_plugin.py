@@ -3051,10 +3051,10 @@ def test_link_parent_places_into_folder_and_unfiles(handler: SeHandler) -> None:
     handler.put(id="caster_l4", text=_CASTER)
     folder = handler.store.insert_ref(kind="folder", slug=None, title="cart designs")
     handler.link(id="caster_l4", target=f"folder:{folder.id}", rel="parent")
-    ref = host_of(handler.store).designs.find("caster_l4")
+    ref = host_of(handler.store).records.get("se", "caster_l4")
     assert ref is not None and ref.parent_id == folder.id
     handler.link(id="caster_l4", rel="parent", mode="remove")
-    ref = host_of(handler.store).designs.find("caster_l4")
+    ref = host_of(handler.store).records.get("se", "caster_l4")
     assert ref is not None and ref.parent_id is None
 
 

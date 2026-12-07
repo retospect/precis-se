@@ -127,7 +127,10 @@ def test_precis_uses_the_documents_of_its_store(monkeypatch):
     record = adapter.designs.create(slug="wheel", title="Wheel", meta={})
     assert documents.read_json("designs/wheel/design.json")["title"] == "Wheel"
     assert documents.thing("wheel") == record.id
+    wire = Mock(wraps=persist.tree_from_json)
+    monkeypatch.setattr(persist, "tree_from_json", wire)
     assert adapter.designs.load(record.id).field_loader == "result of field_loader"
+    assert wire.call_args.kwargs["store"] is store
     assert store.calls == [("field_loader", (), {})]
 
 

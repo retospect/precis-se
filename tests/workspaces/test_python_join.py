@@ -117,6 +117,7 @@ def built(store: Store, tmp_path: Path) -> PythonHandler:
     return _py(store, tmp_path)
 
 
+@pytest.mark.sql_designs  # precis-mcp's python handler reads the run from the ws_trace chunks the SQL store writes
 def test_placed_view_lists_design_occurrences_counts(
     built: PythonHandler,
 ) -> None:
@@ -158,6 +159,7 @@ def test_placed_on_a_static_root_refuses(
         py.get(id="main::foo", view="placed")
 
 
+@pytest.mark.sql_designs  # precis-mcp's python handler reads the run from the ws_trace chunks the SQL store writes
 def test_eye_shows_placed_on_ws_root(
     store: Store, tmp_path: Path, built: PythonHandler
 ) -> None:
@@ -253,6 +255,7 @@ def test_placed_refuses_on_unknown_symbol(store: Store, built: PythonHandler) ->
         built.get(id="ws-hcol::main.nosuch", view="placed")
 
 
+@pytest.mark.sql_designs  # precis-mcp's python handler reads the run from the ws_trace chunks the SQL store writes
 def test_placed_run_pin(store: Store, tmp_path: Path) -> None:
     _design(store)
     _folder(store)

@@ -398,6 +398,7 @@ def test_instance_named_like_existing_design_block(
     assert "at main.py:11 (frame 2)" in msg
 
 
+@pytest.mark.sql_designs  # asserts the run's ws_trace chunk that the SQL store writes on the design's record
 def test_import_makes_blocks_with_generated(store: Store) -> None:
     _design(store)
     res = _import(store, FIXTURE)

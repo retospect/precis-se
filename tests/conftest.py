@@ -133,7 +133,7 @@ def pytest_collection_modifyitems(
 
 @pytest.fixture
 def sql_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Select SQL for tests that stub its store calls or persist functions."""
+    """Select the SQL backend for adapter tests and cross-backend comparisons."""
     monkeypatch.setenv("PRECIS_SE_DESIGNS", "sql")
 
 
@@ -145,17 +145,20 @@ def _precis_documents() -> Iterator[None]:
 
     from mcp_dispatch_store import MemoryStore
 
+    from precis.store import Store
     from precis_se import host_precis
     from precis_se.design_documents import NAMESPACE
-    from tests._things import ThingStore
+    from tests._things import ThingStore, record_things
 
     stores: WeakKeyDictionary[Any, ThingStore] = WeakKeyDictionary()
 
     def documents_for(store: Any) -> ThingStore:
-        try:
+        if store in stores:
             return stores[store]
-        except KeyError:
+        if not isinstance(store, Store):
             return stores.setdefault(store, ThingStore(MemoryStore(), NAMESPACE))
+
+        return stores.setdefault(store, record_things(store))
 
     previous = host_precis.documents_for
     host_precis.use_documents(documents_for)

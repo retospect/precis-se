@@ -186,6 +186,8 @@ def test_document_fork_returns_the_source_revision_and_missing_link(files, tmp_p
 def test_failed_fork_link_keeps_origin_and_imported_tree(store, monkeypatch):
     se = _se(store)
     _design(se)
+    designs = host_of(store).designs
+    origin = designs.reference(designs.find("ws-op").id)
     links = type(host_of(store).links)
     add = links.add
 
@@ -198,10 +200,7 @@ def test_failed_fork_link_keeps_origin_and_imported_tree(store, monkeypatch):
     reply = se.edit(id="ws-op", ops=[_op(target="fork")])
     assert "derived-from link not added: link index unavailable" in reply.body
     fork = host_of(store).designs.find("ws-op--hcol-op")
-    assert fork.meta["forked_from"] == {
-        "path": "designs/ws-op/design.json",
-        "revision": None,
-    }
+    assert fork.meta["forked_from"] == origin
     assert {"p", "plate", "pin"} <= set(host_of(store).designs.load(fork.id).blocks)
     assert not host_of(store).links.of(fork.id, relation="derived-from")
 
@@ -423,6 +422,7 @@ def test_retry_matches_a_clean_document_apply(monkeypatch, import_clock, existin
     assert import_twice(True) == import_twice(False)
 
 
+@pytest.mark.sql_designs  # undoes its clean control with a database rollback, which a document store has no part in
 def test_retry_reuses_committed_host_records(store, monkeypatch, import_clock):
     from tests.test_se_design_stores import _comparable
 

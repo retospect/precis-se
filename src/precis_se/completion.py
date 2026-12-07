@@ -26,7 +26,6 @@ from precis.structure.completion_identity import InvalidGeometry, exact_token, i
 from precis.structure.completion_types import (
     SeBlockCompletionInput,
     SeCompletionSnapshot,
-    SePortBinding,
 )
 from precis_se.host import host_of
 
@@ -122,7 +121,63 @@ def se_completion_snapshot(
         s["ref_id"]: completion_from_row(s) for s in decode_json(row["structures_json"])
     }
     names = {n["slug"]: n["ref_id"] for n in decode_json(row["names_json"])}
-    blocks = []
+    blocks = _completion_blocks(rows, ports, uids, names, snapshots)
+    design = None
+    if complete:
+        try:
+            token = exact_token(
+                "se.design",
+                {
+                    "ref_id": ref_id,
+                    "meta": meta,
+                    "blocks": rows,
+                    "ports": ports,
+                    "bindings": [
+                        {"uid": b["block_uid"], "binding": b["binding_token"]}
+                        for b in blocks
+                    ],
+                },
+            )
+            revision = meta.get("version") if isinstance(meta, dict) else None
+            if revision is not None:
+                integer(revision, minimum=0)
+            design = {
+                "ref_id": ref_id,
+                "revision": revision,
+                "token": token,
+                "source": "live-statement",
+            }
+        except (CodecError, InvalidGeometry):
+            reasons.append("invalid-design-identity")
+            complete = False
+    return cast(
+        SeCompletionSnapshot,
+        {
+            "format": 1,
+            "latest_design": design,
+            "design": design,
+            "reason_codes": reasons,
+            "complete_inventory": complete,
+            "snapshot_consistency": "single-statement",
+            "blocks": blocks,
+        },
+    )
+
+
+def _has_structure_binding(block: dict[str, Any]) -> bool:
+    return bool(block.get("bound_kind") == "structure" and block.get("bound")) or any(
+        p.get("bound_design") for p in (block.get("ports") or {}).values()
+    )
+
+
+def _completion_blocks(
+    rows: list[dict[str, Any]],
+    ports: list[dict[str, Any]],
+    uids: dict[int, int],
+    names: dict[str, int],
+    snapshots: dict[int, Any],
+) -> list[SeBlockCompletionInput]:
+    blocks: list[SeBlockCompletionInput] = []
     for block in rows:
         owned_ports = [p for p in ports if p["block_id"] == block["id"]]
         bound = block["bound_design"] if block["bound_kind"] == "structure" else None
@@ -217,111 +272,13 @@ def se_completion_snapshot(
                 "isolated": None,
             }
         )
-    design = None
-    if complete:
-        try:
-            token = exact_token(
-                "se.design",
-                {
-                    "ref_id": ref_id,
-                    "meta": meta,
-                    "blocks": rows,
-                    "ports": ports,
-                    "bindings": [
-                        {"uid": b["block_uid"], "binding": b["binding_token"]}
-                        for b in blocks
-                    ],
-                },
-            )
-            revision = meta.get("version") if isinstance(meta, dict) else None
-            if revision is not None:
-                integer(revision, minimum=0)
-            design = {
-                "ref_id": ref_id,
-                "revision": revision,
-                "token": token,
-                "source": "live-statement",
-            }
-        except (CodecError, InvalidGeometry):
-            reasons.append("invalid-design-identity")
-            complete = False
-    return cast(
-        SeCompletionSnapshot,
-        {
-            "format": 1,
-            "latest_design": design,
-            "design": design,
-            "reason_codes": reasons,
-            "complete_inventory": complete,
-            "snapshot_consistency": "single-statement",
-            "blocks": blocks,
-        },
-    )
-
-
-def _has_structure_binding(block: dict[str, Any]) -> bool:
-    return bool(block.get("bound_kind") == "structure" and block.get("bound")) or any(
-        p.get("bound_design") for p in (block.get("ports") or {}).values()
-    )
-
-
-def _document_block(
-    block: dict[str, Any], uids: dict[str, int]
-) -> SeBlockCompletionInput:
-    kind, bound = block.get("bound_kind"), block.get("bound")
-    dangling = _has_structure_binding(block)
-    unexpanded = bool(block.get("template") or block.get("array"))
-    applicability = (
-        "unknown"
-        if unexpanded
-        else "atomistic"
-        if dangling or kind == "structure" or block.get("mode") == "atomic"
-        else "non-atomistic"
-        if kind in ("cad", "component", "part", "pcb") and bound
-        else "unknown"
-    )
-    ports: list[SePortBinding] = [
-        {
-            "row_id": position,
-            "name": name,
-            "bound_design": port.get("bound_design"),
-            "bound_atom": port.get("bound_atom"),
-            "axis_atom": port.get("axis_atom"),
-            "phase_atom": port.get("phase_atom"),
-            "resolved_structure_id": None,
-        }
-        for position, (name, port) in enumerate(
-            sorted((block.get("ports") or {}).items()), start=1
-        )
-    ]
-    return {
-        "block_uid": block["uid"],
-        "row_id": block["uid"],
-        "name": block["name"],
-        "parent_uid": uids.get(block["parent"]) if block.get("parent") else None,
-        "applicability": applicability,
-        "applicability_reason": "template-or-array-not-expanded"
-        if unexpanded
-        else None,
-        "bound_kind": kind,
-        "bound_design": bound,
-        "port_bindings": ports,
-        "resolved_structure_id": None,
-        "binding_status": "dangling"
-        if dangling
-        else "not-applicable"
-        if applicability == "non-atomistic"
-        else "unknown",
-        "binding_token": None,
-        "geometry": None,
-        "completion": None,
-        "hidden": None,
-        "isolated": None,
-    }
+    return blocks
 
 
 def snapshot_from_document(
-    ref_id: int, body: dict[str, Any], revision: str
+    ref_id: int,
+    body: dict[str, Any],
+    revision: str,
 ) -> SeCompletionSnapshot | None:
     """Capture a live design from the body and content revision of one read.
 
@@ -358,7 +315,38 @@ def snapshot_from_document(
         reasons.append("invalid-block-identity")
         return snapshot
     uids = {b["name"]: b["uid"] for b in selected}
-    snapshot["blocks"] = [_document_block(b, uids) for b in selected]
+    blocks = [
+        {
+            **b,
+            "id": b["uid"],
+            "parent_block_id": uids.get(b.get("parent")),
+            "bound_design": b.get("bound"),
+            "bound_kind": b.get("bound_kind"),
+            "mode": b.get("mode"),
+            "template_ref": b.get("template"),
+            "template_uid": None,
+            "array_spec": b.get("array"),
+        }
+        for b in selected
+    ]
+    ports = [
+        {
+            "id": position,
+            "block_id": b["uid"],
+            "name": name,
+            **{
+                k: p.get(k)
+                for k in ("bound_design", "bound_atom", "axis_atom", "phase_atom")
+            },
+        }
+        for b in selected
+        for position, (name, p) in enumerate(sorted((b.get("ports") or {}).items()), 1)
+    ]
+    # No structure is looked up: every binding to one stays unresolved.
+    snapshot["blocks"] = _completion_blocks(
+        blocks, ports, {u: u for u in uids.values()}, {}, {}
+    )
+
     if len(selected) > MAX_BLOCKS:
         reasons.append("block-inventory-exceeds-read-budget")
         return snapshot

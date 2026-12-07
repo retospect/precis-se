@@ -19,7 +19,6 @@ import pytest
 
 from precis.dispatch import Hub
 from precis.store import Store
-from precis.store.types import ChunkInsert
 from precis_se import datums as se_datums
 from precis_se.handler import SeHandler
 from precis_se.host import host_of
@@ -262,15 +261,13 @@ def test_run_diff(store: Store, se: SeHandler) -> None:
         if f["key"] == STRIP1:
             f["made"] = {"atoms": 6, "bonds": 3}
     job2 = _job(store)
-    store.chunks.insert_chunks(
-        job2,
-        [
-            ChunkInsert(
-                ord=0,
-                text=json.dumps(doc),
-                meta={"chunk_kind": "ws_trace"},
-            )
-        ],
+    designs = host_of(store).designs
+    designs.keep_run(
+        designs.find("ws-trace").id,
+        workspace="hcol-trace",
+        manifest="",
+        trace=doc,
+        run_job=job2,
     )
     body = se.get(id="ws-trace", view="trace", args={"against": job2}).body
     assert "~" in body and "sheetnet.strip" in body
@@ -424,15 +421,13 @@ def test_macro_only_run_diff(store: Store, tmp_path: Path) -> None:
         if f["key"] == "blk00002":
             f["made"] = {"blocks": 2}
     job2 = _job(store)
-    store.chunks.insert_chunks(
-        job2,
-        [
-            ChunkInsert(
-                ord=0,
-                text=json.dumps(old),
-                meta={"chunk_kind": "ws_trace"},
-            )
-        ],
+    designs = host_of(store).designs
+    designs.keep_run(
+        designs.find("ws-macro").id,
+        workspace="hcol-macro",
+        manifest="",
+        trace=old,
+        run_job=job2,
     )
     body = se.get(id="ws-macro", view="trace", args={"against": job2}).body
     assert "run diff" in body and "out.block" in body

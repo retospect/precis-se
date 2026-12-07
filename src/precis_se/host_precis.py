@@ -1295,7 +1295,7 @@ class PrecisHost(Host):
         if setting == "sql":
             return None
         if setting == "documents":
-            return DocumentHost(self.documents(), tree_host=self)
+            return DocumentHost(self.documents(), tree_host=self.store)
         raise BadInput(
             f"PRECIS_SE_DESIGNS must be 'sql' or 'documents', got {setting!r}"
         )

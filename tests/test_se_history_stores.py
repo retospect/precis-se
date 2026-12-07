@@ -33,6 +33,7 @@ def backend(
     request: pytest.FixtureRequest,
 ) -> tuple[Host, ThingStore | None]:
     if request.param == "sql":
+        request.getfixturevalue("sql_adapter")
         return host_of(request.getfixturevalue("store")), None
     documents = (
         MemoryStore()
@@ -149,6 +150,7 @@ def test_saves_and_checkpoints(backend):
     _saves(host, earlier=documents is None or documents.history)
 
 
+@pytest.mark.usefixtures("sql_adapter")
 def test_sql_and_documents_give_the_same_history(store):
     assert _saves(host_of(store), True) == _saves(
         DocumentHost(ThingStore(MemoryStore())), True

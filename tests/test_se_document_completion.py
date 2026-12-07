@@ -158,6 +158,7 @@ def test_invalid_or_duplicate_document_uid(uid):
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("sql_adapter")
 def test_sql_and_document_snapshots_of_the_same_saves(store):
     sql = host_of(store).designs
     ref = _new(sql, "wheel")

@@ -182,6 +182,7 @@ def design_host(request: pytest.FixtureRequest) -> Host:
     if request.param == "files":
         root = request.getfixturevalue("tmp_path")
         return DocumentHost(ThingStore(DirectoryStore(root)))
+    request.getfixturevalue("sql_adapter")
     return host_of(request.getfixturevalue("store"))
 
 
@@ -405,6 +406,7 @@ def test_a_design_without_a_save_has_an_empty_tree(designs: Any) -> None:
 
 
 @pytest.mark.parametrize("sample", sorted(SAMPLES))
+@pytest.mark.usefixtures("sql_adapter")
 def test_the_two_stores_keep_the_same_tree(store: Any, sample: str) -> None:
     """A save, a load, an edit and a save again, into the rows and into a
     document. What each store gives back is the same tree."""
@@ -421,6 +423,7 @@ def test_the_two_stores_keep_the_same_tree(store: Any, sample: str) -> None:
         _assert_same(of_documents, of_rows)
 
 
+@pytest.mark.usefixtures("sql_adapter")
 def test_the_two_stores_name_the_same_provenance(store: Any) -> None:
     rows = {}
     for name, designs in (

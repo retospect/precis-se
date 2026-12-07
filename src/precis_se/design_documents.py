@@ -29,7 +29,8 @@ its uid (:func:`precis_se.persist.assign_uids`), the form a save keeps
 :meth:`DocumentDesigns.mutation` holds an existing one. Operations given
 their token as ``tx=`` see staged changes to the design, history, states and
 traces. On successful exit one apply publishes these documents, expecting
-the revisions read. An exception in the block discards the staged changes.
+the revisions read. Under precis-mcp the accepted run also supplies the
+manifest and trace chunks used by the python workspace reader. An exception in the block discards the staged changes.
 
 Creation also stages the move of a retired slug holder and its side
 documents. The number inside the block is provisional. The host gives the
@@ -99,7 +100,7 @@ from precis.structure.completion_types import SeCompletionSnapshot
 from precis_geom import trace_schema
 from precis_se import persist
 from precis_se.catalogue_documents import DocumentHexfold
-from precis_se.host import Described, Documents, Host
+from precis_se.host import Described, Documents, Host, host_of
 from precis_se.ops import OP_TRACE_ROOT, SeBlock, SeTree
 
 INDEX_FORMAT: Final = "se-designs/2"
@@ -189,9 +190,13 @@ class SeNamespace:
             return None
         body = doc.json
         data: dict[str, Any] = {"blocks": len(_blocks(body))}
-        description = (body.get("meta") or {}).get("description")
+        meta = body.get("meta") or {}
+        description = meta.get("description")
         if isinstance(description, str):
             data["description"] = description
+        # The python workspace reader discovers imports from the design record.
+        if "workspaces" in meta:
+            data["workspaces"] = meta["workspaces"]
         return Described(
             body.get("title") or slug,
             body.get("card") or "",
@@ -207,6 +212,8 @@ NAMESPACE = SeNamespace()
 class DesignRecord:
     """The record of a design. Its path is the lookup key for find, including
     after a replacement takes its slug and the record loses its number."""
+
+    kind = "se"
 
     id: int | None
     slug: str | None
@@ -373,13 +380,14 @@ class DocumentDesigns:
     def __init__(
         self,
         documents: Documents,
-        host: Host | None = None,
+        host: Any = None,
         *,
         prefix: str = "designs",
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self._documents = documents
-        self._host = host
+        self._tree_handle = host
+        self._host = host_of(host) if host is not None else None
         self.namespace = SeNamespace(prefix)
         self._prefix = self.namespace.prefix
         self._index_name = f"{self._prefix}/index.json"
@@ -682,18 +690,22 @@ class DocumentDesigns:
         number = self._documents.thing(slug)
         if number is None:
             raise RuntimeError(f"host gave no thing to se design {slug!r}")
-        if self._host is not None:
-            for node, frame in token.op_record_updates:
-                try:
-                    persist.patch_op_record(
-                        self._host.records, number, node, frame, tx=None
-                    )
-                except Exception:
-                    logging.getLogger(__name__).exception(
-                        "se design %s saved, but its op trace on %s could not be indexed",
-                        number,
-                        node.bound,
-                    )
+        self._publish_indexes(number, token)
+
+    def _publish_indexes(self, number: int, token: _Mutation) -> None:
+        if self._host is None:
+            return
+        for node, frame in token.op_record_updates:
+            try:
+                persist.patch_op_record(
+                    self._host.records, number, node, frame, tx=None
+                )
+            except Exception:
+                logging.getLogger(__name__).exception(
+                    "se design %s saved, but its op trace on %s could not be indexed",
+                    number,
+                    node.bound,
+                )
 
     def _move_history(self, slug: str, destination: str) -> list[Write | Delete]:
         """Move the retired design's history aside with its record."""
@@ -790,6 +802,9 @@ class DocumentDesigns:
             return None
         revision = revision_of(kept.body) if unit.changed else kept.revision
         assert revision is not None
+        # No lookup of structures: a binding to one is reported as missing
+        # (decided 6 Dec; structures are made again and resolve by path
+        # plus revision in a later step).
         return snapshot_from_document(ref_id, kept.body, revision)
 
     # ── the tree ─────────────────────────────────────────────────────────
@@ -806,6 +821,7 @@ class DocumentDesigns:
         try:
             yield token
             token.commit(self._now)
+            self._publish_indexes(ref_id, token)
         finally:
             token.active = False
 
@@ -817,7 +833,7 @@ class DocumentDesigns:
     def _tree(self, ref_id: int, body: dict[str, Any], *, tx: Any = None) -> SeTree:
         tree = persist.tree_from_json(
             body.get("tree") or {"format": persist.TREE_JSON_FORMAT},
-            store=self._host,
+            store=self._tree_handle,
         )
         # ``template: true`` of every workspace record of the design, as
         # persist.load_tree reads it from the meta.
@@ -909,17 +925,11 @@ class DocumentDesigns:
                 and self._host is not None
                 and self._host.records.fills("get", "patch_meta")
             ):
-                if unit.creating:
-                    # The bound record needs the number assigned by apply. Capture
-                    # the binding now because the caller can keep editing the tree.
-                    unit.op_record_updates.extend(
-                        (copy.copy(node), frame)
-                        for node, frame in persist.op_frame_targets(tree, added)
-                    )
-                else:
-                    persist.patch_op_records(
-                        self._host.records, ref_id, tree, added, tx=unit
-                    )
+                # Publish the index only once the trace and design number are final.
+                unit.op_record_updates.extend(
+                    (copy.copy(node), frame)
+                    for node, frame in persist.op_frame_targets(tree, added)
+                )
             if unit.creating:
                 unit.consumed_frames.append((tree, tree.op_frames.copy()))
         tree.op_frames.clear()
@@ -1070,6 +1080,8 @@ class DocumentDesigns:
             )
             if names:
                 still[slug] = "bound by " + ", ".join(names)
+            elif persist._is_protected_structure(self._tree_handle, record.id):
+                still[slug] = "protected"
             else:
                 records.retire(record.id)
                 retired.append(slug)
@@ -1144,7 +1156,7 @@ class DocumentHost(Host):
         self,
         documents: Documents,
         *,
-        tree_host: Host | None = None,
+        tree_host: Any = None,
         prefix: str = "designs",
         now: Callable[[], datetime] | None = None,
     ) -> None:
@@ -1153,7 +1165,10 @@ class DocumentHost(Host):
 
         self._documents = documents
         self.designs = DocumentDesigns(
-            documents, self if tree_host is None else tree_host, prefix=prefix, now=now
+            documents,
+            self if tree_host is None else tree_host,
+            prefix=prefix,
+            now=now,
         )
         self.history = DocumentHistory(self.designs)
         self.states = DocumentStates(self.designs)

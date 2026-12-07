@@ -10,6 +10,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from precis.store.types import ChunkInsert
+from precis_se.host import host_of
 from precis_web.routes.code_view import _workspaces
 
 
@@ -35,8 +36,8 @@ def _file(store, folder_id: int, path: str, text: str):
 
 
 def test_workspaces_match_design_spelling_and_part_of(store) -> None:
-    design = store.insert_ref(kind="se", slug="foo", title="foo", meta={})
-    other = store.insert_ref(kind="se", slug="bar", title="bar", meta={})
+    design = host_of(store).designs.create(slug="foo", title="foo", meta={})
+    other = host_of(store).designs.create(slug="bar", title="bar", meta={})
     by_kind = _folder(store, "se:foo", "by-kind")
     by_bare = _folder(store, "foo", "by-bare")  # bare spelling is se-only
     by_link = _folder(store, None, "by-link")
@@ -63,7 +64,7 @@ def test_bare_design_spelling_is_ignored_for_non_se_kinds(store) -> None:
 
 
 def test_files_sql_orders_by_path_and_skips_retired(store) -> None:
-    design = store.insert_ref(kind="se", slug="foo", title="foo", meta={})
+    design = host_of(store).designs.create(slug="foo", title="foo", meta={})
     folder = _folder(store, "se:foo")
     _file(store, folder.id, "b.py", "b = 2\n")
     _file(store, folder.id, "a.py", "a = 1\n")

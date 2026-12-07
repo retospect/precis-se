@@ -280,6 +280,8 @@ def test_trace_view_of_a_bound_block(backend, creating):
     else:
         ref = _new(host.designs, "wheel")
         host.designs.save(ref_id=ref, tree=tree, card_text="wheel")
+    if documents is not None:
+        assert host.records.patch_meta.call_args.kwargs["tx"] is None
     patched = host.records.get("structure", slug).meta
     assert patched["generated"] == {
         "workspace": "wheel",

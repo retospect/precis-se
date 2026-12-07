@@ -42,6 +42,7 @@ def _save_design(store: Store, slug: str, title: str, *blocks: SeBlock) -> int:
     return record.id
 
 
+@pytest.mark.sql_designs  # resolves the bound structure from the se_* rows; on documents a structure binding stays unresolved (decided 6 Dec)
 def test_se_database_snapshot_and_handler_include_dangling_block(
     store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -118,6 +119,7 @@ def test_se_reader_requires_positive_non_atomistic_kind(
     assert not out["all_atomistic_blocks_finished"] and not out["finished"]
 
 
+@pytest.mark.sql_designs  # resolves the bound structure from the se_* rows; on documents a structure binding stays unresolved (decided 6 Dec)
 def test_unbound_block_prevents_finished_mixed_se_inventory(store: Store) -> None:
     save_pair(store)
     ref_id = _save_design(
