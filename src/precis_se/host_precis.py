@@ -22,7 +22,7 @@ else in the package; their entry in ``_OPS`` is ``pool``.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
@@ -35,7 +35,7 @@ from precis.design import history as design_history
 from precis.design import scenarios as design_scenarios
 from precis.design import states as block_states
 from precis.dispatch import Hub
-from precis.errors import BadInput, NotFound
+from precis.errors import BadInput, NotFound, Unsupported
 from precis.store.types import Tag
 from precis_se import catalogue_sql, persist
 from precis_se.design_documents import DocumentHost
@@ -46,6 +46,7 @@ from precis_se.host import (
     Hexfold,
     History,
     Host,
+    Item,
     NotSetUp,
     Queued,
     States,
@@ -1026,6 +1027,40 @@ class _HubNeed(_Need):
         return self._hub
 
 
+class _Kinds(_HubNeed):
+    __slots__ = ()
+    _OPS: ClassVar[dict[str, str]] = {"find": "precis.handlers.paper.PaperHandler"}
+
+    def _has(self, operation: str) -> bool:
+        return operation == "find" and self._hub is not None
+
+    def find(
+        self, *, types: Sequence[str], q: str | None = None, n: int = 50
+    ) -> list[Item]:
+        hub = self._require_hub("kinds.find")
+        for kind in types:
+            if kind != "paper":
+                raise Unsupported(f"kinds.find does not support kind {kind!r}")
+        if not types or n <= 0:
+            return []
+
+        from precis.handlers.paper import PaperHandler
+
+        hits = PaperHandler(hub=hub).search_hits(q=q, page_size=n)
+        return [
+            Item(
+                handle=hit.uhandle
+                or (f"paper:{hit.slug}" if hit.slug else str(hit.ref_id)),
+                title=hit.title,
+                text=getattr(hit, "snippet", None)
+                or getattr(hit, "text", None)
+                or getattr(hit, "preview", None)
+                or "",
+            )
+            for hit in hits
+        ]
+
+
 @dataclass(frozen=True)
 class _StoredTurn(Turn):
     """The SQL chunk also has a timestamp for the web panel."""
@@ -1320,6 +1355,10 @@ class PrecisHost(Host):
         return _Records(self.store)
 
     @property
+    def kinds(self) -> _Kinds:  # type: ignore[override]
+        return _Kinds(self.store, self.hub)
+
+    @property
     def structures(self) -> _Structures:  # type: ignore[override]
         return _Structures(self.store)
 
@@ -1362,6 +1401,7 @@ NEEDS: dict[str, type[_Need]] = {
     "history": _History,
     "states": _States,
     "records": _Records,
+    "kinds": _Kinds,
     "structures": _Structures,
     "cad": _Cad,
     "catalogue": _Catalogue,

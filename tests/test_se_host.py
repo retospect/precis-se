@@ -15,6 +15,7 @@ from __future__ import annotations
 import inspect
 from contextlib import contextmanager, nullcontext
 from importlib import import_module
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
@@ -22,7 +23,7 @@ import psycopg
 import pytest
 
 from precis.dispatch import Hub
-from precis.errors import BadInput
+from precis.errors import BadInput, Unsupported
 from precis.response import Response
 from precis_se import host, host_precis, persist
 from precis_se.host import Host, NotSetUp, host_of
@@ -32,6 +33,7 @@ NEED_PROTOCOLS = {
     "history": host.History,
     "states": host.States,
     "records": host.Records,
+    "kinds": host.Kinds,
     "structures": host.Structures,
     "cad": host.Cad,
     "catalogue": host.Catalogue,
@@ -720,6 +722,7 @@ def test_every_operation_of_the_tables_is_exercised() -> None:
     assert statements == BY_PERSIST | BY_STATEMENT
     store_calls = {(row[0], row[1]) for row in HANDED_ON}
     composed = {
+        ("kinds", "find"),
         ("structures", "save"),
         ("designs", "reference"),
         ("links", "check_tags"),
@@ -732,6 +735,34 @@ def test_every_operation_of_the_tables_is_exercised() -> None:
         ("models", "embed"),
     }
     assert store_calls == set(by_table) - statements - BY_MODULE - composed
+
+
+def test_kinds_find_maps_paper_hits(monkeypatch: pytest.MonkeyPatch) -> None:
+    hub = Mock(spec=Hub)
+    kinds = host_of(hub).kinds
+    handler = Mock()
+    monkeypatch.setattr(kinds._OPS["find"], handler)
+    handler.return_value.search_hits.return_value = [
+        SimpleNamespace(uhandle="pa12", title="First", preview="excerpt"),
+        SimpleNamespace(uhandle=None, slug="rim", title="Second", snippet="snippet"),
+        SimpleNamespace(uhandle=None, slug=None, ref_id=14, title="Third", text="text"),
+        SimpleNamespace(uhandle="pa15", title="Fourth"),
+    ]
+    assert kinds.fills("find")
+    assert kinds.find(types=["paper"], q="rim", n=4) == [
+        host.Item("pa12", "First", "excerpt"),
+        host.Item("paper:rim", "Second", "snippet"),
+        host.Item("14", "Third", "text"),
+        host.Item("pa15", "Fourth", ""),
+    ]
+    handler.assert_called_once_with(hub=hub)
+    handler.return_value.search_hits.assert_called_once_with(q="rim", page_size=4)
+    with pytest.raises(Unsupported, match="patent"):
+        kinds.find(types=["paper", "patent"])
+    bare = host_of(Recorder()).kinds
+    assert not bare.fills("find")
+    with pytest.raises(NotSetUp, match=r"kinds\.find"):
+        bare.find(types=["paper"])
 
 
 def test_jobs_and_models_fill_what_the_handle_can_reach() -> None:

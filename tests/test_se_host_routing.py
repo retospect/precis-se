@@ -106,6 +106,7 @@ HANDED_ON: dict[str, int] = {
 #: Adapter targets called without passing a store.
 WITHOUT_STORE = {
     "hub.sibling('job').put",
+    "precis.handlers.paper.PaperHandler",
     "precis.utils.llm.router.route",
     "precis.utils.embed_query.embed_query",
     "precis.store.types.Tag",
@@ -120,10 +121,9 @@ AROUND: dict[str, dict[str, int]] = {
     "a job is queued through the hub": {},
     "a language model is asked": {},
     "the embedder of the hub is read": {},
-    # The handler receives its hub, asks for its host and passes it to the
-    # paper search. The chat and the pages call handlers with it.
+    # The handler receives its hub and asks for its host.
+    # The chat and the pages call handlers with the hub.
     "the hub is named": {
-        "atomic/render.py": 1,
         "handler.py": 11,
         "web/design_turn.py": 12,
         "web/routes/blocktree_view.py": 4,

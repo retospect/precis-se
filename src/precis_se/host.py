@@ -30,6 +30,7 @@ The needs, by the attribute of :class:`Host` that fills them:
 ``states``      :class:`States`      block states, transitions and scenarios
 ``records``     :class:`Records`     things of any kind, by kind and slug or
                                      by id
+``kinds``       :class:`Kinds`       things of other kinds, found by search
 ``structures``  :class:`Structures`  atomistic structures a block binds or
                                      the package generates
 ``cad``         :class:`Cad`         cad designs and the fields they refer to
@@ -55,7 +56,7 @@ Put validates tags before the design unit and applies them afterwards. A workspa
 records its origin in the design unit and adds the host link afterwards.
 
 Most callers hold a store. The handler also has the hub, which it gives to
-:func:`host_of` to queue a job or embed a query. With a store alone the
+:func:`host_of` to search papers, queue a job or embed a query. With a store alone the
 precis-mcp adapter can record a job and ask the model router. A :class:`Host`
 passes through :func:`host_of` unchanged.
 
@@ -68,7 +69,7 @@ that goes around the handle.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
@@ -474,6 +475,25 @@ class States(Need, Protocol):
 
 
 # ── things of any kind ───────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Item:
+    """A thing of another kind the host found: its handle, title and the text its search read."""
+
+    handle: str
+    title: str
+    text: str
+
+
+class Kinds(Need, Protocol):
+    """Things of other kinds, found through the host's search."""
+
+    def find(
+        self, *, types: Sequence[str], q: str | None = None, n: int = 50
+    ) -> list[Item]:
+        """Up to ``n`` things of the kinds ``types`` matching ``q``, best first."""
+        ...
 
 
 class Records(Need, Protocol):
@@ -910,6 +930,7 @@ class Host:
     history: History = _Unfilled("history")  # type: ignore[assignment]
     states: States = _Unfilled("states")  # type: ignore[assignment]
     records: Records = _Unfilled("records")  # type: ignore[assignment]
+    kinds: Kinds = _Unfilled("kinds")  # type: ignore[assignment]
     structures: Structures = _Unfilled("structures")  # type: ignore[assignment]
     cad: Cad = _Unfilled("cad")  # type: ignore[assignment]
     catalogue: Catalogue = _Unfilled("catalogue")  # type: ignore[assignment]

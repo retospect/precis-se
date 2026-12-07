@@ -8,10 +8,9 @@ here rather than in :mod:`precis_se.handler` for the reason the whole
 must not produce one file.
 
 Both views are **store-aware reads** — they hydrate the ``structure``
-designs a design's blocks/ports are bound to (``mechanics``) or run the
-paper corpus's own search engine (``literature``) — so they take the store
-explicitly. The checkers they call stay pure: :mod:`precis_se.atomic.
-mechanics` never touches a store, the same "assemble in the view path,
+designs a design's blocks/ports are bound to (``mechanics``) or ask the
+host to search papers (``literature``). The checkers they call stay pure:
+:mod:`precis_se.atomic.mechanics` never touches a store, the same "assemble in the view path,
 keep the checker pure" split :func:`precis_se.atomic.validate.
 validate_atomic` uses.
 """
@@ -21,18 +20,17 @@ from __future__ import annotations
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any
 
-from precis.errors import NotFound
+from precis.errors import NotFound, Unsupported
 from precis.format import render_agent_table
 from precis.mcpd.verbcall import render_verb
 from precis.response import Response
 from precis.structure import Scene as StructScene
 from precis_se.atomic import mechanics as se_mechanics
 from precis_se.atomic import validate as se_atomic_validate
-from precis_se.host import host_of
+from precis_se.host import Host, host_of
 from precis_se.ops import SeTree, effective_envelope, effective_ports
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
-    from precis.dispatch import Hub
     from precis.store import Store
 
 
@@ -460,7 +458,7 @@ def render_mechanics(store: Store, tree: SeTree) -> str:
 
 
 def literature_query(
-    store: Store, tree: SeTree, ref: Any, *, block_name: str | None = None
+    store: Store | Host, tree: SeTree, ref: Any, *, block_name: str | None = None
 ) -> str:
     """Deterministic paper-search query built from the design's own
     material — **no LLM step**, the ``structure`` precedent's own opening
@@ -537,39 +535,34 @@ def literature_query(
 
 
 def render_literature(
-    hub: Hub, store: Store, tree: SeTree, ref: Any, *, block_name: str | None
+    host: Host, tree: SeTree, ref: Any, *, block_name: str | None
 ) -> Response:
-    """``view='literature'`` — run the deterministic query above against
-    the paper corpus via ``PaperHandler.search_hits``, the same fused
-    block-search engine ``kind='paper'`` search uses, called in-process
-    (the ``structure`` precedent, verbatim). Returns both the generated
-    query (so the caller can see/refine it — proposals are per-block, small
-    blast radius, so seeing exactly what ran matters) and the ranked hits.
-    Pure read: no writes, no LLM, no network beyond the existing
-    paper-search path."""
-    from precis.handlers.paper import PaperHandler
-
-    query = literature_query(store, tree, ref, block_name=block_name)
+    """Show the generated query and the matching papers in host search order.
+    The table omits scores because the host supplies only handles, titles and text.
+    """
+    query = literature_query(host, tree, ref, block_name=block_name)
     subject = f"block {block_name!r} of design" if block_name else "design"
-    hits = PaperHandler(hub=hub).search_hits(q=query, page_size=10)
     head = f"# literature query for {subject} {ref.slug}:\n> {query}"
+    try:
+        kinds = host.kinds
+        hits = (
+            kinds.find(types=["paper"], q=query, n=10) if kinds.fills("find") else None
+        )
+    except Unsupported:
+        hits = None
     if not hits:
+        notice = (
+            "papers are not available on this host yet"
+            if hits is None
+            else "no matching papers"
+        )
         return Response(
-            body=f"{head}\n\nno matching papers\n\n"
+            body=f"{head}\n\n{notice}\n\n"
             "Next: enrich the block's desc=/use= (or the design's "
             "description=) for a sharper query, or "
             f"{render_verb('search', 'paper', q=query)} by hand for a wider net."
         )
-    rows = [
-        {
-            "handle": hit.uhandle
-            or (f"paper:{hit.slug}" if hit.slug else str(hit.ref_id)),
-            "title": hit.title,
-            "score": f"{hit.score:.3f}",
-        }
-        for hit in hits
-    ]
+    rows = [{"handle": hit.handle, "title": hit.title} for hit in hits]
     return Response(
-        body=f"{head}\n\n"
-        + render_agent_table(rows, schema=["handle", "title", "score"])
+        body=f"{head}\n\n" + render_agent_table(rows, schema=["handle", "title"])
     )

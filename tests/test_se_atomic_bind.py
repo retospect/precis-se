@@ -32,14 +32,16 @@ from __future__ import annotations
 
 import json
 import math
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 
 from precis.cad.vec import rotation as cad_rotation
 from precis.dispatch import Hub
-from precis.errors import BadInput, NotFound
+from precis.errors import BadInput, NotFound, Unsupported
 from precis.handlers.structure import StructureHandler
 from precis.store import ChunkInsert, Store
 from precis.structure.cell import Cell
@@ -50,7 +52,7 @@ from precis_se.atomic.apply import HANDLER_LEVEL_OPS, all_op_names
 from precis_se.atomic.generators import GENERATORS
 from precis_se.atomic.generators.sp2 import VDW_MARGIN_A
 from precis_se.handler import SeHandler
-from precis_se.host import host_of
+from precis_se.host import Host, Item, Kinds, NotSetUp, host_of
 from precis_se.ops import ConnectSpec, PortSpec, SeBlock, SeTree, known_ops
 
 
@@ -1712,6 +1714,51 @@ def test_mechanics_view_reports_unfilled_for_an_unbound_bond(
 
 
 # ── view='literature': a deterministic (no-LLM) query ────────────────────
+
+
+class _LiteratureHost(Host):
+    def __init__(self) -> None:
+        self.kinds = Mock(spec=Kinds)
+        self.kinds.fills.return_value = True
+
+
+def test_literature_view_asks_the_host_for_ranked_papers() -> None:
+    host = _LiteratureHost()
+    host.kinds.find.return_value = [
+        Item("pa9", "Threading rods", "first excerpt"),
+        Item("pa2", "Rigid rotaxanes", "second excerpt"),
+    ]
+    ref = SimpleNamespace(slug="assembly", meta={"description": "rotaxane"})
+    tree = SeTree(blocks={"axle": SeBlock(name="axle", descr="rigid rod")})
+    body = se_atomic_render.render_literature(host, tree, ref, block_name="axle").body
+    query = "rotaxane — axle rigid rod"
+    host.kinds.find.assert_called_once_with(types=["paper"], q=query, n=10)
+    assert body.startswith(
+        f"# literature query for block 'axle' of design assembly:\n> {query}"
+    )
+    assert (
+        body.index("pa9")
+        < body.index("Threading rods")
+        < body.index("pa2")
+        < body.index("Rigid rotaxanes")
+    )
+    assert "score" not in body
+
+
+@pytest.mark.parametrize("error", [None, NotSetUp, Unsupported])
+def test_literature_view_reports_unavailable_papers(error) -> None:
+    host = _LiteratureHost()
+    host.kinds.fills.return_value = error is not None
+    if error is not None:
+        host.kinds.find.side_effect = error("paper unavailable")
+    ref = SimpleNamespace(slug="assembly", meta={"description": "rotaxane"})
+    body = se_atomic_render.render_literature(host, SeTree(), ref, block_name=None).body
+    assert body.startswith(
+        "# literature query for design assembly:\n> rotaxane\n\npapers are not available on this host yet\n"
+    )
+    assert 'search {"t": "paper"' in body
+    if error is None:
+        host.kinds.find.assert_not_called()
 
 
 def test_literature_view_builds_the_whole_design_query(

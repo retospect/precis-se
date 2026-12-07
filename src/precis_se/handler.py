@@ -2251,7 +2251,7 @@ class SeHandler(Handler):
             if lit_block and lit_block not in tree.blocks:
                 raise NotFound(no_block_msg(tree, lit_block))
             return se_atomic_render.render_literature(
-                self.hub, self.store, tree, ref, block_name=lit_block
+                host_of(self.hub), tree, ref, block_name=lit_block
             )
         if v == "clearance":
             return Response(body=_render_clearance(self.store, tree, args))

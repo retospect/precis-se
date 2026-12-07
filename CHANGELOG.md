@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+The literature view searches papers through the host’s new `kinds.find`
+operation and shows their handles and titles in ranked order. When paper
+search is unavailable, the view shows the query and a hint for searching by hand.
+
 Under precis-mcp, `PRECIS_SE_DESIGNS=documents` puts designs, history,
 block states and the hexfold catalogue in the documents supplied by the
 host's `use_documents` hook. SQL remains the default. Accessing these

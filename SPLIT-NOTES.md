@@ -72,8 +72,8 @@ pcb) and `precis_geom._board`.
 
 ## What the package asks of its host
 
-`precis_se.host` names what the package needs from outside itself. Its thirteen
-needs have 110 named operations.
+`precis_se.host` names what the package needs from outside itself. Its fourteen
+needs have 111 named operations.
 
 | Need | What it is | Operations |
 |---|---|---|
@@ -81,6 +81,7 @@ needs have 110 named operations.
 | `history` | revisions, checkpoints and branches of a design | 13 |
 | `states` | the states and transitions of a design's blocks, and its scenario | 13 |
 | `records` | things of other kinds, found by kind and slug or id | 10 |
+| `kinds` | search other kinds by query, returning handles, titles and excerpts in ranked order | 1 |
 | `structures` | atoms: the structures a block or a port binds, including saves with generated metadata and tags | 7 |
 | `cad` | cad designs and the fields computed on them | 5 |
 | `catalogue` | components, boards, materials, measurands, findings of the design tree | 10 |
@@ -113,21 +114,22 @@ workspace metadata and run then commit in one design mutation or fork creation.
 On documents that unit publishes the design documents in one apply. The
 host assigns a fork its number at apply, after which se can index its links.
 
-The package calls `host_of(handle)` in 329 places across 51 modules. A
+The package calls `host_of(handle)` in 331 places across 52 modules. A
 `Host` passes through unchanged. The precis-mcp adapter wraps a store or,
 when given a hub, keeps the hub beside its store. Either handle can
-record a job and ask a language model. The hub is needed to queue a job
-and to embed a query. A hub without an embedder returns `None` for the
+record a job and ask a language model. The hub is needed to search papers,
+queue a job and embed a query. A hub without an embedder returns `None` for the
 vector. A document host fills neither `jobs` nor `models`, also behind a
 hub: a hub whose store is a host gives that host. An unfilled operation
 raises `NotSetUp`, and `fills(...)` says beforehand whether the host fills
 it. `models.embed` is to go when the search of precis-mcp takes the words
 of a query and embeds them itself.
 
-The handler still takes the hub and gives it to the literature view to
-search the paper kind. Design chat records turns through the host’s `chat` need
-and applies edits through the se handler. On a host without chat the web
-route displays a refusal.
+The literature view asks `kinds.find` for up to ten papers. When the host
+cannot search papers, the view shows the generated query, an availability
+notice and the same hand-search hint it gives for an empty search.
+Design chat records turns through the host’s `chat` need and applies edits
+through the se handler. On a host without chat the web route displays a refusal.
 The scratch importer's optional design view, the page that saves a note
 and the taxon lookup for a measurand each construct a hub from a store
 to use a handler. These three calls are counted in `HANDED_ON`.
@@ -467,10 +469,10 @@ handler that reads only a tree fails the test.
   links and placement, one yields a job claim, and 12 do other work.
   The table `HANDED_ON` in `tests/test_se_host_routing.py` counts each
   one and fails when a count changes.
-- **What goes around the handle.** The hub is still named in four modules
-  outside the adapter. The handler takes it at construction and passes it
-  to the literature view for paper searches. The design chat and pages
-  use it for conversations and se edits. The table `AROUND` counts those
+- **What goes around the handle.** The hub is still named in three modules
+  outside the adapter. The handler gives the literature view its host.
+  The design chat and pages use the hub for conversations and se edits.
+  The table `AROUND` counts those
   mentions, including the handler giving the hub to `host_of`. Its counts
   for direct job submissions, model requests and embedder reads are zero.
 - **Imports.** 700 import statements name modules of precis-mcp or of
