@@ -196,6 +196,7 @@ def test_se_view_revisions_lists_rev_time_ops_and_block_count(
     rows = [ln for ln in body.splitlines() if ln.startswith("| ") and "rev" not in ln]
     assert len(rows) == 2
     assert rows[0].startswith("| 1 |") and "add_block" in rows[0]
-    assert rows[0].rstrip().endswith("| 2 |")
-    assert rows[1].startswith("| 2 |") and rows[1].rstrip().endswith("| 3 |")
+    undo = "reachable" if host_of(se.store).designs.fills("restore") else "not held"
+    assert rows[0].endswith(f"| 2 | {undo} |")
+    assert rows[1].startswith("| 2 |") and rows[1].endswith(f"| 3 | {undo} |")
     assert "Z |" in rows[1]

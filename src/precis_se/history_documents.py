@@ -21,6 +21,7 @@ from precis.design.history import Branch, Checkpoint, Revision
 from precis.errors import BadInput
 from precis_se import persist
 from precis_se.design_documents import DocumentDesigns, _Mutation
+from precis_se.host import DocumentRevision
 from precis_se.states_documents import copied_state_counts
 
 
@@ -50,7 +51,8 @@ def _envelope(history: dict[str, Any]) -> int:
 
 
 def _revision(row: dict[str, Any]) -> Revision:
-    return Revision(
+    return DocumentRevision(
+        state=row["state"],
         rev=row["rev"],
         ops=deepcopy(row["ops"]),
         turn=row["turn"],

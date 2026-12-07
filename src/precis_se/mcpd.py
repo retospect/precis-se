@@ -333,7 +333,9 @@ class Se(Plugin):
 
         Ops: add_block/connect/set_pose/set_envelope/add_port/set_load and
         many more; one bad op rolls the whole batch back. Blocks are
-        addressed by label or "#<uid>".
+        addressed by label or "#<uid>". On a store with design document
+        history, send {"op": "undo"} alone to restore the previous save,
+        or {"op": "undo", "to": 2} to restore the state after revision 2.
 
         Args:
             id: The design to edit: its handle, slug or id, e.g. "wheelchair-2".

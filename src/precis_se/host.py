@@ -76,10 +76,11 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from mcp_dispatch_store import Document, DocumentStore
 
+from precis.design.history import Revision
 from precis.errors import Unsupported
 
 if TYPE_CHECKING:
-    from precis.design.history import Branch, Checkpoint, Revision
+    from precis.design.history import Branch, Checkpoint
     from precis.design.scenarios import Scenario
     from precis.design.states import BlockState, Transition
     from precis_se.ops import SeTree
@@ -90,6 +91,18 @@ Tx = Any
 
 class NotSetUp(Unsupported):
     """A need this host does not fill. The message names the need."""
+
+
+SQL_UNDO_MESSAGE = (
+    "undo needs designs kept as documents; restore_revision puts the tree back"
+)
+
+
+@dataclass(frozen=True)
+class DocumentRevision(Revision):
+    """A save's version of design.json, or None for a pre-port save."""
+
+    state: str | None = None
 
 
 class Record(Protocol):
@@ -166,6 +179,11 @@ class Designs(Need, Protocol):
 
     def load(self, ref_id: int, *, tx: Tx | None = None) -> SeTree:
         """The live block tree of a design, wired to the other needs."""
+        ...
+
+    def restore(self, ref_id: int, state: str, *, tx: Tx) -> None:
+        """Stage a held version of design.json in the design's mutation.
+        Block states and other side documents keep their current contents."""
         ...
 
     def save(

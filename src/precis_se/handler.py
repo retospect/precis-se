@@ -168,7 +168,7 @@ from precis_se.atomic.apply import PendingJob, apply_ops_with_atomic
 from precis_se.chain import drc as se_chain_drc
 from precis_se.chain import findings as se_chain_findings
 from precis_se.flatpack import checks as se_flatpack_checks
-from precis_se.host import host_of
+from precis_se.host import SQL_UNDO_MESSAGE, DocumentRevision, NotSetUp, host_of
 from precis_se.identity import AmbiguousLabel, block_by_uid, resolve_block
 from precis_se.ops import (
     SeBlock,
@@ -446,6 +446,8 @@ class SeHandler(Handler):
             "declare_states/declare_transitions/set_current_state/"
             "declare_helix/declare_strand/add_domain/unpair/remove_domain/"
             "fill_complement/clear_chain/layout_chain/import_trace); "
+            "undo (edit only, sole op) restores the previous save of design.json "
+            "on a store with history. Pass an integer in 'to' to restore that save. "
             "import_workspace(workspace=, run={relpath:text} OR "
             "staged=<sha256>, files?=, dry_run?=, "
             "target?='design'|'fork') — edit-only, the sole op "
@@ -1328,6 +1330,8 @@ class SeHandler(Handler):
                     f"{history_op} must be the only op in its edit call",
                     next=f"{render_verb('edit', 'se', id=str(ref.slug), ops=[{'op': history_op}])}",
                 )
+            if history_op == "undo":
+                return self._undo(ref, op_list[0], turn=turn)
             if history_op == "restore_revision":
                 return self._restore_revision(ref, op_list, turn=turn)
             if history_op == "restore":
@@ -1460,6 +1464,76 @@ class SeHandler(Handler):
             ),
         ]
         return Response(body="\n".join(lines))
+
+    def _undo(self, ref: Any, op: dict[str, Any], *, turn: str | None) -> Response:
+        """Restore design.json and record the undo in the same unit. Block
+        states and other side documents are not restored."""
+        host = host_of(self.store)
+        designs = host.designs
+        menu = render_verb("get", "se", id=str(ref.slug), view="revisions")
+        to = op.get("to")
+        if "to" in op and (isinstance(to, bool) or not isinstance(to, int)):
+            raise BadInput("undo requires an integer 'to' when given", next=menu)
+        with designs.mutation(ref.id) as tx:
+            current = designs.reference(ref.id, tx=tx)["revision"]
+            if not designs.fills("restore"):
+                if current is None:
+                    raise NotSetUp(SQL_UNDO_MESSAGE, next=menu)
+                raise NotSetUp(
+                    "this store keeps no earlier states",
+                    next="Use a document store with history to keep future saves for undo.",
+                )
+            revs = host.history.list_revisions(ref.id, tx=tx)
+            if to is None:
+                if len(revs) < 2:
+                    raise BadInput(
+                        "nothing to undo; make a second save first", next=menu
+                    )
+                target = revs[-2]
+            else:
+                target = next((r for r in revs if r.rev == to), None)
+                if target is None:
+                    have = (
+                        f"available revisions: {revs[0].rev}..{revs[-1].rev}"
+                        if revs
+                        else "this design has no recorded revisions"
+                    )
+                    raise NotFound(
+                        f"se design {ref.slug!r} has no revision {to}; {have}",
+                        next=menu,
+                    )
+            if not isinstance(target, DocumentRevision) or target.state is None:
+                raise BadInput(
+                    f"rev {target.rev} is from before the port; its tree is in the export's archive and cannot be restored",
+                    next=menu,
+                )
+            if target.state == current:
+                raise BadInput(
+                    f"se design {ref.slug!r} is already in that state (rev {target.rev})",
+                    next=menu,
+                )
+            try:
+                designs.restore(ref.id, target.state, tx=tx)
+            except NotFound as exc:
+                raise NotFound(f"rev {target.rev}: {exc}", next=menu) from exc
+            new_rev = host.history.record_save(
+                ref.id, ops=[{"op": "undo", "to": target.rev}], turn=turn, tx=tx
+            )
+            tree = designs.load(ref.id, tx=tx)
+            header = designs.header(ref.id, tx=tx)
+            assert header is not None
+            title, meta = header
+        persist.sync_realized_by(self.store, ref.id, tree)
+        return Response(
+            body=(
+                f"# se design '{ref.slug}' undone to rev {target.rev} (recorded as rev {new_rev})\n\n"
+                + _render_tree(
+                    tree,
+                    title or str(ref.slug),
+                    str(meta.get("description") or "").strip(),
+                )
+            )
+        )
 
     def _restore_revision(
         self, ref: Any, op_list: list[dict[str, Any]], *, turn: str | None
@@ -1961,18 +2035,24 @@ class SeHandler(Handler):
         return slug if slug is not None else f"ref {ref_id}"
 
     def _render_revisions(self, ref: Any) -> str:
-        revs = host_of(self.store).history.list_revisions(ref.id)
+        host = host_of(self.store)
+        revs = host.history.list_revisions(ref.id)
         if not revs:
             return (
                 f"# se design '{ref.slug}' revisions\n\n"
                 "no recorded revisions (saved before the ledger existed)"
             )
-        ckpts = {c.id: c for c in host_of(self.store).history.list_checkpoints(ref.id)}
+        ckpts = {c.id: c for c in host.history.list_checkpoints(ref.id)}
+        held = set()
+        if host.designs.fills("restore"):
+            path = host.designs.reference(ref.id)["path"]
+            assert path is not None
+            held = {version.revision for version in host.documents().versions(path)}
         lines = [
             f"# se design '{ref.slug}' revisions ({len(revs)})",
             "",
-            "| rev | time (UTC) | ops | blocks |",
-            "|---|---|---|---|",
+            "| rev | time (UTC) | ops | blocks | undo |",
+            "|---|---|---|---|---|",
         ]
         for r in revs:
             when = (
@@ -1985,7 +2065,13 @@ class SeHandler(Handler):
             )
             ck = ckpts.get(r.checkpoint_id) if r.checkpoint_id is not None else None
             blocks = (ck.headline or {}).get("blocks", "?") if ck else "?"
-            lines.append(f"| {r.rev} | {when} | {names or '—'} | {blocks} |")
+            if isinstance(r, DocumentRevision) and r.state is None:
+                undo = "before the port"
+            elif isinstance(r, DocumentRevision) and r.state in held:
+                undo = "reachable"
+            else:
+                undo = "not held"
+            lines.append(f"| {r.rev} | {when} | {names or '—'} | {blocks} | {undo} |")
         lines += [
             "",
             f"restore: {render_verb('edit', 'se', id=str(ref.slug), ops=[{'op': 'restore_revision', 'rev': '<N>'}])}",
@@ -4205,7 +4291,7 @@ def _envelope_revision_line(store: Any, ref_id: int) -> str:
 #: sole op of its call, intercepted by :meth:`SeHandler._edit_impl` before
 #: the op table — like ``restore_revision``, they act on the design's
 #: history (snapshot, restore, branch), not on its tree.
-_HISTORY_OPS = ("restore_revision", "checkpoint", "restore", "pin")
+_HISTORY_OPS = ("restore_revision", "undo", "checkpoint", "restore", "pin")
 
 
 def _mint_tightenings(

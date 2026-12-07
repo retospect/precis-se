@@ -422,15 +422,7 @@ def test_retry_matches_a_clean_document_apply(monkeypatch, import_clock, existin
     assert import_twice(True) == import_twice(False)
 
 
-@pytest.mark.sql_designs  # undoes its clean control with a database rollback, which a document store has no part in
 def test_retry_reuses_committed_host_records(store, monkeypatch, import_clock):
-    from tests.test_se_design_stores import _comparable
-
-    # Compare two imports of exactly the same design and workspace slugs.
-    # Roll back only the clean control to release those names for the retry.
-    class EndControl(Exception):
-        pass
-
     host = host_of(store)
     op = _op(files={"main.py": MAIN_PY})
 
@@ -443,19 +435,13 @@ def test_retry_reuses_committed_host_records(store, monkeypatch, import_clock):
                 "ORDER BY r.kind, i.id_value, r.ref_id"
             ).fetchall()
 
-    def snapshot():
-        ref = host.designs.find("ws-op")
+    def snapshot(design, records):
+        ref = host.designs.find(design)
         return (
             _comparable(persist.tree_to_json(host.designs.load(ref.id))),
             ref.meta["workspaces"],
-            [(k, slug) for k, slug, _ in live_records()],
+            [(k, slug) for k, slug, _ in records],
         )
-
-    with pytest.raises(EndControl), store.atomic():
-        _design(_se(store))
-        workspace_import.import_workspace_op(host, design="ws-op", op=op)
-        clean = snapshot()
-        raise EndControl
 
     _design(_se(store))
     with monkeypatch.context() as patch:
@@ -478,11 +464,22 @@ def test_retry_reuses_committed_host_records(store, monkeypatch, import_clock):
     assert not host.designs.load(host.designs.find("ws-op").id).blocks
     workspace_import.import_workspace_op(host, design="ws-op", op=op)
     assert live_records() == orphans
-    assert snapshot() == clean
+    retried = snapshot("ws-op", orphans)
     assert (
         "".join(c.text for c in host.text.chunks_of(_file_paths(store)["main.py"]))
         == MAIN_PY
     )
+
+    # Keep both imports live. Compare all fields, including record slug
+    # suffixes, after translating the control's two names to the retry's.
+    _design(_se(store), "control-design")
+    workspace_import.import_workspace_op(
+        host, design="control-design", op={**op, "workspace": "control-workspace"}
+    )
+    clean = snapshot("control-design", [r for r in live_records() if r not in orphans])
+    assert json.dumps(clean, sort_keys=True).replace("control-design", "ws-op").replace(
+        "control-workspace", op["workspace"]
+    ) == json.dumps(retried, sort_keys=True)
 
 
 @pytest.mark.parametrize(

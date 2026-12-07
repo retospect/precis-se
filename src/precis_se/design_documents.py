@@ -87,6 +87,7 @@ from mcp_dispatch_store import (
     Delete,
     Document,
     DocumentMissing,
+    Restore,
     RevisionConflict,
     Write,
     check_name,
@@ -100,7 +101,7 @@ from precis.structure.completion_types import SeCompletionSnapshot
 from precis_geom import trace_schema
 from precis_se import persist
 from precis_se.catalogue_documents import DocumentHexfold
-from precis_se.host import Described, Documents, Host, host_of
+from precis_se.host import Described, Documents, Host, NotSetUp, host_of
 from precis_se.ops import OP_TRACE_ROOT, SeBlock, SeTree
 
 INDEX_FORMAT: Final = "se-designs/2"
@@ -244,6 +245,7 @@ class _Mutation:
         self.active = True
         self.creating = ref_id == _NEW_DESIGN and kept is not None
         self.changed = self.creating
+        self.restore_state: str | None = None
         self.documents = documents
         # If creation fails, undo the uid and trace changes save made to the
         # caller's tree.
@@ -349,7 +351,7 @@ class _Mutation:
                     raise ValueError(
                         "a snapshot needs a stored state of the design"
                     ) from None
-        changes: list[Write | Delete] = []
+        changes: list[Write | Delete | Restore] = []
         for change in before:
             if isinstance(change, Delete) and change.name in self.writes:
                 # The old content is archived. Replace it directly at its old path.
@@ -359,14 +361,30 @@ class _Mutation:
                 )
             else:
                 changes.append(change)
-        changes.append(Write(self.kept.path, self.kept.body, expect=self.kept.revision))
+        # A later edit in this unit may have changed the restored body.
+        if (
+            self.restore_state is not None
+            and revision_of(self.kept.body) == self.restore_state
+        ):
+            changes.append(
+                Restore(self.kept.path, self.restore_state, expect=self.kept.revision)
+            )
+        else:
+            changes.append(
+                Write(self.kept.path, self.kept.body, expect=self.kept.revision)
+            )
         # On files a process can die between replacements. Content goes
         # first, then the immutable saves, then the menu that names them.
         history = f"{self.folder}/history.json"
         changes.extend(write for name, write in self.writes.items() if name != history)
         if history in self.writes:
             changes.append(self.writes[history])
-        self.documents.apply(changes)
+        try:
+            self.documents.apply(changes)
+        except DocumentMissing as exc:
+            if self.restore_state is not None and exc.args == (self.kept.path,):
+                raise NotFound("the store no longer holds that design version") from exc
+            raise
 
 
 class DocumentDesigns:
@@ -394,7 +412,10 @@ class DocumentDesigns:
         self._now = now if now is not None else lambda: datetime.now(UTC)
 
     def fills(self, *operations: str) -> bool:
-        return all(operation in _FILLED for operation in operations)
+        return all(
+            operation in _FILLED or (operation == "restore" and self._documents.history)
+            for operation in operations
+        )
 
     # ── the documents ────────────────────────────────────────────────────
 
@@ -829,6 +850,31 @@ class DocumentDesigns:
         """The live tree of a design. A design that is retired, or that is
         not there, has no live blocks, as with the SQL store."""
         return self._tree(ref_id, self._body(ref_id, tx) or {}, tx=tx)
+
+    def restore(self, ref_id: int, state: str, *, tx: _Mutation) -> None:
+        """Stage a Restore against the revision read on entry to the mutation."""
+        if not self._documents.history:
+            raise NotSetUp("undo needs a store that keeps earlier states")
+        if (
+            not isinstance(tx, _Mutation)
+            or not tx.active
+            or tx.creating
+            or tx.ref_id != ref_id
+            or tx.documents is not self._documents
+        ):
+            raise ValueError("restore needs the active mutation of this design")
+        kept = tx.kept
+        if kept is None:
+            raise NotFound(f"se design {ref_id} not found")
+        try:
+            body = self._documents.read(kept.path, state).json
+        except DocumentMissing as exc:
+            raise NotFound("the store no longer holds that design version") from exc
+        if body["identity"] != kept.body["identity"]:
+            raise NotFound("that version belongs to a previous design with this slug")
+        tx.kept = kept._replace(body=body)
+        tx.restore_state = state
+        tx.changed = True
 
     def _tree(self, ref_id: int, body: dict[str, Any], *, tx: Any = None) -> SeTree:
         tree = persist.tree_from_json(

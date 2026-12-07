@@ -79,13 +79,13 @@ live") or promoted building blocks. Incremental changes go through
 `create {"path": "se/edit", "id": "<id>", "ops": []}`. Op batches are **atomic**: one bad op
 rolls the whole batch back.
 
-A full-replace put has no automatic undo, so export the old ops first:
+For a backup before a full-replace put, export the old ops first:
 page `get {"path": "se/get", "id": "<id>", "view": "ops", "page": 1, "page_size": 5}`
 in slices (larger pages fold), advancing `page`, and save the pages
 outside any job temp directory. Verify the saved op count, duplicates and
 block count against the dry run before applying the put. After an
 accidental wipe see Design history: `view='revisions'`, then
-`restore_revision`.
+`undo` or `restore_revision`.
 
 `scenario` names the **production context**: `prototype` (one off,
 lifetime physics OFF) · `small_batch` (100, indoor five-year service) ·
@@ -405,6 +405,14 @@ new revision — nothing is rewound. An unknown N names the available range.
 After an accidental wipe (an overwriting put), list `view='revisions'`,
 pick the last good rev and send `restore_revision` as the only op in the
 call; other ops alongside it are refused.
+
+On a document store with history, `create {"path": "se/edit", "id": "<id>", "ops": [{"op": "undo"}]}`
+restores the previous save. To restore the state after revision 2, use
+`create {"path": "se/edit", "id": "<id>", "ops": [{"op": "undo", "to": 2}]}`.
+Undo restores the whole `design.json`, including its tree, title and metadata, and
+records a new revision. Block states and other side documents keep their current
+values. The undo column in `view='revisions'` marks held states as reachable and
+identifies pre-port saves and versions the store no longer holds.
 
 **Envelope revision.** A save that replaces a surviving block's envelope
 (including none → set) mints the next envelope revision; a new block or a

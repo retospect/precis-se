@@ -40,6 +40,7 @@ from precis.store.types import Tag
 from precis_se import catalogue_sql, persist
 from precis_se.design_documents import DocumentHost
 from precis_se.host import (
+    SQL_UNDO_MESSAGE,
     Answer,
     Designs,
     Documents,
@@ -129,6 +130,8 @@ class _Designs(_Need):
     }
 
     def _has(self, operation: str) -> bool:
+        if operation == "restore":
+            return False
         if operation == "creation":
             return super()._has("creation") and super()._has("create")
         return super()._has(operation) and (
@@ -166,6 +169,9 @@ class _Designs(_Need):
         if ref is None or ref.slug is None:
             raise NotFound(f"se design {ref_id} not found")
         return {"path": f"designs/{ref.slug}/design.json", "revision": None}
+
+    def restore(self, ref_id: int, state: str, *, tx: Tx) -> None:
+        raise NotSetUp(SQL_UNDO_MESSAGE)
 
     def stamp_meta(
         self, ref_id: int, updates: dict[str, Any], *, tx: Tx = _UNSET

@@ -174,7 +174,10 @@ def test_precis_fills_every_operation_of_the_need(need: str) -> None:
     declared = _operations(NEED_PROTOCOLS[need])
     filled = host_precis.NEEDS[need]
     assert _operations(filled) == declared
-    assert set(filled._OPS) == declared
+    document_only = {"restore"} if need == "designs" else set()
+    assert set(filled._OPS) == declared - document_only
+    for operation in document_only:
+        assert not filled(Recorder()).fills(operation)
     for operation in sorted(declared):
         want = inspect.signature(getattr(NEED_PROTOCOLS[need], operation))
         got = inspect.signature(getattr(filled, operation))

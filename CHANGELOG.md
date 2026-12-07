@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+On document stores with history, the se edit op `undo` restores the previous
+save of `design.json`. Its optional `to` selects a numbered save. The restore
+and its revision record commit together. The revisions view shows which saves
+the store still holds for undo.
+
 The literature view searches papers through the host’s new `kinds.find`
 operation and shows their handles and titles in ranked order. When paper
 search is unavailable, the view shows the query and a hint for searching by hand.

@@ -19,7 +19,7 @@ import json
 from typing import Any
 
 import pytest
-from mcp_dispatch_store import DirectoryStore
+from mcp_dispatch_store import DirectoryStore, MemoryStore, Restore, RevisionConflict
 
 from precis.dispatch import Hub
 from precis.errors import BadInput, NotFound
@@ -27,7 +27,7 @@ from precis.store import Store
 from precis_se import persist
 from precis_se.design_documents import DocumentHost
 from precis_se.handler import SeHandler
-from precis_se.host import host_of
+from precis_se.host import NotSetUp, host_of
 from precis_se.ops import SeTree
 from precis_se.validate import ValidationIssue
 from tests._documents import LoggingStore
@@ -168,6 +168,181 @@ def test_restore_of_a_tighter_revision_counts_as_a_tightening(
     )
     handler.edit(id="caster1", ops=[{"op": "restore_revision", "rev": 1}])
     assert host_of(store).history.current_revision(ref_id) == 3
+
+
+# ── document undo ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("backend", [MemoryStore, LoggingStore])
+def test_undo_restores_the_document_and_records_the_target(backend):
+    store = backend()
+    docs = ThingStore(store)
+    host = DocumentHost(docs)
+    handler = SeHandler(hub=Hub(store=host))
+    path = "designs/caster1/design.json"
+    handler.put(id="caster1", title="Original caster", text=_CASTER)
+    first = docs.read(path)
+    handler.put(
+        id="caster1",
+        title="Single axle",
+        text=json.dumps(
+            {
+                "description": "Replacement",
+                "ops": [
+                    {"op": "add_block", "name": "axle"},
+                    {
+                        "op": "declare_states",
+                        "block": "axle",
+                        "states": [{"name": "open"}],
+                    },
+                ],
+            }
+        ),
+    )
+    second = docs.read(path)
+    states = docs.read("designs/caster1/states.json")
+    if isinstance(store, LoggingStore):
+        applies = store.apply_calls
+        store.log.clear()
+    reply = handler.edit(id="caster1", ops=[{"op": "undo"}], turn="draft~1").body
+    assert reply.startswith("# se design 'caster1' undone to rev 1 (recorded as rev 3)")
+    assert "Original caster" in reply and "hub" in reply and "Replacement" not in reply
+    assert docs.read(path) == first
+    assert docs.read(states.name) == states
+    if isinstance(store, LoggingStore):
+        assert store.apply_calls == applies + 1
+        assert store.log == [
+            ("restore", path),
+            ("write", "designs/caster1/revisions/3.json"),
+            ("write", "designs/caster1/history.json"),
+        ]
+    ref = host.designs.find("caster1")
+    revisions = host.history.list_revisions(ref.id)
+    assert [r.rev for r in revisions] == [1, 2, 3]
+    assert revisions[-1].state == first.revision
+    assert revisions[-1].ops == [{"op": "undo", "to": 1}]
+    assert revisions[-1].turn == "draft~1"
+    with pytest.raises(BadInput, match="already in that state"):
+        handler.edit(id="caster1", ops=[{"op": "undo", "to": 1}])
+    handler.edit(id="caster1", ops=[{"op": "undo"}])
+    assert docs.read(path) == second
+    handler.edit(id="caster1", ops=[{"op": "undo", "to": 1}])
+    assert docs.read(path) == first
+
+
+def test_undo_refusals_and_revision_availability():
+    docs = ThingStore(MemoryStore())
+    host = DocumentHost(docs)
+    handler = SeHandler(hub=Hub(store=host))
+    ref = host.designs.create(slug="caster1", title="Caster", meta={})
+    for count in range(2):
+        if count:
+            handler.put(id="caster1", text=_CASTER)
+        with pytest.raises(BadInput, match="nothing to undo"):
+            handler.edit(id="caster1", ops=[{"op": "undo"}])
+    handler.edit(id="caster1", ops=[{"op": "remove_block", "block": "hub"}])
+    handler.edit(id="caster1", ops=[{"op": "add_block", "name": "axle"}])
+    for to in (True, "2", None):
+        with pytest.raises(BadInput, match="integer"):
+            handler.edit(id="caster1", ops=[{"op": "undo", "to": to}])
+    with pytest.raises(NotFound, match=r"no revision 8.*1\.\.3"):
+        handler.edit(id="caster1", ops=[{"op": "undo", "to": 8}])
+    with pytest.raises(BadInput, match="already in that state"):
+        handler.edit(id="caster1", ops=[{"op": "undo", "to": 3}])
+    for number, state in [(1, None), (2, "f" * 64)]:
+        row = docs.read(f"designs/caster1/revisions/{number}.json")
+        docs.write_json(row.name, {**row.json, "state": state}, expect=row.revision)
+    with pytest.raises(
+        BadInput, match="its tree is in the export's archive and cannot be restored"
+    ):
+        handler.edit(id="caster1", ops=[{"op": "undo", "to": 1}])
+    with pytest.raises(NotFound, match="no longer holds"):
+        handler.edit(id="caster1", ops=[{"op": "undo"}])
+    listing = handler.get(id="caster1", view="revisions").body.splitlines()
+    for n, status in enumerate(["before the port", "not held", "reachable"], 1):
+        assert next(row for row in listing if row.startswith(f"| {n} |")).endswith(
+            f"| {status} |"
+        )
+    assert len(host.history.list_revisions(ref.id)) == 3
+
+
+def test_directory_undo_is_unavailable(tmp_path):
+    host = DocumentHost(ThingStore(DirectoryStore(tmp_path)))
+    handler = SeHandler(hub=Hub(store=host))
+    handler.put(id="caster1", text=_CASTER)
+    assert not host.designs.fills("restore")
+    with pytest.raises(NotSetUp, match="keeps no earlier states"):
+        handler.edit(id="caster1", ops=[{"op": "undo"}])
+    ref = host.designs.find("caster1")
+    with host.designs.mutation(ref.id) as tx:
+        with pytest.raises(
+            NotSetUp, match="undo needs a store that keeps earlier states"
+        ):
+            host.designs.restore(ref.id, "state", tx=tx)
+    assert "| not held |" in handler.get(id="caster1", view="revisions").body
+
+
+def test_restore_is_visible_inside_the_design_mutation():
+    docs = ThingStore(MemoryStore())
+    host = DocumentHost(docs)
+    handler = SeHandler(hub=Hub(store=host))
+    path = "designs/caster1/design.json"
+    handler.put(id="caster1", title="First", text=_CASTER)
+    first = docs.read(path)
+    ref = host.designs.find("caster1")
+    handler.edit(id="caster1", ops=[{"op": "remove_block", "block": "hub"}])
+    host.designs.set_header(ref.id, title="Second", meta={"description": "changed"})
+    second = docs.read(path)
+    with host.designs.mutation(ref.id) as tx:
+        host.designs.restore(ref.id, first.revision, tx=tx)
+        assert set(host.designs.load(ref.id, tx=tx).blocks) == {"hub", "fork"}
+        assert host.designs.header(ref.id, tx=tx) == (ref.title, ref.meta)
+        assert host.designs.find("caster1", tx=tx) == ref
+        assert docs.read(path) == second
+    assert docs.read(path) == first
+
+
+def test_concurrent_save_refuses_the_whole_undo(monkeypatch):
+    backend = LoggingStore()
+    docs = ThingStore(backend)
+    host = DocumentHost(docs)
+    handler = SeHandler(hub=Hub(store=host))
+    handler.put(id="caster1", text=_CASTER)
+    path = "designs/caster1/design.json"
+    first = docs.read(path)
+    handler.edit(id="caster1", ops=[{"op": "remove_block", "block": "hub"}])
+    second = docs.read(path)
+    ref = host.designs.find("caster1")
+
+    apply = backend.apply
+    winner = [{"op": "add_block", "name": "rim"}]
+
+    def race(changes):
+        changes = list(changes)
+        if isinstance(changes[0], Restore):
+            assert changes[0] == Restore(path, first.revision, expect=second.revision)
+            handler.edit(id="caster1", ops=winner)
+        return apply(changes)
+
+    monkeypatch.setattr(backend, "apply", race)
+    with pytest.raises(RevisionConflict):
+        handler.edit(id="caster1", ops=[{"op": "undo"}])
+    assert set(host.designs.load(ref.id).blocks) == {"fork", "rim"}
+    assert [r.ops for r in host.history.list_revisions(ref.id)][2:] == [winner]
+    assert (
+        docs.read(path).revision
+        == docs.read_json("designs/caster1/revisions/3.json")["state"]
+    )
+
+
+@pytest.mark.db
+def test_sql_undo_names_restore_revision(handler, sql_adapter):
+    handler.put(id="caster1", text=_CASTER)
+    with pytest.raises(
+        NotSetUp,
+        match="undo needs designs kept as documents; restore_revision puts the tree back",
+    ):
+        handler.edit(id="caster1", ops=[{"op": "undo"}])
 
 
 # ── named checkpoint / restore ───────────────────────────────────────────

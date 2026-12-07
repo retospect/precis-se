@@ -130,7 +130,7 @@ def _saves(host: Host, earlier: bool):
             {
                 k: v
                 for k, v in asdict(r).items()
-                if k not in {"checkpoint_id", "created_at"}
+                if k not in {"checkpoint_id", "created_at", "state"}
             }
             for r in revisions
         ],

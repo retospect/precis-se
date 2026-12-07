@@ -264,6 +264,13 @@ different trees and the first tree was never stored, the unit is refused.
 Named checkpoints on documents reserve the positive `rev-N` labels
 that the handler already reserves for saves.
 
+The `undo` edit op stages a document-store `Restore` of `design.json`
+against the version read by the mutation. The same apply records the undo
+as a new save, so another undo can return to the state it replaced. Block
+states and other side documents keep their current values. The revisions
+view checks the store's held versions. Pre-port saves have no document
+state, and directory and SQL stores have no design version history.
+
 The host gives a design its number and keeps one record of it, the thing.
 se hands the host its namespace (`design_documents.NAMESPACE`): after every
 unit of changes the host asks which design each changed document belongs to
