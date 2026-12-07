@@ -43,6 +43,8 @@ rendered header prints):
 * **Note timestamps.** ``NoteSpec.created_at`` is stamped by persist on
   first save and ``add_note`` does not take it, so a copied interrogation
   ledger carries the date the COPY was written.
+* **PCB profile revisions.** Replaying ``set_binding`` reads the target
+  host's published profile and records the revision available at replay.
 * **Structure bindings on ports.** ``bound_design``/``bound_atom``/
   ``axis_atom``/``phase_atom`` are written by the store-aware
   ``bind_structure`` op, which the handler intercepts before ``apply_ops``
@@ -81,6 +83,7 @@ NOT_CARRIED: tuple[str, ...] = (
     "cross-references by label",
     "states/transitions — shared design_states tables, keyed by uid, not on the tree",
     "facet origin stamps (user/proposed) — no op accepts them",
+    "PCB profile revisions — set_binding accepts the profile published on the target host",
     "port structure bindings — the store-aware bind_structure op, needs the "
     "same structure design present",
     "derived values (catalog facets, settled loop curves, composed world "

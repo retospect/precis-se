@@ -45,9 +45,6 @@ NEED_PROTOCOLS = {
     "models": host.Models,
 }
 
-#: Store operations that precis-pcb adds; the package asks ``fills`` first.
-FROM_PRECIS_PCB = {"pcb_load", "pcb_features_list"}
-
 
 def _operations(cls: type) -> set[str]:
     return {
@@ -206,8 +203,6 @@ def test_the_store_of_precis_mcp_has_every_operation_named() -> None:
                 assert callable(getattr(import_module(module), name))
                 continue
             head, _, tail = target.partition(".")
-            if head in FROM_PRECIS_PCB:
-                continue
             if not hasattr(Store, head) or (tail and not hasattr(parts[head], tail)):
                 missing.append(f"{need}.{operation} -> {target}")
     assert not missing
@@ -423,8 +418,6 @@ HANDED_ON = [
     ("catalogue", "component_spec", ("mass",), {}, "component_spec_get", ("mass",), {}),
     ("catalogue", "material_values", (3,), {}, "material_values_for_ref", (3,), {}),
     ("catalogue", "material_property", ("e",), {}, "material_property_get", ("e",), {}),
-    ("catalogue", "board", (3,), {}, "pcb_load", (3,), {}),
-    ("catalogue", "board_features", (3,), {}, "pcb_features_list", (3,), {}),
     ("catalogue", "reaction_precedents", ("c",), {}, "rxn_precedent_count", ("c",), {}),
     (
         "catalogue",
@@ -1351,10 +1344,10 @@ def test_the_statements_on_the_row_of_a_design() -> None:
 
 def test_fills_asks_the_store_for_the_operation_behind_the_name() -> None:
     whole = host_of(Recorder())
-    assert whole.catalogue.fills("board", "board_features")
+    assert whole.catalogue.fills("component_values", "component_spec")
     assert whole.text.fills("search", "create_draft")
-    part = host_of(Recorder(without=("pcb_load", "chunks")))
-    assert not part.catalogue.fills("board")
+    part = host_of(Recorder(without=("component_spec_get", "chunks")))
+    assert not part.catalogue.fills("component_spec")
     assert part.catalogue.fills("component_values")
     assert not part.text.fills("search")
     assert part.text.fills("create_draft")

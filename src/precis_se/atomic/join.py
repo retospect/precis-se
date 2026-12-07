@@ -1154,8 +1154,7 @@ def finish_join(store: Store, tree: SeTree, pending: PendingJoin) -> None:
         description=pending.provenance,
         meta_extra={"generated": pending.generated},
     )
-    node.bound_kind = "structure"
-    node.bound = pending.struct_slug
+    node.set_realization("structure", pending.struct_slug)
     for port_name, atom_label in pending.ports_map.items():
         p = node.ports.get(port_name)
         if p is None:

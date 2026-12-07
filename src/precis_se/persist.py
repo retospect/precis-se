@@ -103,10 +103,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
-from dataclasses import asdict, fields
+from dataclasses import asdict, fields, replace
 from datetime import UTC, datetime
 from typing import Any
 
+from mcp_dispatch_store import DocumentMissing
 from psycopg import Connection
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -117,11 +118,11 @@ from precis.errors import NotFound
 from precis.utils.file_id import nearest_slugs
 from precis_se import catalog
 from precis_se.atomic.vocab import ThreadingSpec
-from precis_se.board import NEEDS_PCB, BoardDerived, derive_board, pcb_export_module
+from precis_se.board import BoardDerived, derive_board
 from precis_se.bom import BomLine
 from precis_se.catalog import Derived
 from precis_se.chain.vocab import DomainSpec
-from precis_se.host import Records, host_of
+from precis_se.host import NotSetUp, Records, host_of
 from precis_se.measures import MeasureSpec
 from precis_se.notes import NoteSpec
 from precis_se.ops import (
@@ -404,6 +405,8 @@ def load_tree(store: Any, ref_id: int, *, conn: Connection | None = None) -> SeT
     tree.from_persistence = True
     for r in rows:
         parent_row = by_id.get(r["parent_block_id"])
+        provenance = dict(r["provenance"] or {})
+        bound_ref = provenance.pop("bound_ref", None)
         tree.blocks[r["name"]] = SeBlock(
             name=r["name"],
             uid=int(r["uid"]) if r["uid"] is not None else None,
@@ -427,9 +430,10 @@ def load_tree(store: Any, ref_id: int, *, conn: Connection | None = None) -> SeT
             mode=r["mode"],
             bound_kind=r["bound_kind"],
             bound=r["bound_design"],
+            bound_ref=bound_ref,
             material=r["material"],
             origins=dict(r["origins"] or {}),
-            provenance=dict(r["provenance"] or {}),
+            provenance=provenance,
             insertion=(dict(r["insertion"]) if r["insertion"] is not None else None),
             dof=dict(r["dof"]) if r["dof"] is not None else None,
             chromophore=dict(r["chromophore"])
@@ -696,6 +700,8 @@ def tree_to_json(tree: SeTree) -> dict[str, Any]:
         for node in tree.blocks.values()
     ]
     for b in blocks:
+        if b["bound_ref"] is None:
+            del b["bound_ref"]
         # an unset bundle is absent, not null — ray-bearing snapshots from
         # before bundles existed keep their bytes (and their sha)
         for ray in (b.get("rays") or {}).values():
@@ -1187,69 +1193,57 @@ def attach_catalog(store: Any, tree: SeTree) -> None:
             node.derived = by_slug.get(node.bound)
 
 
+def board_resolver(store: Any) -> Callable[[str, str], BoardDerived]:
+    """Read live documents only when a block asks for its board."""
+
+    def resolve(slug: str, path: str) -> BoardDerived:
+        try:
+            references = host_of(store).references
+            profile = references.read(path)
+        except NotSetUp:
+            return BoardDerived(why_not="pcb boards are not available on this host")
+        except DocumentMissing:
+            profile = None
+        except Exception as exc:
+            return BoardDerived(
+                why_not=f"pcb {slug}: could not read the published profile ({exc})"
+            )
+        if profile is None:
+            return BoardDerived(
+                why_not=f"pcb {slug}: no published profile; run pcb's mechanical op"
+            )
+        try:
+            derived = derive_board(profile.json)
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            derived = BoardDerived(
+                why_not=f"pcb {slug}: invalid published profile ({exc})"
+            )
+
+        # Whether the profile is current with its board is pcb's to keep; se
+        # reads the profile document and its revision, nothing of pcb's design.
+        return replace(derived, revision=profile.revision)
+
+    return resolve
+
+
 def attach_boards(store: Any, tree: SeTree) -> None:
-    """Fill every ``pcb``-bound block's ``derived`` from the board's
-    ``mechanical_profile`` (:mod:`precis_se.board`) — the consumer half
-    of the 0041 bridge, rough box (pcb-se-binding v0).
-
-    Same contract as :func:`attach_catalog` above: run on **load** (the
-    derivation is recomputed from the live pcb rows on every read and
-    never persisted — moving a part or re-outlining the board reaches
-    every design bound to it), batched per distinct slug, and **total**:
-    an unresolvable slug leaves ``derived`` carrying only its
-    ``why_not``, never raises. ``pcb_graph``/thickness are deliberately
-    not read yet — v0 derives the profile from ``pcb_load`` +
-    ``pcb_features_list`` and ``DEFAULT_THICKNESS_MM``; the board-column
-    half lands with pass A.
-
-    The board's profile is precis-pcb's (``precis_pcb.export``), an
-    optional dependency: without it every ``pcb``-bound block carries
-    :data:`precis_se.board.NEEDS_PCB` as its ``why_not``, so the views say
-    what is missing where the envelope would be.
-
-    ``store`` may be a fake without the pcb ops; the pass no-ops then,
-    same courtesy ``attach_catalog`` extends."""
-    slugs = {
-        node.bound
-        for node in tree.blocks.values()
-        if node.bound_kind == "pcb" and node.bound
-    }
-    if not slugs:
-        return
-    pcb_export = pcb_export_module()
-    by_slug: dict[str, BoardDerived] = {}
-    if pcb_export is None:
-        for slug in slugs:
-            by_slug[slug] = BoardDerived(why_not=f"pcb {slug!r}: {NEEDS_PCB}")
-    elif not host_of(store).catalogue.fills("board"):
-        return
-    else:
-        for slug in sorted(slugs):
-            by_slug[slug] = _derive_board_one(store, slug, pcb_export)
+    """Load each published profile once. Each block keeps its own accepted revision."""
+    tree.boards = board_resolver(store)
+    loaded: dict[str, BoardDerived] = {}
     for node in tree.blocks.values():
         if node.bound_kind == "pcb" and node.bound:
-            node.derived = by_slug.get(node.bound)
-
-
-def _derive_board_one(store: Any, slug: str, pcb_export: Any) -> BoardDerived:
-    """One pcb slug → its board derivation, in metres. ``pcb_export`` is
-    ``precis_pcb.export`` (:func:`precis_se.board.pcb_export_module`)."""
-    ref = host_of(store).records.get("pcb", slug)
-    if ref is None:
-        return BoardDerived(why_not=f"pcb {slug!r} not found")
-    try:
-        load = host_of(store).catalogue.board(ref.id)
-        features = (
-            host_of(store).catalogue.board_features(ref.id)
-            if host_of(store).catalogue.fills("board_features")
-            else []
-        )
-        profile = pcb_export.mechanical_profile(
-            {"instances": load.get("instances") or []}, features
-        )
-    except Exception as exc:  # a load must never die on one binding
-        return BoardDerived(why_not=f"pcb {slug!r}: {type(exc).__name__}: {exc}")
-    return derive_board(profile, load.get("instances"))
+            ref = node.bound_ref or {
+                "path": f"pcb/{node.bound}/profile.json",
+                "revision": None,
+            }
+            path = ref["path"]
+            if path not in loaded:
+                loaded[path] = tree.boards(node.bound, path)
+            current = loaded[path]
+            changed = (
+                current.revision is not None and current.revision != ref["revision"]
+            )
+            node.derived = replace(current, binding_stale=True) if changed else current
 
 
 def provenance_rows(
@@ -1275,6 +1269,7 @@ def provenance_rows(
                 "         f.value AS entry "
                 "  FROM se_blocks b, jsonb_each(b.provenance) f "
                 "  WHERE b.retired_at IS NULL AND b.provenance IS NOT NULL "
+                "    AND f.key <> 'bound_ref' "
                 f"  {where_ref.replace('ref_id', 'b.ref_id')}{margin}"
                 "  UNION ALL "
                 "  SELECT m.ref_id, m.block, 'measure:' || m.name AS param, "
@@ -1719,6 +1714,10 @@ def save_tree(
         for name in _topo_order(tree):
             node = tree.blocks[name]
             parent_id = name_to_id.get(node.parent) if node.parent else None
+            # The SQL sidecar keeps the source document beside the geometry provenance.
+            provenance = dict(node.provenance or {})
+            if node.bound_ref is not None:
+                provenance["bound_ref"] = node.bound_ref
             row = c.execute(
                 "INSERT INTO se_blocks "
                 "(ref_id, uid, parent_block_id, template_ref, template_uid, "
@@ -1762,7 +1761,7 @@ def save_tree(
                     else None,
                     Jsonb(node.build_frame) if node.build_frame is not None else None,
                     Jsonb(node.chain) if node.chain is not None else None,
-                    Jsonb(node.provenance) if node.provenance else None,
+                    Jsonb(provenance) if provenance else None,
                     Jsonb(node.insertion) if node.insertion is not None else None,
                     node.material,
                 ),

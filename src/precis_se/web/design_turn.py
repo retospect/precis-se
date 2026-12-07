@@ -191,7 +191,7 @@ _SE_OP_SIGNATURES: dict[str, str] = {
     "set_measure": "set_measure{block,name,value?,min?,max?,relation?,origin?}",
     "remove_measure": "remove_measure{block,name}",
     "set_mode": "set_mode{block,mode:'purchase'|'atomic'|'fdm/<material>'|…|null}",
-    "set_binding": "set_binding{block,kind:cad|structure|component|part,design}|{block,clear:true}",
+    "set_binding": "set_binding{block,kind:cad|structure|component|part|pcb,design}|{block,clear:true}",
     "add_bom": "add_bom{block|a+b,item_kind:component|part,item,qty?,uom?,why?}",
     "remove_bom": "remove_bom{block|a+b,item_kind,item}",
     "add_note": "add_note{name,kind:question|answer|decision,text,re?,about?:[…],origin?}",

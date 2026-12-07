@@ -778,8 +778,6 @@ class _Catalogue(_Need):
         "component_spec": "component_spec_get",
         "material_values": "material_values_for_ref",
         "material_property": "material_property_get",
-        "board": "pcb_load",
-        "board_features": "pcb_features_list",
         "reaction_precedents": "rxn_precedent_count",
         "taxon_start_nodes_reached": "taxon_start_nodes_reached",
         "design_tree_finding": "pool",
@@ -799,12 +797,6 @@ class _Catalogue(_Need):
 
     def material_property(self, prop_id: str) -> dict[str, Any] | None:
         return self._store.material_property_get(prop_id)
-
-    def board(self, ref_id: int) -> dict[str, Any]:
-        return self._store.pcb_load(ref_id)
-
-    def board_features(self, ref_id: int) -> list[Any]:
-        return self._store.pcb_features_list(ref_id)
 
     def reaction_precedents(self, reaction_class: str) -> tuple[int, int]:
         return self._store.rxn_precedent_count(reaction_class)

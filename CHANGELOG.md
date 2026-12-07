@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+PCB bindings record the published mechanical profile’s path and revision.
+Each load reads the current profile through the host’s `references` need.
+The DRC view reports when the profile changed since the binding, which
+re-binding accepts. Board geometry and proposed part heights now
+come from the document. The `pcb` installation extra has been removed.
+
 Document-backed designs publish each block’s own envelope and ports as a
 need named by its uid. The `implements` edit op pins another design’s need
 by path and revision. The validate view reports changed or missing needs,

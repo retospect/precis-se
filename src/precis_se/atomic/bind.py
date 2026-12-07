@@ -429,8 +429,7 @@ def bind_structure(store: Store, tree: SeTree, op: dict[str, Any]) -> str:
                 p.pose = p.pose_source = None
             if p.rot_source == "bound":
                 p.rot = p.rot_source = None
-    node.bound_kind = "structure"
-    node.bound = design_slug
+    node.set_realization("structure", design_slug)
     for port_name, bind in resolved.items():
         p = node.ports[port_name]
         p.bound_design = design_slug
@@ -507,8 +506,7 @@ def unbind_structure(tree: SeTree, op: dict[str, Any]) -> str:
             f"chemistry binding; use set_binding(block={block_name!r}) to "
             "change a realization binding of another kind"
         )
-    node.bound_kind = None
-    node.bound = None
+    node.set_realization(None, None)
     cleared = 0
     pose_unmeasured = 0
     rot_unmeasured = 0

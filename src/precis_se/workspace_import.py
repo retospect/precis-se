@@ -2800,8 +2800,7 @@ def _compute_import(
                     f"{entry.name} (cad design, workspace {workspace}).",
                 )
             )
-            node.bound_kind = "cad"
-            node.bound = bound_slug
+            node.set_realization("cad", bound_slug)
 
     # ── physics rows (out.physics → the flow: pocket + port
     # measures, carrying the pre-lock re-check) — before the

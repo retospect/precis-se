@@ -51,7 +51,11 @@ from precis_se.host import host_of
 from precis_se.manufacture import ManufactureRequest, prepare_manufacture
 from precis_se.mold import PendingMold, finish_mold, prepare_mold
 from precis_se.ops import OpError, SeTree, apply_ops, known_ops
-from precis_se.persist import structure_scene_resolver, structure_version_resolver
+from precis_se.persist import (
+    board_resolver,
+    structure_scene_resolver,
+    structure_version_resolver,
+)
 from precis_se.pocket_realize import PocketRealizeRequest
 from precis_se.properties import pocket_spec
 from precis_se.properties.measurand import measurand_resolver
@@ -228,6 +232,7 @@ def apply_ops_with_atomic(
     Returns a compact echo of every atomic store-aware op (for the caller's
     response), or ``None`` when there were none."""
     roster = all_op_names()
+    tree.boards = board_resolver(store)
     if tree.measurands is None:
         # ``measurand=`` on add_measure/set_measure/add_pocket resolves
         # through the taxonomy — the one store read the pure measure ops

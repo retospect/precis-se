@@ -702,7 +702,18 @@ def drc(
                     severity="warn",
                 )
             )
-            continue
+        if getattr(derived, "binding_stale", False):
+            revision = derived.revision
+            bound_revision = (block.bound_ref or {}).get("revision")
+            findings.append(
+                ValidationIssue(
+                    rule="pcb_binding_stale",
+                    subject=name,
+                    severity="warn",
+                    detail=f"the board {block.bound} changed since this design bound it "
+                    f"(bound at {(bound_revision or 'unrecorded')[:12]}, now {revision[:12]}); re-bind to accept",
+                )
+            )
         proposed = [
             (p["refdes"], p.get("source") or "?")
             for seg in getattr(derived, "segments", None) or []

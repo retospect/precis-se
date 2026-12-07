@@ -1,49 +1,12 @@
-"""pcb → geometry: a bound board's envelope, ports and segments, derived
-at read time from ``mechanical_profile`` — the consumer half of the 0041
-bridge (`me692932` §Rough box v0).
+"""Derive se geometry from a published pcb mechanical profile.
 
-**Everything here is pure**, and since pcb-workspace-code slice 0b the
-*derivation itself* is not here: :func:`precis_geom.pcb_shape.
-derive_shape` produces the itemised shape (slab, per-part prisms with
-the ``origin: proposed`` honesty pair, holes, keepouts) in mm in the
-board frame — the one derivation the workspace container also runs. This
-module does the two se-side mappings on top, exactly once:
+Lengths in the profile are millimetres. Numeric geometry crosses to metres
+through catalog.to_metres and the envelope through the CAD DSL's unit tokens.
+The block origin is at the centre of the outline box in x/y and the lowest
+extent of the stack in z. Mounting-hole ports lie on the slab's lower face.
 
-- **Units cross once.** pcb is a mm enclave; se is metres. Every number
-  converts through :func:`precis_se.catalog.to_metres` and the cad DSL's
-  own unit tokens (``require_units=True`` parses ``w100mm`` into SI) —
-  there is no scale literal anywhere in this module, deliberately: the
-  "2000 mm tube becomes a 2000 m one" failure class is what the
-  spec pins a source-scan test on.
-- **The frame.** x/y are recentred on the outline bounding box (the cad
-  ``box`` primitive's x/y-centre anchor); z is shifted so z = 0 sits at
-  the **lowest extent of the derived stack**: the bottom copper face
-  when nothing is mounted on the bottom side — a ``box`` primitive is
-  base-at-z=0 and cannot express a base below the block origin, so the
-  one conservative box that must enclose every prism has to start at the
-  stack's underside. Ports carry their own ``pose``, so this choice
-  never moves an attachment point.
-
-**Heights are honest** — inside the shared derivation: an instance's own
-``height_mm`` wins (``origin: user``); absent, its footprint is looked
-up in the package-class table (``origin: proposed``, source noted), with
-the table's largest value as the fallback. Every proposed height is
-enumerated by the ``pcb_height_proposed`` DRC finding — a guessed
-keep-out is a warning, never a silent fact.
-
-The *pattern* is :mod:`precis_se.catalog`'s (honest ``why_not``, a
-narrow unit bridge, derived-never-stored), but the return type is its
-own: a board is inherently multi-item — one slab, N per-instance
-keep-out prisms, N mounting holes — where ``catalog.Derived``'s one
-envelope + one ports dict is the wrong cardinality. :class:`BoardDerived`
-still exposes the two attributes ``ops.effective_envelope``/
-``effective_ports`` duck-type on, so every clearance/DRC/datum reader
-consumes a bound board unchanged.
-
-v0 always emits exactly ONE segment — a rigid board is the one-segment
-special case — but the list shape is load-bearing for flexboards
-(``pcb-flexboard.md``), which decompose into segments joined by fold
-lines.
+One rigid segment holds the slab, placed-part keep-out columns, mounting
+holes and keep-out polygons. PCB publishes resolved heights and their sources.
 """
 
 from __future__ import annotations
@@ -55,32 +18,8 @@ from precis.cad import dsl as cad_dsl
 from precis_se import catalog
 from precis_se.ops import PortSpec
 
-#: Why a ``pcb``-bound block has no envelope when precis-pcb is not installed.
-#: The board shape (``precis_geom.pcb_shape``) and the board's mechanical
-#: profile (``precis_pcb.export``) ship in that package; precis-se names it as
-#: the optional dependency ``precis-se[pcb]``.
-NEEDS_PCB = (
-    "the pcb kind is not installed: a block bound to a pcb design needs "
-    "precis-pcb (pip install 'precis-se[pcb]')"
-)
-
-
-def pcb_shape_module() -> Any | None:
-    """``precis_geom.pcb_shape``, or ``None`` when precis-pcb is absent."""
-    try:
-        from precis_geom import pcb_shape
-    except ImportError:
-        return None
-    return pcb_shape
-
-
-def pcb_export_module() -> Any | None:
-    """``precis_pcb.export``, or ``None`` when precis-pcb is absent."""
-    try:
-        from precis_pcb import export
-    except ImportError:
-        return None
-    return export
+# The largest package height used before pcb published resolved heights.
+_LEGACY_HEIGHT_MM = 11.5
 
 
 @dataclass(frozen=True)
@@ -96,6 +35,8 @@ class BoardDerived:
     ports: dict[str, PortSpec] | None = None
     segments: list[dict[str, Any]] = field(default_factory=list)
     why_not: str | None = None
+    revision: str | None = None
+    binding_stale: bool = False
 
     @property
     def ok(self) -> bool:
@@ -122,103 +63,93 @@ def _envelope_box(w_mm: float, d_mm: float, h_mm: float) -> str:
     return cad_dsl.format_spec(cad_dsl.parse(tagged, require_units=True))
 
 
-def derive_board(
-    profile: dict[str, Any],
-    instances: list[dict[str, Any]] | None = None,
-) -> BoardDerived:
-    """One board's ``mechanical_profile`` (mm) → its se realization
-    (metres). ``instances`` is the optional ``pcb_load`` row list, used
-    only to join each prism's ``footprint`` for the package-height
-    table; absent, every height-less part takes the table fallback —
-    degraded, still total.
+def _part_height(part: dict[str, Any]) -> tuple[float, str, str | None]:
+    if part["height_mm"] is None and "height_from" not in part:
+        return _LEGACY_HEIGHT_MM, "proposed", "profile without a resolved height"
+    origin = "user" if part.get("height_from", "user") == "user" else "proposed"
+    return part["height_mm"], origin, part.get("height_source")
 
-    Never raises on shape: a profile with no outline and no placed parts
-    reports ``why_not`` instead of inventing a board, and so does every
-    profile when precis-pcb is not installed (:data:`NEEDS_PCB`). The caller
-    (``persist.attach_boards``) owns the store failure modes — an
-    unknown slug arrives as a ``why_not`` it minted itself."""
-    details = {
-        str(i.get("refdes")): {"footprint": i.get("footprint")} for i in instances or []
-    }
-    pcb_shape = pcb_shape_module()
-    if pcb_shape is None:
-        return BoardDerived(why_not=NEEDS_PCB)
-    shape = pcb_shape.derive_shape(profile, details=details)
-    if shape.why_not is not None:
-        return BoardDerived(why_not=shape.why_not)
 
-    cx_mm, cy_mm = shape.centre_mm
-    # pcb board frame has z = 0 at the bottom copper face; the block
-    # frame puts z = 0 at the lowest extent (see the module docstring's
-    # frame note), i.e. shifted down by the tallest bottom-side prism.
-    z_shift_mm = shape.bottom_extent_mm
+def derive_board(profile: dict[str, Any]) -> BoardDerived:
+    """Map a form-1 profile into block-local geometry."""
+    if profile.get("form") != 1 or profile.get("units") != "mm":
+        return BoardDerived(why_not="expected a form 1 pcb profile in mm")
+    outline = profile["outline"]
+    blocks = profile["blocks"]
+    points = outline or [(p["x"], p["y"]) for p in blocks]
+    if not points:
+        return BoardDerived(why_not="pcb profile has no outline or placed parts")
+    xs, ys = zip(*points, strict=True)
+    width, depth = max(xs) - min(xs), max(ys) - min(ys)
+    cx, cy = min(xs) + width / 2, min(ys) + depth / 2
 
-    prisms: list[dict[str, Any]] = []
-    for p in shape.prisms:
+    def point(x: float, y: float) -> list[float]:
+        return [_m(x - cx), _m(y - cy)]
+
+    thickness = profile["thickness_mm"]
+    parts = [(p, _part_height(p)) for p in blocks]
+    bottom = max(
+        (height for p, (height, _, _) in parts if p["layer"] == "bottom"), default=0
+    )
+    slab_top = bottom + thickness
+    stack_top = slab_top
+    prisms = []
+    for part, (height, origin, source) in parts:
+        if part["layer"] == "bottom":
+            low, high = bottom - height, bottom
+        else:
+            low, high = slab_top, slab_top + height
+            stack_top = max(stack_top, high)
+        x, y = point(part["x"], part["y"])
         prisms.append(
             {
-                "refdes": p.refdes,
-                "x_m": _m(p.x_mm - cx_mm),
-                "y_m": _m(p.y_mm - cy_mm),
-                "layer": p.side,
-                "height_m": _m(p.height_mm),
-                "origin": p.origin,
-                "source": p.source,
-                "z_m": [_m(z + z_shift_mm) for z in p.z_mm],
+                "refdes": part["refdes"],
+                "layer": part["layer"],
+                "x_m": x,
+                "y_m": y,
+                "z_m": [_m(low), _m(high)],
+                "height_m": _m(height),
+                "origin": origin,
+                "source": source,
             }
         )
 
-    holes: list[dict[str, Any]] = []
-    ports: dict[str, PortSpec] = {}
-    for hole in shape.holes:
-        hx, hy = _m(hole.x_mm - cx_mm), _m(hole.y_mm - cy_mm)
-        diameter_m = _m(hole.diameter_mm)
-        holes.append(
-            {
-                "name": hole.name,
-                "x_m": hx,
-                "y_m": hy,
-                "diameter_m": diameter_m,
-                "through_m": _m(hole.through_mm),
-            }
-        )
-        ports[hole.name] = PortSpec(
-            name=hole.name,
+    holes = []
+    ports = {}
+    for i, hole in enumerate(profile["holes"], start=1):
+        name = f"H{i}"
+        x, y = point(hole["x"], hole["y"])
+        dimensions = {"diameter_m": _m(hole["diameter"]), "through_m": _m(thickness)}
+        holes.append({"name": name, "x_m": x, "y_m": y, **dimensions})
+        ports[name] = PortSpec(
+            name=name,
             roles=["bore"],
             direction=[0.0, 0.0, 1.0],
-            pose=[hx, hy, _m(z_shift_mm)],
+            pose=[x, y, _m(bottom)],
             pose_source="bound",
-            annotations={"diameter_m": diameter_m, "through_m": _m(hole.through_mm)},
+            annotations=dimensions,
         )
-
-    keepouts = [
-        {
-            "poly": [[_m(px), _m(py)] for px, py in k.poly],
-            "layers": list(k.layers),
-            "reason": k.reason,
-        }
-        for k in shape.keepouts
-    ]
-
-    env = shape.envelope_mm()
-    segments = [
-        {
-            "slab": {
-                # pcb frame (outline-origin), not the centred block frame:
-                # the slab polygon is the board's own geometry.
-                "outline": [[_m(px), _m(py)] for px, py in shape.outline],
-                "thickness_m": _m(shape.thickness_mm),
-                "z_m": [_m(z_shift_mm), _m(shape.thickness_mm + z_shift_mm)],
-            },
-            "prisms": prisms,
-            "holes": holes,
-            "keepouts": keepouts,
-        }
-    ]
+    segment = {
+        "slab": {
+            "outline": [point(x, y) for x, y in outline],
+            "thickness_m": _m(thickness),
+            "z_m": [_m(bottom), _m(slab_top)],
+        },
+        "prisms": prisms,
+        "holes": holes,
+        "keepouts": [
+            {
+                "poly": [point(x, y) for x, y in k["poly"]],
+                "layers": list(k["layers"]),
+                "reason": k["reason"],
+            }
+            for k in profile["keepouts"]
+        ],
+    }
     return BoardDerived(
-        envelope=_envelope_box(env["w"], env["d"], env["h"]),
+        envelope=_envelope_box(width, depth, stack_top),
         ports=ports or None,
-        segments=segments,
+        segments=[segment],
     )
 
 

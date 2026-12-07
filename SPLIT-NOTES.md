@@ -84,19 +84,19 @@ environment, and importing `precis_se.needs` loads the standard library alone
 (`tests/test_se_needs.py`).
 
 `precis_se.host` names what the package needs from outside itself. Its fifteen
-needs have 112 named operations.
+needs have 110 named operations.
 
 | Need | What it is | Operations |
 |---|---|---|
 | `designs` | the package's own designs: the record of a design, its tree, its workspace import runs, a unit of work on one design, bindings across designs and ray digests | 21 |
-| `references` | read a namespaced document at its current or a held revision | 1 |
+| `references` | read se needs and published PCB documents by namespace path and revision | 1 |
 | `history` | revisions, checkpoints and branches of a design | 13 |
 | `states` | the states and transitions of a design's blocks, and its scenario | 13 |
 | `records` | things of other kinds, found by kind and slug or id | 10 |
 | `kinds` | search other kinds by query, returning handles, titles and excerpts in ranked order | 1 |
 | `structures` | atoms: the structures a block or a port binds, including saves with generated metadata and tags | 7 |
 | `cad` | cad designs and the fields computed on them | 5 |
-| `catalogue` | components, boards, materials, measurands, findings of the design tree | 10 |
+| `catalogue` | components, materials, measurands, findings of the design tree | 8 |
 | `hexfold` | catalogue rows keyed by environment | 3 |
 | `links` | links and tags between records | 9 |
 | `text` | chunks of text, search, drafts, the files of a workspace | 10 |
@@ -530,14 +530,15 @@ handler that reads only a tree fails the test.
 
 ## What was changed to make it run
 
-1. **precis-pcb is optional.** `precis_se.board` and `precis_se.persist`
-   imported `precis_geom.pcb_shape` and `precis.pcb.export` at module level.
-   Both are now looked up when a pcb-bound block is loaded
-   (`board.pcb_shape_module`, `board.pcb_export_module`; the export is
-   `precis_pcb.export` now). When precis-pcb is absent the block's derived
-   envelope carries `board.NEEDS_PCB` as its `why_not`.
-   `tests/test_se_pcb_absent.py` holds that behaviour;
-   `tests/test_se_pcb_binding.py` needs precis-pcb and is skipped without it.
+1. **PCB bindings read published profiles.** A host serving PCB documents
+   fills `references.read` for `pcb/<slug>/profile.json`. A block records the profile path and accepted
+   revision in `bound_ref`. The current profile supplies the envelope, hole
+   ports and keep-outs on every load. DRC reports a change of the profile
+   since binding; whether the profile is current with its board is pcb's to
+   keep, and se reads nothing of pcb's design. Re-binding accepts the current
+   profile.
+   The built-in document host serves the se namespace and reports PCB as
+   unavailable until the host supplies it.
 2. **The design chat is this package's own.** precis-mcp kept a
    `precis_web.design_turn` for `structure` only. `precis_se.web.design_turn`
    handles se turns through the host’s `chat` need. The precis-mcp adapter
@@ -782,10 +783,9 @@ the ones precis-mcp runs nightly.
 
 Skipped:
 
-- `test_se_pcb_binding.py` (the file) and
-  `test_se_finding_id.py::test_se_and_pcb_share_the_hash_rule_shape` need
-  precis-pcb. With `PRECIS_PCB_DIR` set they run and pass, and their
-  marks are in the table: measured with precis-pcb 0.1.0 installed.
+- At the time of this measurement, the PCB binding and cross-package
+  finding-ID tests needed precis-pcb. The binding tests now use published
+  documents from a stub host.
 - `test_se_held_shape_pocket.py::test_real_gfn2_strain_of_nh2_frozen_at_nh3_is_positive`,
   `test_se_molecule_surface.py::test_surface_view_real_gfn2_water_and_no`
   and `test_structure_relax_xtb.py::test_xtb_relaxes_the_pillar_neck` need

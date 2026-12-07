@@ -553,8 +553,7 @@ def save_generated(store: Store | Host, pending: PendingGenerate) -> None:
 def bind_generated(tree: SeTree, pending: PendingGenerate) -> None:
     """Bind the block and its ports in memory using the planned structure slug."""
     node = tree.blocks[pending.block_name]
-    node.bound_kind = "structure"
-    node.bound = pending.struct_slug
+    node.set_realization("structure", pending.struct_slug)
     for port_name, atom_label in pending.ports_map.items():
         p = node.ports.get(port_name)
         if p is None:

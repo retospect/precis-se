@@ -48,7 +48,9 @@ Optional dependencies:
 |---|---|---|
 | `web` | `precis-mcp[web]` (FastAPI and the `precis_web` app) | the kind works; there are no pages |
 | `chain` | ViennaRNA | the fold checks of the chain domain report that they are unavailable |
-| `pcb` | `precis-pcb` | a block bound to a pcb design says that precis-pcb is missing where its envelope would be; everything else works |
+
+A PCB-bound block reads the board’s published mechanical profile through
+the host’s `references` need. Re-binding accepts the current profile revision.
 
 ## Layout
 
@@ -242,7 +244,7 @@ scripts/test                        # everything
 A full run takes a slot in the queue that precis-mcp's own test runs use on
 the same machine, so runs of the two repositories do not crowd each other.
 `PRECIS_PCB_DIR=<a precis-pcb checkout>` installs precis-pcb as well; without
-it the tests that need a real pcb design are skipped.
+it the cross-package finding-ID test skips its PCB comparison.
 
 The database fixtures (`store`, `hub`, ...) come from precis-mcp's pytest
 plugin `precis.testing`, which builds the test database from the migrations

@@ -155,10 +155,10 @@ the ops for things you *don't* make:
   ``realize(strategy='manufacture')``, :mod:`precis_se.manufacture`);
   ``null`` clears.
 - ``set_binding``     — bind a block's L3 realization to an existing
-  design or catalog row: ``kind`` ∈ ``cad|nm|component|part`` +
-  ``design`` (the slug / C-number), or ``clear=true``. The binding is
-  name/slug-keyed text resolved at read time — binding a component that
-  doesn't exist yet is legal and reported, not rejected.
+  design or catalog row with ``kind`` and ``design`` (slug / C-number),
+  or clear it with ``clear=true``. A pcb binding records the published
+  profile revision and reads current geometry on every load. A missing
+  target is a finding.
 - ``set_material``    — a block's explicit ``kind='material'`` slug
   (gr514245, me694928 ruling Q3), or clear it with ``null``.
   Slug-keyed like the binding — resolved at read, and the explicit slug
@@ -356,7 +356,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict, cast
 
 from precis.blocktree import ops as blocktree
 from precis.blocktree.types import (
@@ -449,6 +449,7 @@ StructureSceneResolver = Callable[[str], "BoundScene | None"]
 
 if TYPE_CHECKING:
     from precis.cad.dsl import FieldLoader
+    from precis_se.board import BoardDerived
     from precis_se.spatial_needs import TakenNeed
 
 #: Characters a block name may not contain: the region selectors
@@ -489,7 +490,7 @@ def _check_block_name_chars(op: dict[str, Any], *, opname: str) -> None:
 #: the kind and 0008 dropped it from the CHECK constraint too. ``pcb``
 #: arrived with the rough box (me692932 v0): a
 #: bound board's realization is derived at load by
-#: :func:`precis_se.persist.attach_boards` from ``mechanical_profile``.
+#: :func:`precis_se.persist.attach_boards` from pcb's published profile.
 _BINDING_KINDS: tuple[str, ...] = ("cad", "structure", "component", "part", "pcb")
 
 
@@ -570,6 +571,11 @@ class ConnectSpec(Connect):
     #: number}, 'provenance': {component: entry}}``. An absent component is
     #: UNKNOWN, never zero; ``None`` = no contract declared yet.
     contract: dict[str, Any] | None = None
+
+
+class BoardReference(TypedDict):
+    path: str
+    revision: str | None
 
 
 @dataclass
@@ -657,10 +663,11 @@ class SeBlock(BlockNode):
     #: L5 manufacturing mode (:mod:`precis_se.modes`) — ``None`` is
     #: honest: unassigned, not "assume it's printed".
     mode: str | None = None
-    #: L3 realization binding: ``('cad'|'nm'|'component'|'part', slug)``,
+    #: L3 realization binding: a kind from _BINDING_KINDS and its slug,
     #: both ``None`` when the block's solid is still just its envelope.
     bound_kind: str | None = None
     bound: str | None = None
+    bound_ref: BoardReference | None = None
     #: The block's explicit material — a ``kind='material'`` ref slug
     #: (gr514245, me694928 ruling Q3),
     #: template-owned like ``mode``: an instance resolves it from its
@@ -807,9 +814,23 @@ class SeBlock(BlockNode):
     #: consumer reads.
     template_only: bool = False
 
+    def set_realization(self, kind: str | None, design: str | None) -> None:
+        """A new realization invalidates geometry and references from the previous one."""
+        if (self.bound_kind, self.bound) != (kind, design):
+            self.bound_ref = None
+            self.derived = None
+        self.bound_kind = kind
+        self.bound = design
+
     def __post_init__(self) -> None:
         """:attr:`local_pose`/``local_rot``'s empty-list sentinel →
         ``pose``/``rot`` (this class-level docstring's fallback contract)."""
+        if self.bound_kind == "pcb" and self.bound and self.bound_ref is None:
+            # Older design snapshots carry only the board slug.
+            self.bound_ref = {
+                "path": f"pcb/{self.bound}/profile.json",
+                "revision": None,
+            }
         if not self.local_pose:
             self.local_pose = list(self.pose)
         if not self.local_rot:
@@ -825,6 +846,10 @@ class SeTree(Tree[SeBlock, ConnectSpec]):
     fields below this line are se's own extension over the shared
     :class:`~precis.blocktree.types.Tree`."""
 
+    #: Read the current pcb profile for a binding (wired on load and for new edits).
+    boards: Callable[[str, str], BoardDerived] | None = field(
+        default=None, repr=False, compare=False
+    )
     #: Loaded from design metadata and current need documents, outside the tree snapshot.
     implemented_needs: dict[str, TakenNeed] = field(
         default_factory=dict, repr=False, compare=False
@@ -2993,8 +3018,7 @@ def _op_set_binding(tree: SeTree, op: dict[str, Any]) -> None:
     if op.get("clear"):
         if op.get("kind") is not None or op.get("design") is not None:
             raise OpError("set_binding: 'clear' and kind/design are mutually exclusive")
-        node.bound_kind = None
-        node.bound = None
+        node.set_realization(None, None)
         node.provenance.pop("geometry", None)
         return
     kind = str(op.get("kind") or "").strip()
@@ -3010,8 +3034,17 @@ def _op_set_binding(tree: SeTree, op: dict[str, Any]) -> None:
             f"{'C-number' if kind == 'part' else 'slug'} this block realizes as"
         )
     changed = (node.bound_kind, node.bound) != (kind, design)
-    node.bound_kind = kind
-    node.bound = design
+    node.set_realization(kind, design)
+    if kind == "pcb":
+        from precis_se.board import BoardDerived
+
+        path = f"pcb/{design}/profile.json"
+        node.derived = (
+            tree.boards(design, path)
+            if tree.boards
+            else BoardDerived(why_not="pcb boards are not available on this host")
+        )
+        node.bound_ref = {"path": path, "revision": node.derived.revision}
     # A rebind is a new realization: whatever produced the old geometry
     # no longer describes it (a solver re-stamps after its own bind).
     if changed:

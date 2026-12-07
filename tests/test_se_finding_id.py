@@ -62,7 +62,7 @@ def test_id_is_order_independent_and_ignores_detail() -> None:
 def test_se_and_pcb_share_the_hash_rule_shape() -> None:
     assert fid.finding_id("r", "x—y") == finding_hash("r", ["x", "y"])
     pcb_drc = pytest.importorskip(
-        "precis_pcb.drc", reason="the pcb half needs precis-pcb (precis-se[pcb])"
+        "precis_pcb.drc", reason="the pcb half needs precis-pcb"
     )
     DrcFinding, finding_key = pcb_drc.DrcFinding, pcb_drc.finding_key
     f = DrcFinding(rule="r", severity="error", where="", detail="", objects=())

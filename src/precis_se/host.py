@@ -35,7 +35,7 @@ The needs, by the attribute of :class:`Host` that fills them:
 ``structures``  :class:`Structures`  atomistic structures a block binds or
                                      the package generates
 ``cad``         :class:`Cad`         cad designs and the fields they refer to
-``catalogue``   :class:`Catalogue`   components, materials, boards, reactions,
+``catalogue``   :class:`Catalogue`   components, materials, reactions,
                                      taxa
 ``hexfold``     :class:`Hexfold`     catalogue rows keyed by environment
 ``links``       :class:`Links`       links between records, and their tags
@@ -646,7 +646,7 @@ class Cad(Need, Protocol):
 
 class Catalogue(Need, Protocol):
     """What a design looks up and does not own: component values, material
-    properties, boards, reaction precedents, taxa."""
+    properties, reaction precedents, taxa."""
 
     def component_values(self, ref_id: int) -> dict[str, Any]: ...
 
@@ -657,12 +657,6 @@ class Catalogue(Need, Protocol):
     def material_values(self, ref_id: int) -> list[dict[str, Any]]: ...
 
     def material_property(self, prop_id: str) -> dict[str, Any] | None: ...
-
-    def board(self, ref_id: int) -> dict[str, Any]:
-        """A pcb design as loaded: its instances and what else it holds."""
-        ...
-
-    def board_features(self, ref_id: int) -> list[Any]: ...
 
     def reaction_precedents(self, reaction_class: str) -> tuple[int, int]: ...
 

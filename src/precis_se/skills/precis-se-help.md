@@ -220,12 +220,13 @@ Read one block with `get {"path": "se/get", "id": "<design>", "view": "block", "
   null. Families: `purchase · fdm · sla · cnc-2.5ax · laser ·
   molding · stock-cut · atomic`.
 - `set_binding` — `block` + (`kind` ∈ `cad|structure|component|part|pcb` +
-  `design`) or `clear: true`. `pcb` binds a board design by slug, resolved
-  at tree load (not an op): the board's `mechanical_profile` derives one
-  conservative `box` envelope (mm→m, board frame) plus `H1..Hn`
-  mounting-hole ports. Unknown slug → `pcb_binding_unresolved` (warn);
-  heights from the package-class table rather than a part's own
-  `height_mm` → `pcb_height_proposed` (warn).
+  `design`) or `clear: true`. `pcb` records the revision of the board's published
+  `pcb/<slug>/profile.json`. Every load derives a conservative box and
+  `H1..Hn` mounting-hole ports in metres from the current profile.
+  In `view="drc"`, `pcb_binding_stale` asks you to re-bind to accept a
+  changed profile. `pcb_binding_unresolved`
+  explains a missing profile or unavailable host. `pcb_height_proposed`
+  names each part whose height was estimated and gives its source.
 - `set_material` — `block`, `material` = `material` slug or null;
   wins over `mode`'s `family/material` half; manifest `material`
   replays it (gr514245).

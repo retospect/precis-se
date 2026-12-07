@@ -60,11 +60,6 @@ web = ["precis-mcp[web]"]
 # imported lazily: without it `fold_layout` raises `Unsupported` and the drc
 # view reports `chain_fold_unavailable`.
 chain = ["ViennaRNA>=2.7.2"]
-# A block bound to a pcb design: the board outline as an envelope
-# (`precis_se.board`) and the step export of a bound board
-# (`precis_se.persist`). Without precis-pcb those two paths refuse with a
-# message that names it; everything else works.
-pcb = ["precis-pcb"]
 
 [project.urls]
 Repository = "https://github.com/retospect/precis-se"
