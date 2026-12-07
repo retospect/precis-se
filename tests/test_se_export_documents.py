@@ -1135,11 +1135,20 @@ def test_exported_history_answers_as_the_database_does(host_export):
         assert cps[r.checkpoint_id] == f"rev-{r.rev}"
         return replace(r, checkpoint_id=r.rev)
 
-    assert new.list_revisions(ref) == [
-        document_revision(r) for r in old.list_revisions(ref)
+    def shared(r):
+        # The documents' revision also carries ``state``; an exported save
+        # has none (its tree is in the archive).
+        return (r.rev, r.ops, r.turn, r.checkpoint_id, r.created_at)
+
+    listed = new.list_revisions(ref)
+    assert [r.state for r in listed] == [None] * len(listed)
+    assert [shared(r) for r in listed] == [
+        shared(document_revision(r)) for r in old.list_revisions(ref)
     ]
     for n in (1, 2):
-        assert new.revision(ref, n) == document_revision(old.revision(ref, n))
+        assert shared(new.revision(ref, n)) == shared(
+            document_revision(old.revision(ref, n))
+        )
     checkpoints = old.list_checkpoints(ref)
     ids = {"rev-1": 1, "rev-2": 2, "first": -1}
     assert new.list_checkpoints(ref) == [

@@ -1655,13 +1655,20 @@
  },
  "tests/test_se_design_history.py": {
   "host": [
-   "test_put_and_pin_render_with_the_host_numbers"
+   "test_concurrent_save_refuses_the_whole_undo",
+   "test_directory_undo_is_unavailable",
+   "test_put_and_pin_render_with_the_host_numbers",
+   "test_restore_is_visible_inside_the_design_mutation",
+   "test_undo_refusals_and_revision_availability",
+   "test_undo_restores_the_document_and_records_the_target"
   ],
   "kernel": [
    "test_a_replacing_put_measures_tightening_against_the_stored_tree",
    "test_checkpoint_label_cannot_take_the_revision_namespace",
    "test_checkpoint_then_restore_round_trips",
+   "test_concurrent_save_refuses_the_whole_undo",
    "test_diff_joins_parent_and_branch_on_uid",
+   "test_directory_undo_is_unavailable",
    "test_failed_pin_discards_the_branch_and_its_first_save",
    "test_fresh_design_is_at_revision_zero",
    "test_history_ops_ride_alone",
@@ -1670,11 +1677,15 @@
    "test_pin_reports_what_broke",
    "test_pin_returns_a_branch_result_and_keeps_both_designs_live",
    "test_put_and_pin_render_with_the_host_numbers",
+   "test_restore_is_visible_inside_the_design_mutation",
    "test_restore_of_a_tighter_revision_counts_as_a_tightening",
    "test_restore_unknown_label_names_the_checkpoints",
    "test_set_envelope_on_a_surviving_block_mints_a_revision",
+   "test_sql_undo_names_restore_revision",
    "test_two_tightenings_in_one_edit_mint_one_revision_each",
-   "test_unchanged_new_or_cleared_envelopes_mint_nothing"
+   "test_unchanged_new_or_cleared_envelopes_mint_nothing",
+   "test_undo_refusals_and_revision_availability",
+   "test_undo_restores_the_document_and_records_the_target"
   ]
  },
  "tests/test_se_design_stores.py": {
