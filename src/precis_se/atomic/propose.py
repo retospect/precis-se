@@ -65,7 +65,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from typing import Any
 
 import numpy as np
@@ -83,6 +82,7 @@ from precis.structure.validate import validate as structure_validate
 from precis.structure.vsepr import advisories as structure_advisories
 from precis.utils.units import format_quantity
 from precis.workers.job_types import JobTypeSpec
+from precis_se import needs
 from precis_se import validate as se_validate
 from precis_se.atomic import render as atomic_render
 from precis_se.atomic import validate as atomic_validate
@@ -580,7 +580,7 @@ def _dispatch(ctx: Any, spec: Any) -> None:
     findings = design_findings(ctx.store, tree)
 
     prompt = build_prompt(slug, tree, block_name, node, findings, steer)
-    model = os.environ.get("PRECIS_SE_PROPOSE_ATOMIC_MODEL")
+    model = needs.propose_atomic_model.value()
     ctx.append_chunk("job_event", f"propose: block={block_name!r}")
     # Routed through the LLM seam: tool-less agent call on FRONTIER (module
     # docstring — chemistry fragment CHOICE is a judgment call, closer to

@@ -90,6 +90,7 @@ from precis.workers.child_compute import (
 from precis.workers.executors._common import yield_claim
 from precis.workers.job_types import JobTypeSpec
 from precis.workers.job_types.struct_relax import _relax_timeout_s
+from precis_se import needs
 from precis_se.host import host_of
 
 log = logging.getLogger(__name__)
@@ -115,7 +116,7 @@ def _ckpt_dir(ref_id: int) -> Path:
     """The job's node-local checkpoint dir. The job pins to its
     ``target_node``, so a reclaim re-dispatches where the file lives;
     a missing file just means a fresh run, never a failure."""
-    root = os.environ.get("PRECIS_RELAX_CKPT_DIR") or os.path.join(
+    root = needs.relax_checkpoints.value() or os.path.join(
         os.path.expanduser("~"), ".cache", "precis", "hexfold-relax"
     )
     return Path(root) / f"job-{ref_id}"
@@ -536,7 +537,7 @@ def _reap_prior_child(ctx: Any) -> bool:
     if not isinstance(pid, int) or pid <= 0:
         return True
     host = str(handle.get("host") or "")
-    this_host = os.environ.get("PRECIS_NODE") or socket.gethostname()
+    this_host = needs.node.value() or socket.gethostname()
     if not host or host != this_host:
         return True  # missing or foreign host — never ours to reap
     try:
@@ -1031,7 +1032,7 @@ def _dispatch(ctx: Any, spec: Any) -> None:
     ctx.append_chunk(
         "job_event",
         f"hexfold_relax[{polish}+{fragment}] on "
-        f"{os.environ.get('PRECIS_NODE') or 'this host'}: "
+        f"{needs.node.value() or 'this host'}: "
         f"{len(scene.atoms)} atoms, buffer={buffer_A:g}A core={core_A:g}A "
         f"steps={steps} cap={cap:.0f}s",
     )
@@ -1053,7 +1054,7 @@ def _dispatch(ctx: Any, spec: Any) -> None:
     latest: dict[str, Any] = {}
     started = time.monotonic()
     executor = str((ctx.meta or {}).get("executor") or "")
-    node = os.environ.get("PRECIS_NODE")
+    node = needs.node.value()
     budget = host_of(ctx.store).jobs.slice_budget_s(executor)
     yield_due = {"due": False}
 

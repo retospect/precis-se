@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+`precis_se.needs` declares what the kind needs where it runs: its documents
+(`Documents("se")`), five settings and one secret, in pcb's shape, until
+mcp-dispatch's mechanism for needs exists. Every setting the package reads is
+read there, and importing the module loads nothing but the standard library;
+`precis_se` itself now loads its handler when `SeHandler` is first asked for.
+
 On document stores with history, the se edit op `undo` restores the previous
 save of `design.json`. Its optional `to` selects a numbered save. The restore
 and its revision record commit together. The revisions view shows which saves

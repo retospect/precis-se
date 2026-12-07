@@ -206,6 +206,19 @@ DRC over a composition's instanced tree once realised.
 
 from __future__ import annotations
 
-from precis_se.handler import SeHandler
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from precis_se.handler import SeHandler
 
 __all__ = ["SeHandler"]
+
+
+def __getattr__(name: str) -> Any:
+    # The handler is loaded when it is first asked for, so that importing a
+    # light module of this package (``precis_se.needs``) loads nothing else.
+    if name == "SeHandler":
+        from precis_se.handler import SeHandler
+
+        return SeHandler
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

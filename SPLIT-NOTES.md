@@ -72,6 +72,17 @@ pcb) and `precis_geom._board`.
 
 ## What the package asks of its host
 
+What the kind needs where it runs, apart from the host's needs below, is
+declared in `precis_se.needs`, in the shape of pcb's module of the same name:
+its documents (`Documents("se")`), the settings `designs_store`
+(`PRECIS_SE_DESIGNS`), `relax_checkpoints` (`PRECIS_RELAX_CKPT_DIR`), `node`
+(`PRECIS_NODE`) and `propose_atomic_model` (`PRECIS_SE_PROPOSE_ATOMIC_MODEL`),
+and the secret `scratch_database` (`PRECIS_DATABASE_URL`, read by the
+developer command `scratch-import`). The three classes are defined there until
+mcp-dispatch's mechanism for needs exists. No other module reads the
+environment, and importing `precis_se.needs` loads the standard library alone
+(`tests/test_se_needs.py`).
+
 `precis_se.host` names what the package needs from outside itself. Its fourteen
 needs have 111 named operations.
 

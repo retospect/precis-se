@@ -21,7 +21,6 @@ else in the package; their entry in ``_OPS`` is ``pool``.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
@@ -37,7 +36,7 @@ from precis.design import states as block_states
 from precis.dispatch import Hub
 from precis.errors import BadInput, NotFound, Unsupported
 from precis.store.types import Tag
-from precis_se import catalogue_sql, persist
+from precis_se import catalogue_sql, needs, persist
 from precis_se.design_documents import DocumentHost
 from precis_se.host import (
     SQL_UNDO_MESSAGE,
@@ -1332,7 +1331,7 @@ class PrecisHost(Host):
         return documents_for(self.store)
 
     def _document_host(self) -> DocumentHost | None:
-        setting = os.environ.get("PRECIS_SE_DESIGNS") or "sql"
+        setting = needs.designs_store.value() or "sql"
         if setting == "sql":
             return None
         if setting == "documents":

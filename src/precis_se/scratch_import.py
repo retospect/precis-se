@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -30,6 +29,7 @@ from psycopg.conninfo import conninfo_to_dict
 from precis.dispatch import Hub
 from precis.mcpd.verbcall import render_verb
 from precis.store import Store
+from precis_se import needs
 from precis_se.handler import SeHandler
 from precis_se.host import host_of
 from precis_se.workspace_import import ImportResult, import_workspace_run
@@ -107,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     ns = p.parse_args(argv)
 
     design = ns.design or Path(ns.out_dir).name
-    dsn = ns.dsn or os.environ.get("PRECIS_DATABASE_URL", "")
+    dsn = ns.dsn or needs.scratch_database.value() or ""
     if not dsn:
         print(
             "scratch-import: no --dsn and PRECIS_DATABASE_URL unset — "
