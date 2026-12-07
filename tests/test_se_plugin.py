@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from itertools import pairwise
+from unittest.mock import patch
 
 import pytest
 
@@ -692,25 +693,16 @@ def test_foreign_resolver_fetches_each_slug_once(
         text=json.dumps({"ops": [{"op": "add_block", "name": "part"}]}),
     )
 
-    class _CountingStore:
-        def __init__(self, inner: Store) -> None:
-            self._inner = inner
-            self.calls = 0
-
-        def __getattr__(self, name: str) -> object:
-            return getattr(self._inner, name)
-
-        def get_ref(self, **kw: object) -> object:
-            self.calls += 1
-            return self._inner.get_ref(**kw)  # type: ignore[arg-type]
-
-    counting = _CountingStore(store)
-    resolve = persist.foreign_resolver(counting)
-    assert resolve("se_library3") is not None
-    assert resolve("se_library3") is not None
-    assert resolve("se_gone") is None
-    assert resolve("se_gone") is None
-    assert counting.calls == 2
+    designs_type = type(host_of(store).designs)
+    with patch.object(
+        designs_type, "find", autospec=True, side_effect=designs_type.find
+    ) as find:
+        resolve = persist.foreign_resolver(host_of(store))
+        assert resolve("se_library3") is not None
+        assert resolve("se_library3") is not None
+        assert resolve("se_gone") is None
+        assert resolve("se_gone") is None
+    assert [call.args[1] for call in find.call_args_list] == ["se_library3", "se_gone"]
 
 
 def test_remove_block_refuses_when_template_in_use(handler: SeHandler) -> None:
@@ -901,9 +893,9 @@ def test_array_spec_survives_persistence_roundtrip(
             },
         ],
     )
-    ref = store.get_ref(kind="se", id="wheel1")
+    ref = host_of(store).designs.find("wheel1")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     node = tree.blocks["spokes"]
     assert node.template == "spoke"
     assert node.array == {
@@ -965,9 +957,9 @@ def test_chromophore_connect_optical_and_optics_round_trip(
     handler: SeHandler, store: Store
 ) -> None:
     _fret_pair(handler, "fret1")
-    ref = store.get_ref(kind="se", id="fret1")
+    ref = host_of(store).designs.find("fret1")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     assert tree.blocks["donor"].chromophore == fret.validate_chromophore(_DONOR_CARD)
     assert tree.blocks["acceptor"].chromophore == fret.validate_chromophore(
         _ACCEPTOR_CARD
@@ -981,13 +973,14 @@ def test_chromophore_connect_optical_and_optics_round_trip(
     assert tree.optics == {"medium_index": 1.4, "excitation_nm": 550.0}
 
 
+@pytest.mark.sql_designs
 def test_optics_none_round_trips_as_none_not_a_stray_row(
     handler: SeHandler, store: Store
 ) -> None:
     _fret_pair(handler, "fret2", set_optics=False)
-    ref = store.get_ref(kind="se", id="fret2")
+    ref = host_of(store).designs.find("fret2")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     assert tree.optics is None
     with store.pool.connection() as c:
         row = c.execute(
@@ -997,11 +990,12 @@ def test_optics_none_round_trips_as_none_not_a_stray_row(
     assert row[0] == 0
 
 
+@pytest.mark.sql_designs
 def test_second_save_keeps_exactly_one_live_se_optics_row(
     handler: SeHandler, store: Store
 ) -> None:
     _fret_pair(handler, "fret3")
-    ref = store.get_ref(kind="se", id="fret3")
+    ref = host_of(store).designs.find("fret3")
     assert ref is not None
     # A second save (any edit re-runs save_tree's retire-all/reinsert-all
     # pass, including the se_optics half) must retire the first row rather
@@ -1017,7 +1011,7 @@ def test_second_save_keeps_exactly_one_live_se_optics_row(
         ).fetchone()
     assert row is not None
     assert row[0] == 1
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     assert tree.optics == {"medium_index": 1.5, "excitation_nm": 555.0}
 
 
@@ -1055,7 +1049,7 @@ def test_delete_retires_design_and_blocks(handler: SeHandler, store: Store) -> N
     handler.put(id="caster1", text=_CASTER)
     resp = handler.delete(id="caster1")
     assert "3 block(s)" in resp.body
-    assert store.get_ref(kind="se", id="caster1") is None
+    assert host_of(store).designs.find("caster1") is None
     with pytest.raises(NotFound):
         handler.get(id="caster1")
 
@@ -1216,9 +1210,9 @@ def test_ports_view_lists_roles_and_annotations(handler: SeHandler) -> None:
 
 def test_ports_survive_persistence_roundtrip(handler: SeHandler, store: Store) -> None:
     _wheel_on_hub(handler)
-    ref = store.get_ref(kind="se", id="cart1")
+    ref = host_of(store).designs.find("cart1")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     port = tree.blocks["wheel"].ports["bore"]
     assert port.roles == ["mates"]
     assert port.annotations == {"finish": "as-printed"}
@@ -1260,9 +1254,9 @@ def test_connect_wires_ports_and_roundtrips(handler: SeHandler, store: Store) ->
             }
         ],
     )
-    ref = store.get_ref(kind="se", id="cart1")
+    ref = host_of(store).designs.find("cart1")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     assert len(tree.connects) == 1
     c = tree.connects[0]
     # axis unit-normalized at write time
@@ -2615,9 +2609,9 @@ def _l2_design(handler: SeHandler) -> None:
 
 def test_l2_tier_roundtrips_through_store(handler: SeHandler, store: Store) -> None:
     _l2_design(handler)
-    ref = store.get_ref(kind="se", id="cart1")
+    ref = host_of(store).designs.find("cart1")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     assert tree.connects[0].joint == {
         "class": "revolute",
         "axis": [0.0, 0.0, 1.0],
@@ -2758,11 +2752,12 @@ def test_malformed_relation_midchain_acts_as_anchor() -> None:
     assert results["b.y"].derived == pytest.approx(1.5)
 
 
+@pytest.mark.sql_designs
 def test_measure_views_render_corrupt_relation_legibly(
     handler: SeHandler, store: Store
 ) -> None:
     _l2_design(handler)
-    ref = store.get_ref(kind="se", id="cart1")
+    ref = host_of(store).designs.find("cart1")
     assert ref is not None
     with store.pool.connection() as c:
         c.execute(
@@ -3019,7 +3014,7 @@ def test_link_design_serves_todo_both_directions(handler: SeHandler) -> None:
     ack = handler.link(id="caster_l1", target=f"todo:{todo.id}", rel="serves")
     # exact ack: a pure link add must not claim tag changes
     assert ack.body == "updated se caster_l1: +1 link"
-    ref = handler.store.get_ref(kind="se", id="caster_l1")
+    ref = host_of(handler.store).designs.find("caster_l1")
     assert ref is not None
     out = handler.store.links_for(ref.id, direction="out", relation="serves")
     assert [lnk.dst_ref_id for lnk in out] == [todo.id]
@@ -3036,7 +3031,7 @@ def test_link_remove_deletes_the_edge(handler: SeHandler) -> None:
         id="caster_l2", target=f"todo:{todo.id}", rel="serves", mode="remove"
     )
     assert ack.body == "updated se caster_l2: -1 link"
-    ref = handler.store.get_ref(kind="se", id="caster_l2")
+    ref = host_of(handler.store).designs.find("caster_l2")
     assert ref is not None
     assert handler.store.links_for(ref.id, direction="out", relation="serves") == []
 
@@ -3056,10 +3051,10 @@ def test_link_parent_places_into_folder_and_unfiles(handler: SeHandler) -> None:
     handler.put(id="caster_l4", text=_CASTER)
     folder = handler.store.insert_ref(kind="folder", slug=None, title="cart designs")
     handler.link(id="caster_l4", target=f"folder:{folder.id}", rel="parent")
-    ref = handler.store.get_ref(kind="se", id="caster_l4")
+    ref = host_of(handler.store).designs.find("caster_l4")
     assert ref is not None and ref.parent_id == folder.id
     handler.link(id="caster_l4", rel="parent", mode="remove")
-    ref = handler.store.get_ref(kind="se", id="caster_l4")
+    ref = host_of(handler.store).designs.find("caster_l4")
     assert ref is not None and ref.parent_id is None
 
 

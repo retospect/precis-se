@@ -28,11 +28,11 @@ from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.runtime import PrecisRuntime
 from precis.store import Store
-from precis_se import persist
 from precis_se.atomic.vocab import ThreadingSpec
 from precis_se.bom import BomLine
 from precis_se.chain.vocab import DomainSpec
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.measures import MeasureSpec
 from precis_se.notes import NoteSpec
 from precis_se.ops import ConnectSpec, OpError, PortSpec, SeBlock, SeTree, apply_ops
@@ -467,9 +467,9 @@ def _fenced_ops(body: str) -> list[dict[str, Any]]:
 
 
 def _tree_of(handler: SeHandler, slug: str) -> SeTree:
-    ref = handler.store.get_ref(kind="se", id=slug)
+    ref = host_of(handler.store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(handler.store, ref.id)
+    return host_of(handler.store).designs.load(ref.id)
 
 
 def test_a_stored_design_copies_into_a_second_design_through_the_view(

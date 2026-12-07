@@ -32,11 +32,11 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from precis.design import history
 from precis.dispatch import Hub
 from precis.handlers.structure import StructureHandler
 from precis.utils.llm.router import LlmRequest
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_web.app import create_app
 from precis_web.config import WebConfig
 
@@ -128,8 +128,8 @@ def test_unavailable_host_chat_displays_its_refusal(monkeypatch, path, data):
     assert "design chat is not available on this host" in response.text
 
 
-def _ref_id(store: Any, kind: str, slug: str) -> int:
-    ref = store.get_ref(kind=kind, id=slug)
+def _ref_id(store: Any, slug: str) -> int:
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
     return int(ref.id)
 
@@ -144,8 +144,8 @@ def _seed_se(runtime_with_store, store, slug: str = "caster_chat") -> int:
     handler = SeHandler(hub=runtime_with_store.hub)
     handler.put(id=slug, text=json.dumps({"ops": _CASTER_OPS}))
     handler.edit(id=slug, ops=_CAP_OPS)
-    ref_id = _ref_id(store, "se", slug)
-    assert [r.rev for r in history.list_revisions(store, ref_id)] == [1, 2]
+    ref_id = _ref_id(store, slug)
+    assert [r.rev for r in host_of(store).history.list_revisions(ref_id)] == [1, 2]
     return ref_id
 
 
@@ -156,6 +156,7 @@ def _query(location: str) -> dict[str, str]:
 # ── se ───────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.sql_designs
 def test_se_pure_ops_turn_applies_and_the_page_shows_it(
     client, runtime_with_store, store, stub
 ) -> None:
@@ -175,7 +176,7 @@ def test_se_pure_ops_turn_applies_and_the_page_shows_it(
     # The handles reached the prompt, '@' stripped.
     assert "# Clicked handles\nhub, fork" in stub.prompts[0]
 
-    revs = history.list_revisions(store, ref_id)
+    revs = host_of(store).history.list_revisions(ref_id)
     assert _revision_rows(store) == rows_before + 1
     assert revs[-1].rev == 3 and revs[-1].ops == _AXLE_OPS
     assert revs[-1].turn == "design-chat-caster_chat~0"
@@ -192,6 +193,7 @@ def test_se_pure_ops_turn_applies_and_the_page_shows_it(
     assert "ring-1" in page.split('id="chat-turn-0"', 1)[1].split(">", 1)[0]
 
 
+@pytest.mark.sql_designs
 def test_se_store_aware_turn_proposes_then_apply_writes_the_revision(
     client, runtime_with_store, store, stub
 ) -> None:
@@ -219,19 +221,18 @@ def test_se_store_aware_turn_proposes_then_apply_writes_the_revision(
     )
     assert r2.status_code == 303
     assert _query(r2.headers["location"]) == {"turn": "0"}
-    revs = history.list_revisions(store, ref_id)
+    revs = host_of(store).history.list_revisions(ref_id)
     assert _revision_rows(store) == rows_before + 1
     assert revs[-1].ops == ops and revs[-1].turn == "design-chat-caster_chat~0"
 
-    from precis_se import persist
-
-    assert persist.load_tree(store, ref_id).blocks["cap"].bound == "pd_pair"
+    assert host_of(store).designs.load(ref_id).blocks["cap"].bound == "pd_pair"
     # Applied: the proposal box is gone, the transcript still shows the turn.
     page = client.get("/se/caster_chat").text
     assert 'id="design-chat-proposal"' not in page
     assert 'id="chat-turn-0"' in page
 
 
+@pytest.mark.sql_designs
 def test_se_chat_on_a_past_revision_is_refused(
     client, runtime_with_store, store, stub
 ) -> None:
@@ -261,6 +262,7 @@ def test_se_chat_on_a_past_revision_is_refused(
     assert r3.status_code == 303
 
 
+@pytest.mark.sql_designs
 def test_se_rejected_reply_stays_in_the_transcript_and_writes_no_revision(
     client, runtime_with_store, store, stub
 ) -> None:
@@ -323,6 +325,7 @@ def test_chat_on_a_missing_design_is_404(client, stub) -> None:
 # ── the apply form ───────────────────────────────────────────────────────
 
 
+@pytest.mark.sql_designs
 def test_apply_with_bad_ops_is_400(client, runtime_with_store, store, stub) -> None:
     _seed_se(runtime_with_store, store)
     before = _revision_rows(store)

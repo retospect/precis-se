@@ -21,9 +21,6 @@ from typing import Any
 import pytest
 from mcp_dispatch_store import DirectoryStore
 
-from precis.design import history
-from precis.design import scenarios as design_scenarios
-from precis.design import states as design_states
 from precis.dispatch import Hub
 from precis.errors import BadInput, NotFound
 from precis.store import Store
@@ -57,7 +54,7 @@ def handler(hub: Hub, store: Store) -> SeHandler:
 
 
 def _ref_id(store: Store, slug: str) -> int:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
     return int(ref.id)
 
@@ -67,7 +64,7 @@ def _ref_id(store: Store, slug: str) -> int:
 
 def test_fresh_design_is_at_revision_zero(handler: SeHandler, store: Store) -> None:
     handler.put(id="caster1", text=_CASTER)
-    assert history.current_revision(store, _ref_id(store, "caster1")) == 0
+    assert host_of(store).history.current_revision(_ref_id(store, "caster1")) == 0
     body = handler.get(id="caster1", view="validate").body
     assert "envelope revision: 0" in body
 
@@ -81,15 +78,15 @@ def test_set_envelope_on_a_surviving_block_mints_a_revision(
         ops=[{"op": "set_envelope", "block": "hub", "envelope": "cyl:r0.006h0.03"}],
     ).body
     ref_id = _ref_id(store, "caster1")
-    assert history.current_revision(store, ref_id) == 1
+    assert host_of(store).history.current_revision(ref_id) == 1
     assert "envelope revision 1" in reply
-    (row,) = history.revision_log(store, ref_id)
+    (row,) = host_of(store).history.revision_log(ref_id)
     assert "hub: cyl:r0.008h0.03 -> cyl:r0.006h0.03" in row["reason"]
     assert row["block_uid"] is not None
     assert row["set_by"] == "se.edit"
     # Present on the result the same save stored: the rev-N snapshot.
     (latest,) = [
-        c for c in history.list_checkpoints(store, ref_id) if c.label == "rev-2"
+        c for c in host_of(store).history.list_checkpoints(ref_id) if c.label == "rev-2"
     ]
     assert latest.envelope_revision == 1
     assert "envelope revision: 1 — last: hub:" in (
@@ -113,7 +110,7 @@ def test_unchanged_new_or_cleared_envelopes_mint_nothing(
             {"op": "set_envelope", "block": "hub", "envelope": None},
         ],
     )
-    assert history.current_revision(store, _ref_id(store, "caster1")) == 0
+    assert host_of(store).history.current_revision(_ref_id(store, "caster1")) == 0
 
 
 def test_two_tightenings_in_one_edit_mint_one_revision_each(
@@ -128,7 +125,10 @@ def test_two_tightenings_in_one_edit_mint_one_revision_each(
         ],
     ).body
     ref_id = _ref_id(store, "caster1")
-    assert [r["revision"] for r in history.revision_log(store, ref_id)] == [1, 2]
+    assert [r["revision"] for r in host_of(store).history.revision_log(ref_id)] == [
+        1,
+        2,
+    ]
     assert "minted: 1, 2" in reply
 
 
@@ -142,7 +142,7 @@ def test_a_replacing_put_measures_tightening_against_the_stored_tree(
     tighter["ops"][1]["envelope"] = "cyl:r0.007h0.03"
     reply = handler.put(id="caster1", text=json.dumps(tighter)).body
     ref_id = _ref_id(store, "caster1")
-    (row,) = history.revision_log(store, ref_id)
+    (row,) = host_of(store).history.revision_log(ref_id)
     assert row["set_by"] == "se.put"
     assert "hub:" in row["reason"]
     assert "envelope revision 1" in reply
@@ -157,17 +157,17 @@ def test_restore_of_a_tighter_revision_counts_as_a_tightening(
         ops=[{"op": "set_envelope", "block": "hub", "envelope": None}],
     )  # rev 2: hub cleared — loosening, no mint
     ref_id = _ref_id(store, "caster1")
-    assert history.current_revision(store, ref_id) == 0
+    assert host_of(store).history.current_revision(ref_id) == 0
     # Unbounded -> bounded is a tightening: the restore mints.
     reply = handler.edit(id="caster1", ops=[{"op": "restore_revision", "rev": 1}])
-    assert history.current_revision(store, ref_id) == 1
+    assert host_of(store).history.current_revision(ref_id) == 1
     assert "envelope revision 1" in reply.body
     handler.edit(
         id="caster1",
         ops=[{"op": "set_envelope", "block": "hub", "envelope": "cyl:r0.009h0.03"}],
     )
     handler.edit(id="caster1", ops=[{"op": "restore_revision", "rev": 1}])
-    assert history.current_revision(store, ref_id) == 3
+    assert host_of(store).history.current_revision(ref_id) == 3
 
 
 # ── named checkpoint / restore ───────────────────────────────────────────
@@ -176,7 +176,7 @@ def test_restore_of_a_tighter_revision_counts_as_a_tightening(
 def test_checkpoint_then_restore_round_trips(handler: SeHandler, store: Store) -> None:
     handler.put(id="caster1", text=_CASTER)
     ref_id = _ref_id(store, "caster1")
-    before = persist.tree_to_json(persist.load_tree(store, ref_id))
+    before = persist.tree_to_json(host_of(store).designs.load(ref_id))
     reply = handler.edit(
         id="caster1",
         ops=[{"op": "checkpoint", "label": "two-blocks", "reason": "baseline"}],
@@ -184,7 +184,7 @@ def test_checkpoint_then_restore_round_trips(handler: SeHandler, store: Store) -
     assert "checkpoint 'two-blocks' saved" in reply
     assert "blocks 2" in reply
     # A checkpoint changes nothing in the tree, so it records no revision.
-    assert len(history.list_revisions(store, ref_id)) == 1
+    assert len(host_of(store).history.list_revisions(ref_id)) == 1
     handler.edit(
         id="caster1",
         ops=[
@@ -196,7 +196,7 @@ def test_checkpoint_then_restore_round_trips(handler: SeHandler, store: Store) -
         id="caster1", ops=[{"op": "restore", "label": "two-blocks"}]
     ).body
     assert "restored to checkpoint 'two-blocks' (recorded as rev 3)" in restored
-    after = persist.tree_to_json(persist.load_tree(store, ref_id))
+    after = persist.tree_to_json(host_of(store).designs.load(ref_id))
     assert after == before  # uids included
     revisions = handler.get(id="caster1", view="revisions").body
     assert "## named checkpoints (1)" in revisions
@@ -253,7 +253,7 @@ def test_pin_returns_a_branch_result_and_keeps_both_designs_live(
     handler.put(id="caster1", text=_CASTER)
     parent_id = _ref_id(store, "caster1")
     parent_uids = {
-        n: b.uid for n, b in persist.load_tree(store, parent_id).blocks.items()
+        n: b.uid for n, b in host_of(store).designs.load(parent_id).blocks.items()
     }
     reply = _pin_axle(handler)
     assert "pinned → branch 'caster1-axle'" in reply
@@ -262,9 +262,9 @@ def test_pin_returns_a_branch_result_and_keeps_both_designs_live(
     assert "feasible: the pin introduced no new validate error" in reply
 
     # The parent is untouched; the branch is a full design of its own.
-    assert set(persist.load_tree(store, parent_id).blocks) == {"fork", "hub"}
+    assert set(host_of(store).designs.load(parent_id).blocks) == {"fork", "hub"}
     branch_id = _ref_id(store, "caster1-axle")
-    branch_tree = persist.load_tree(store, branch_id)
+    branch_tree = host_of(store).designs.load(branch_id)
     assert set(branch_tree.blocks) == {"fork", "hub", "axle"}
     # Copied blocks keep their uids (block-by-block diffable); the new one mints.
     for name, uid in parent_uids.items():
@@ -272,17 +272,17 @@ def test_pin_returns_a_branch_result_and_keeps_both_designs_live(
     assert branch_tree.blocks["axle"].uid not in parent_uids.values()
     assert "fork" in handler.get(id="caster1-axle", view="tree").body
 
-    rec = history.get_branch(store, branch_id)
+    rec = host_of(store).history.get_branch(branch_id)
     assert rec is not None and rec.parent_ref_id == parent_id
     assert rec.headline["blocks"] == 3
-    (child,) = history.list_branches(store, parent_ref_id=parent_id)
+    (child,) = host_of(store).history.list_branches(parent_ref_id=parent_id)
     assert child.ref_id == branch_id
     assert "'caster1-axle'" in handler.get(id="caster1", view="branches").body
     assert "branch of 'caster1'" in (
         handler.get(id="caster1-axle", view="branches").body
     )
     # The branch's own history starts at the pin.
-    assert len(history.list_revisions(store, branch_id)) == 1
+    assert len(host_of(store).history.list_revisions(branch_id)) == 1
 
 
 @pytest.mark.parametrize("files", [False, True], ids=["memory", "directory"])
@@ -374,23 +374,23 @@ def test_pin_carries_scenario_revisions_and_states_to_the_branch(
     )
     parent_id = _ref_id(store, "latch1")
     branch_id = _ref_id(store, "latch1-b")
-    scenario = design_scenarios.design_scenario(store, branch_id)
+    scenario = host_of(store).states.design_scenario(branch_id)
     assert scenario is not None and scenario.scenario_id == "prototype"
     # Inherited revision 1 (the parent's hub), then the branch's own fork
     # tightening -> 2; the parent stays at 1.
-    assert history.current_revision(store, branch_id) == 2
-    assert history.current_revision(store, parent_id) == 1
-    hub_uid = persist.load_tree(store, branch_id).blocks["hub"].uid
+    assert host_of(store).history.current_revision(branch_id) == 2
+    assert host_of(store).history.current_revision(parent_id) == 1
+    hub_uid = host_of(store).designs.load(branch_id).blocks["hub"].uid
     assert hub_uid is not None
-    assert design_states.current_state(store, branch_id, hub_uid) == "latched"
-    (t,) = design_states.transitions_for(store, branch_id, hub_uid)
+    assert host_of(store).states.current_state(branch_id, hub_uid) == "latched"
+    (t,) = host_of(store).states.transitions_for(branch_id, hub_uid)
     assert t.driver_kind == "mechanical"
     # Independent per design: re-posing the branch leaves the parent alone.
     handler.edit(
         id="latch1-b",
         ops=[{"op": "set_current_state", "block": "hub", "state": "open"}],
     )
-    assert design_states.current_state(store, parent_id, hub_uid) == "latched"
+    assert host_of(store).states.current_state(parent_id, hub_uid) == "latched"
 
 
 def test_pin_reports_what_broke(

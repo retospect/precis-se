@@ -33,10 +33,10 @@ from precis.handlers.material import MaterialHandler
 from precis.store import Store
 from precis.utils.units import parse_vector_quantity
 from precis_se import compose as se_compose
-from precis_se import persist
 from precis_se.chain import nucleic
 from precis_se.chain import spectral as chain_spectral
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import OpError, SeTree, apply_ops
 
 #: Stub footholds along +x. The far one is reachable by default; the
@@ -151,12 +151,12 @@ def _put(handler: SeHandler, slug: str, ops: list[dict[str, Any]]) -> str:
 
 
 def _states(store: Store, slug: str, block: str) -> dict[str, design_states.BlockState]:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     uid = tree.blocks[block].uid
     assert uid is not None
-    return {s.name: s for s in design_states.states_for(store, ref.id, uid)}
+    return {s.name: s for s in host_of(store).states.states_for(ref.id, uid)}
 
 
 # ── declaring stations ──────────────────────────────────────────────────
@@ -174,13 +174,13 @@ def test_declare_stations_writes_hand_over_hand_states_and_light_edges(
     body = handler.get(id="walk", view="block", args={"name": "w"}).body
     assert "st0" in body and "UNRELAXED" in body
     assert "405nm" in body and "365nm" in body
-    ref = store.get_ref(kind="se", id="walk")
+    ref = host_of(store).designs.find("walk")
     assert ref is not None
-    uid = persist.load_tree(store, ref.id).blocks["w"].uid
+    uid = host_of(store).designs.load(ref.id).blocks["w"].uid
     assert uid is not None
     edges = {
         (t.from_state, t.to_state, t.driver_kind, t.driver_ref)
-        for t in design_states.transitions_for(store, ref.id, uid)
+        for t in host_of(store).states.transitions_for(ref.id, uid)
     }
     assert edges == {
         ("st0", "st1", "light", "405nm"),
@@ -611,7 +611,7 @@ def test_a_material_band_replaces_the_assumed_one(
     material.put(
         id="mat-band", property=se_compose.LAMBDA_MAX_KEY, value=455, unit="nm"
     )
-    design_ref = store.get_ref(kind="se", id="band")
+    design_ref = host_of(store).designs.find("band")
     mat_ref = store.get_ref(kind="material", id="mat-band")
     assert design_ref is not None and mat_ref is not None
     store.add_link(
@@ -620,15 +620,15 @@ def test_a_material_band_replaces_the_assumed_one(
         relation="made-of",
         meta={"block": "sw1"},
     )
-    tree = persist.load_tree(store, design_ref.id)
+    tree = host_of(store).designs.load(design_ref.id)
     tree.own_slug = "band"  # load_tree leaves it unset; the handler sets it
     band_of = chain_spectral.band_resolver(store, tree)
     used = {
         c.label: c
         for c in chain_spectral.channels(
             {
-                "sw1": design_states.transitions_for(
-                    store, design_ref.id, tree.blocks["sw1"].uid or 0
+                "sw1": host_of(store).states.transitions_for(
+                    design_ref.id, tree.blocks["sw1"].uid or 0
                 )
             }
         )
@@ -649,7 +649,7 @@ def test_a_material_band_replaces_the_assumed_one(
     # The walker's own channels have no material row and say so.
     w_uid = tree.blocks["w"].uid or 0
     walker = chain_spectral.channels(
-        {"w": design_states.transitions_for(store, design_ref.id, w_uid)}
+        {"w": host_of(store).states.transitions_for(design_ref.id, w_uid)}
     )
     assert "ASSUMED" in band_of(walker[0]).source
 
@@ -701,7 +701,7 @@ def test_make_steps_writes_an_ordered_make_tree_linked_to_the_design(
     make_ref = store.get_ref(kind="make", id="proto-sw-protocol")
     assert make_ref is not None
     incoming = store.links_for(make_ref.id, direction="in", relation="made-by")
-    design_ref = store.get_ref(kind="se", id="proto")
+    design_ref = host_of(store).designs.find("proto")
     assert design_ref is not None
     assert [lk.src_ref_id for lk in incoming] == [design_ref.id]
 

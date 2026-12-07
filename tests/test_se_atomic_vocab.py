@@ -24,7 +24,6 @@ import pytest
 from precis.dispatch import Hub
 from precis.store import Store
 from precis_se import drc as se_drc
-from precis_se import persist
 from precis_se.atomic import validate as se_atomic_validate
 from precis_se.atomic.vocab import (
     COMPLEMENTARY_ROLES,
@@ -34,6 +33,7 @@ from precis_se.atomic.vocab import (
     role_halves,
 )
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import (
     ConnectSpec,
     OpError,
@@ -694,9 +694,9 @@ def test_a_fully_enveloped_threading_pair_yields_no_topology_finding() -> None:
 
 def test_the_atomic_facts_survive_a_save_and_reload(handler: SeHandler) -> None:
     handler.put(id="rotaxane1", text=json.dumps({"ops": _ROTAXANE_OPS}))
-    ref = handler.store.get_ref(kind="se", id="rotaxane1")
+    ref = host_of(handler.store).designs.find("rotaxane1")
     assert ref is not None
-    tree = persist.load_tree(handler.store, ref.id)
+    tree = host_of(handler.store).designs.load(ref.id)
     assert tree.threading == [ThreadingSpec(a="ring", b="axle")]
     assert tree.blocks["axle"].dof == {
         "kind": "rotational",
@@ -712,15 +712,16 @@ def test_a_re_put_does_not_accumulate_threading_rows(handler: SeHandler) -> None
     like every other side table — twice-saved must not mean twice-stored."""
     handler.put(id="rotaxane1", text=json.dumps({"ops": _ROTAXANE_OPS}))
     handler.put(id="rotaxane1", text=json.dumps({"ops": _ROTAXANE_OPS}))
-    ref = handler.store.get_ref(kind="se", id="rotaxane1")
+    ref = host_of(handler.store).designs.find("rotaxane1")
     assert ref is not None
-    tree = persist.load_tree(handler.store, ref.id)
+    tree = host_of(handler.store).designs.load(ref.id)
     assert tree.threading == [ThreadingSpec(a="ring", b="axle")]
 
 
+@pytest.mark.sql_designs
 def test_deleting_the_design_retires_its_threading(handler: SeHandler) -> None:
     handler.put(id="rotaxane1", text=json.dumps({"ops": _ROTAXANE_OPS}))
-    ref = handler.store.get_ref(kind="se", id="rotaxane1")
+    ref = host_of(handler.store).designs.find("rotaxane1")
     assert ref is not None
     handler.delete(id="rotaxane1")
     with handler.store.pool.connection() as c:
@@ -751,9 +752,9 @@ def test_a_structure_binding_is_storable(handler: SeHandler) -> None:
             }
         ),
     )
-    ref = handler.store.get_ref(kind="se", id="rotaxane1")
+    ref = host_of(handler.store).designs.find("rotaxane1")
     assert ref is not None
-    tree = persist.load_tree(handler.store, ref.id)
+    tree = host_of(handler.store).designs.load(ref.id)
     assert (tree.blocks["axle"].bound_kind, tree.blocks["axle"].bound) == (
         "structure",
         "axle-c60",

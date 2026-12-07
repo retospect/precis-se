@@ -25,8 +25,8 @@ from precis.handlers.python import PythonHandler
 from precis.store import Store
 from precis.store.types import ChunkInsert
 from precis_se import datums as se_datums
-from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.workspace_import import import_workspace_run
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -52,7 +52,7 @@ MAIN_PY = (
 
 
 def _design(store: Store, slug: str = "hcol-array-1") -> int:
-    ref = store.insert_ref(kind="se", slug=slug, title="ws join", meta={})
+    ref = host_of(store).designs.create(slug=slug, title="ws join", meta={})
     return int(ref.id)
 
 
@@ -130,9 +130,9 @@ def test_placed_view_lists_design_occurrences_counts(
 
 
 def test_frame_qual_selector_is_the_union(store: Store, built: PythonHandler) -> None:
-    ref = store.get_ref(kind="se", id="hcol-array-1")
+    ref = host_of(store).designs.find("hcol-array-1")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     union: set[int] = set()
     for key in BUNDLE_KEYS:
         rdat = se_datums.resolve(tree, "p", f"frame:{key}")
@@ -204,8 +204,7 @@ def test_workspace_slug_traversal_refused(store: Store, tmp_path: Path) -> None:
     a traversal slug (``../../x``) must be refused before ``_stage``
     joins it under the stage root, and the resolved-path guard refuses
     even a direct call."""
-    store.insert_ref(
-        kind="se",
+    host_of(store).designs.create(
         slug="hcol-array-1",
         title="ws join",
         meta={"workspaces": {"../../evil": {"run_job": 1, "script_sha": "deadbee5"}}},
@@ -263,7 +262,7 @@ def test_placed_run_pin(store: Store, tmp_path: Path) -> None:
     assert "3 occurrences" in body and f"run {job}" in body
     with pytest.raises(BadInput, match="run"):
         py.get(id="ws-hcol::main.bundle", view="placed", args={"run": "abc"})
-    ref = store.get_ref(kind="se", id="hcol-array-1")
+    ref = host_of(store).designs.find("hcol-array-1")
     assert ref is not None
     with pytest.raises(BadInput, match="not a job ref"):
         py.get(
@@ -278,9 +277,9 @@ def test_se_handler_pocket_over_frame_qual(store: Store, built: PythonHandler) -
     region, not only via ``se_datums.resolve`` directly."""
     from precis_se.ops import apply_ops
 
-    ref = store.get_ref(kind="se", id="hcol-array-1")
+    ref = host_of(store).designs.find("hcol-array-1")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     apply_ops(
         tree,
         [
@@ -292,12 +291,12 @@ def test_se_handler_pocket_over_frame_qual(store: Store, built: PythonHandler) -
             }
         ],
     )
-    persist.save_tree(store, ref_id=ref.id, tree=tree, card_text="qual pocket")
+    host_of(store).designs.save(ref_id=ref.id, tree=tree, card_text="qual pocket")
     se = SeHandler(hub=Hub(store=store))
     body = se.get(id="hcol-array-1", view="pockets").body
     assert "qual_pocket" in body
     assert "frame:qual=main.bundle" in body
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     rdat = se_datums.resolve(tree, "p", "frame:qual=main.bundle")
     assert rdat.error is None
     assert set(rdat.atoms) == {0, 1, 2, 3, 4, 5}

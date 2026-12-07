@@ -25,7 +25,6 @@ from typing import Any, cast
 
 import pytest
 
-from precis.design import history
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.handlers.structure import StructureHandler
@@ -79,7 +78,11 @@ def nanobud(se: SeHandler) -> str:
 
 
 def _ref_id(store: Store, kind: str, slug: str) -> int:
-    ref = store.get_ref(kind=kind, id=slug)
+    ref = (
+        host_of(store).designs.find(slug)
+        if kind == "se"
+        else store.get_ref(kind=kind, id=slug)
+    )
     assert ref is not None
     return int(ref.id)
 
@@ -121,7 +124,7 @@ def test_se_digest_carries_uids_ports_connects_and_the_roster(
     hub: Hub, store: Store, nanobud: str
 ) -> None:
     digest = design_turn.build_digest(hub, kind="se", slug=nanobud)
-    tube = store.get_ref(kind="se", id=nanobud)
+    tube = host_of(store).designs.find(nanobud)
     assert tube is not None
     assert "tube" in digest and "bud" in digest
     assert "ports foot" in digest and "ports side" in digest
@@ -164,7 +167,7 @@ def test_two_pure_se_ops_apply_as_one_revision_with_the_turn_handle(
     hub: Hub, store: Store, nanobud: str
 ) -> None:
     ref_id = _ref_id(store, "se", nanobud)
-    before = history.list_revisions(store, ref_id)
+    before = host_of(store).history.list_revisions(ref_id)
     kinds_before = _kind_counts(store)
     stub = _stub(
         json.dumps({"ops": _LINKER_OPS, "rationale": "a linker joins tube and bud"})
@@ -189,7 +192,7 @@ def test_two_pure_se_ops_apply_as_one_revision_with_the_turn_handle(
     assert "add a block `linker`" in prompt
     assert "Op vocabulary" in prompt
 
-    after = history.list_revisions(store, ref_id)
+    after = host_of(store).history.list_revisions(ref_id)
     assert len(after) == len(before) + 1
     new = after[-1]
     assert new.ops == _LINKER_OPS
@@ -216,9 +219,8 @@ def test_two_pure_se_ops_apply_as_one_revision_with_the_turn_handle(
     assert kinds_after.get("conv", 0) == 1
 
     # The tree really changed.
-    from precis_se import persist
 
-    tree = persist.load_tree(store, ref_id)
+    tree = host_of(store).designs.load(ref_id)
     assert "linker" in tree.blocks
     assert any({c.a_block, c.b_block} == {"linker", "tube"} for c in tree.connects)
 
@@ -238,7 +240,7 @@ def test_second_turn_appends_block_one_and_links_once(
     res = run_turn(hub, kind="se", slug=nanobud, message="m2", model_call=_stub(second))
     conv_slug = design_turn.conv_slug(nanobud)
     assert res.turn == f"{conv_slug}~1"
-    revs = history.list_revisions(store, ref_id)
+    revs = host_of(store).history.list_revisions(ref_id)
     assert [r.turn for r in revs[-2:]] == [f"{conv_slug}~0", f"{conv_slug}~1"]
     conv = store.get_ref(kind="conv", id=conv_slug)
     assert conv is not None
@@ -253,7 +255,7 @@ def test_destructive_pure_op_makes_the_whole_turn_a_proposal(
     hub: Hub, store: Store, nanobud: str
 ) -> None:
     ref_id = _ref_id(store, "se", nanobud)
-    n = len(history.list_revisions(store, ref_id))
+    n = len(host_of(store).history.list_revisions(ref_id))
     ops = [
         {"op": "add_block", "name": "temp"},
         {"op": "remove_block", "block": "temp"},
@@ -264,7 +266,7 @@ def test_destructive_pure_op_makes_the_whole_turn_a_proposal(
     assert res.applied is False and res.proposal == ops and res.ops == ops
     assert res.valid is True and res.error is None
     assert res.revision is None
-    assert len(history.list_revisions(store, ref_id)) == n
+    assert len(host_of(store).history.list_revisions(ref_id)) == n
     conv = store.get_ref(kind="conv", id=design_turn.conv_slug(nanobud))
     assert conv is not None
     blocks = store.chunks.list_chunks_for_ref(conv.id)
@@ -272,7 +274,7 @@ def test_destructive_pure_op_makes_the_whole_turn_a_proposal(
 
     applied = apply_proposal(hub, kind="se", slug=nanobud, ops=ops, turn=res.turn)
     assert applied.applied is True
-    revs = history.list_revisions(store, ref_id)
+    revs = host_of(store).history.list_revisions(ref_id)
     assert len(revs) == n + 1
     assert revs[-1].ops == ops and revs[-1].turn == res.turn
 
@@ -282,7 +284,7 @@ def test_destructive_pure_op_makes_the_whole_turn_a_proposal(
 
 def _assert_untouched(store: Store, ref_id: int, revs_before: int) -> None:
     """No revision; the only new ref (if any) is the design's own ``conv``."""
-    assert len(history.list_revisions(store, ref_id)) == revs_before
+    assert len(host_of(store).history.list_revisions(ref_id)) == revs_before
     counts = _kind_counts(store)
     assert counts.get("conv", 0) <= 1
     assert not (set(counts) - {"se", "structure", "conv"})
@@ -304,7 +306,7 @@ def test_unknown_op_rejects_the_turn_naming_the_op(
     hub: Hub, store: Store, nanobud: str
 ) -> None:
     ref_id = _ref_id(store, "se", nanobud)
-    n = len(history.list_revisions(store, ref_id))
+    n = len(host_of(store).history.list_revisions(ref_id))
     reply = json.dumps(
         {
             "ops": [
@@ -332,7 +334,7 @@ def test_unknown_op_rejects_the_turn_naming_the_op(
 
 def test_raw_coordinates_reject_the_turn(hub: Hub, store: Store, nanobud: str) -> None:
     ref_id = _ref_id(store, "se", nanobud)
-    n = len(history.list_revisions(store, ref_id))
+    n = len(host_of(store).history.list_revisions(ref_id))
     # A blocklisted key …
     reply = json.dumps(
         {
@@ -368,7 +370,7 @@ def test_prose_with_a_narrated_put_rejects_and_writes_nothing(
     hub: Hub, store: Store, nanobud: str
 ) -> None:
     ref_id = _ref_id(store, "se", nanobud)
-    n = len(history.list_revisions(store, ref_id))
+    n = len(host_of(store).history.list_revisions(ref_id))
     refs_before = _count(store, "SELECT count(*) FROM refs")
     chunks_before = _count(store, "SELECT count(*) FROM chunks")
     reply = (
@@ -393,7 +395,7 @@ def test_cannot_be_expressed_reply_is_a_no_op_turn_kept_in_the_transcript(
     hub: Hub, store: Store, nanobud: str
 ) -> None:
     ref_id = _ref_id(store, "se", nanobud)
-    n = len(history.list_revisions(store, ref_id))
+    n = len(host_of(store).history.list_revisions(ref_id))
     reply = (
         "```json\n"
         + json.dumps(
@@ -418,7 +420,7 @@ def test_invalid_pure_ops_fail_the_dry_run_and_write_nothing(
     hub: Hub, store: Store, nanobud: str
 ) -> None:
     ref_id = _ref_id(store, "se", nanobud)
-    n = len(history.list_revisions(store, ref_id))
+    n = len(host_of(store).history.list_revisions(ref_id))
     reply = json.dumps(
         {"ops": [{"op": "connect", "a": "ghost.a", "b": "tube.side"}], "rationale": "x"}
     )
@@ -439,7 +441,7 @@ def test_repair_round_converts_a_fused_block_name_into_one_revision(
     (``tube+bud``), the validator says so, the second reply is valid →
     ONE revision, the transcript block shows both attempts."""
     ref_id = _ref_id(store, "se", nanobud)
-    n = len(history.list_revisions(store, ref_id))
+    n = len(host_of(store).history.list_revisions(ref_id))
     bad = json.dumps(
         {
             "ops": [{"op": "set_desc", "block": "tube+bud", "desc": "the joint"}],
@@ -458,7 +460,7 @@ def test_repair_round_converts_a_fused_block_name_into_one_revision(
     assert res.ops == [{"op": "set_desc", "block": "bud", "desc": "the joint"}]
     assert res.repair is not None and "tube+bud" in res.repair
     assert len(stub.seen) == 2 and "tube+bud" in stub.seen[1]
-    revs = history.list_revisions(store, ref_id)
+    revs = host_of(store).history.list_revisions(ref_id)
     assert len(revs) == n + 1 and revs[-1].turn == res.turn
     assert revs[-1].ops == res.ops
     turns = _turns(store, nanobud)
@@ -473,7 +475,7 @@ def test_repair_round_is_bounded_to_one(hub: Hub, store: Store, nanobud: str) ->
     good = json.dumps({"ops": [{"op": "set_desc", "block": "bud", "desc": "d"}]})
     stub = _stub(bad1, bad2, good)
     ref_id = _ref_id(store, "se", nanobud)
-    n = len(history.list_revisions(store, ref_id))
+    n = len(host_of(store).history.list_revisions(ref_id))
     res = run_turn(hub, kind="se", slug=nanobud, message="m", model_call=stub)
     assert len(stub.seen) == 2  # never a third call
     assert res.applied is False and res.error is not None and "nope2" in res.error
@@ -566,7 +568,7 @@ def test_append_checks_the_numeric_owner_and_initializes_only_its_empty_chat(
     store, nanobud
 ):
     chat = host_of(store).chat
-    other = store.insert_ref(kind="se", slug="other-owner", title="Other", meta={})
+    other = host_of(store).designs.create(slug="other-owner", title="Other", meta={})
     slug = design_turn.conv_slug(nanobud)
     store.insert_ref(
         kind="conv",
@@ -630,7 +632,7 @@ def test_bind_structure_is_a_proposal_not_a_revision(
 ) -> None:
     structure.put(id="pd_pair", text=_PD)
     ref_id = _ref_id(store, "se", nanobud)
-    n = len(history.list_revisions(store, ref_id))
+    n = len(host_of(store).history.list_revisions(ref_id))
     ops = [
         {"op": "add_port", "block": "bud", "name": "anchor"},
         {"op": "bind_structure", "block": "bud", "design": "pd_pair"},
@@ -640,26 +642,25 @@ def test_bind_structure_is_a_proposal_not_a_revision(
     assert res.applied is False and res.proposal == ops and res.ops == ops
     assert res.valid is True and res.error is None
     assert res.revision is None
-    assert len(history.list_revisions(store, ref_id)) == n
+    assert len(host_of(store).history.list_revisions(ref_id)) == n
     # The transcript recorded the proposal, and the tree is untouched.
     conv = store.get_ref(kind="conv", id=design_turn.conv_slug(nanobud))
     assert conv is not None
     blocks = store.chunks.list_chunks_for_ref(conv.id)
     assert len(blocks) == 1 and "proposal (2 op(s), valid)" in blocks[0].text
     assert res.turn == f"{design_turn.conv_slug(nanobud)}~0"
-    from precis_se import persist
 
-    tree = persist.load_tree(store, ref_id)
+    tree = host_of(store).designs.load(ref_id)
     assert tree.blocks["bud"].bound is None
     assert "anchor" not in tree.blocks["bud"].ports
 
     # The human Apply lands it as one revision carrying the turn.
     applied = apply_proposal(hub, kind="se", slug=nanobud, ops=ops, turn=res.turn)
     assert applied.applied is True
-    revs = history.list_revisions(store, ref_id)
+    revs = host_of(store).history.list_revisions(ref_id)
     assert len(revs) == n + 1
     assert revs[-1].ops == ops and revs[-1].turn == res.turn
-    assert persist.load_tree(store, ref_id).blocks["bud"].bound == "pd_pair"
+    assert host_of(store).designs.load(ref_id).blocks["bud"].bound == "pd_pair"
 
 
 def test_invalid_store_aware_proposal_is_marked_invalid(
@@ -679,7 +680,7 @@ def test_apply_proposal_regates_the_roster(
     hub: Hub, store: Store, nanobud: str
 ) -> None:
     ref_id = _ref_id(store, "se", nanobud)
-    n = len(history.list_revisions(store, ref_id))
+    n = len(host_of(store).history.list_revisions(ref_id))
     res = apply_proposal(
         hub,
         kind="se",
@@ -714,7 +715,7 @@ def test_concurrent_double_save_is_a_friendly_error_not_a_500(
 
     monkeypatch.setattr(SeHandler, "edit", boom)
     ref_id = _ref_id(store, "se", nanobud)
-    n = len(history.list_revisions(store, ref_id))
+    n = len(host_of(store).history.list_revisions(ref_id))
     reply = json.dumps({"ops": [{"op": "add_block", "name": "temp"}], "rationale": "x"})
 
     res = run_turn(hub, kind="se", slug=nanobud, message="m", model_call=_stub(reply))

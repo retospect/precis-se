@@ -32,6 +32,7 @@ class ReadOnlyStore:
 
 @pytest.fixture
 def setup_report(
+    sql_adapter,
     monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[SeHandler, ReadOnlyStore, SeTree]:
     record = {

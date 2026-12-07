@@ -31,6 +31,7 @@ from precis.handlers.material import MaterialHandler
 from precis.store import Store
 from precis.utils.units import format_quantity
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 
 
 @pytest.fixture
@@ -221,7 +222,7 @@ def _link_step_angle(
     mat = f"mat-{slug}"
     material.put(id=mat, title=mat)
     material.put(id=mat, property="step_angle", value=rad, unit="rad")
-    design_ref = store.get_ref(kind="se", id=slug)
+    design_ref = host_of(store).designs.find(slug)
     mat_ref = store.get_ref(kind="material", id=mat)
     assert design_ref is not None and mat_ref is not None
     store.add_link(

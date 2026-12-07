@@ -40,6 +40,7 @@ from precis.errors import BadInput
 from precis.store import Store
 from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.workspace_import import import_workspace_run
 
 DATA = Path(__file__).resolve().parent / "data" / "bracket"
@@ -47,8 +48,8 @@ FIXTURE = DATA / "out"
 
 
 def _mount(store: Store, slug: str = "mount", out: Path = FIXTURE) -> SeHandler:
-    if store.get_ref(kind="se", id=slug) is None:
-        store.insert_ref(kind="se", slug=slug, title="mount", meta={})
+    if host_of(store).designs.find(slug) is None:
+        host_of(store).designs.create(slug=slug, title="mount", meta={})
     import_workspace_run(store, workspace="mount", design=slug, out_dir=out)
     return SeHandler(hub=Hub(store=store))
 
@@ -62,9 +63,9 @@ def _lines(body: str) -> list[str]:
 
 
 def _tree(store: Store, slug: str) -> Any:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(store, int(ref.id))
+    return host_of(store).designs.load(int(ref.id))
 
 
 def test_bolt_axis_no_standard_length_fits(store: Store) -> None:
@@ -276,8 +277,8 @@ def test_moving_base_h2_is_ray_changed_on_bolt_a2(store: Store, tmp_path: Path) 
 def test_imports_keep_the_digest_ring(store: Store) -> None:
     for i in range(3):
         job = store.insert_ref(kind="job", slug=None, title=f"run {i}", meta={})
-        store.insert_ref(
-            kind="se", slug="mount-ring", title="m", meta={}
+        host_of(store).designs.create(
+            slug="mount-ring", title="m", meta={}
         ) if i == 0 else None
         import_workspace_run(
             store,
@@ -304,7 +305,7 @@ def test_port_annotations_are_validated(store: Store, tmp_path: Path) -> None:
     man = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     man["blocks"][0]["ports"][0]["annotations"] = {"thread": "M5x0.8", "depth": "8 mm"}
     (out / "manifest.json").write_text(json.dumps(man), encoding="utf-8")
-    store.insert_ref(kind="se", slug="mount-bad", title="m", meta={})
+    host_of(store).designs.create(slug="mount-bad", title="m", meta={})
     with pytest.raises(BadInput) as exc:
         import_workspace_run(store, workspace="mount", design="mount-bad", out_dir=out)
     assert "'h1'" in str(exc.value) and "annotations.depth" in str(exc.value)

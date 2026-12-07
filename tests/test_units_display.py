@@ -19,16 +19,15 @@ import pytest
 
 from precis.blocktree.ops import CORE_OPS
 from precis.blocktree.ops import apply_ops as blocktree_apply_ops
-from precis.design import states as design_states
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
 from precis.utils.units import (
     op_notes_scope,
 )
-from precis_se import persist
 from precis_se.chain.vocab import length_m
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree, apply_ops
 from precis_se.tree_views import _block_line
 
@@ -209,7 +208,7 @@ def test_se_edit_prefunits_is_a_meta_write(se: SeHandler) -> None:
         ),
     )
     se.edit(id="d3", args={"prefunits": "um"})
-    ref = se.store.get_ref(kind="se", id="d3")
+    ref = host_of(se.store).designs.find("d3")
     assert ref is not None
     assert (ref.meta or {}).get("prefunits") == {"length": "µm"}
     body = se.get(id="d3").body
@@ -275,12 +274,11 @@ def test_sweep_gap_column_shows_mantissa_under_header_unit(
         },
     ]
     se.put(id="sweepcol", text=json.dumps({"ops": ops}))
-    ref = se.store.get_ref(kind="se", id="sweepcol")
+    ref = host_of(se.store).designs.find("sweepcol")
     assert ref is not None
-    uid = persist.load_tree(se.store, ref.id).blocks["arm"].uid
+    uid = host_of(se.store).designs.load(ref.id).blocks["arm"].uid
     assert uid is not None
-    design_states.set_state_pose(
-        se.store,
+    host_of(se.store).states.set_state_pose(
         ref.id,
         uid,
         "quarter",

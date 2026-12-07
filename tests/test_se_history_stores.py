@@ -18,6 +18,13 @@ from precis_se.host import Host, host_of
 from tests._things import ThingStore
 from tests.test_se_design_stores import _built, _comparable, _new
 
+# These cases inspect SQL rows only on the SQL branch.
+TABLE_BACKENDS = [
+    "memory",
+    "directory",
+    pytest.param("sql", marks=[pytest.mark.db, pytest.mark.sql_designs]),
+]
+
 
 @pytest.fixture(
     params=["memory", "directory", pytest.param("sql", marks=pytest.mark.db)]
@@ -222,6 +229,7 @@ def test_envelope_and_branches(backend):
         h.copy_core_rows(parent, parent)
 
 
+@pytest.mark.parametrize("backend", TABLE_BACKENDS, indirect=True)
 def test_a_repeated_revision_refuses_the_whole_save(backend):
     host, documents = backend
     ref = _new(host.designs, "wheel")

@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+import pytest
 from psycopg.types.json import Jsonb
 
 import precis_se
@@ -67,6 +68,7 @@ def _seed_degree_block(store: Store, *, name: str, pose_rot: list[float]) -> int
         return int(block_row[0])
 
 
+@pytest.mark.sql_designs
 def test_pose_rot_rewrite_converts_degrees_to_radians_exactly(store: Store) -> None:
     _apply_se_migrations_except_rewrite(store)
     # 0, negative, and >360 — the decisions log's explicit seed set, so
@@ -88,6 +90,7 @@ def test_pose_rot_rewrite_converts_degrees_to_radians_exactly(store: Store) -> N
     assert row2[0] == [math.radians(x) for x in [-180.0, 90.0, -720.5]]
 
 
+@pytest.mark.sql_designs
 def test_pose_rot_rewrite_is_a_noop_with_no_blocks(store: Store) -> None:
     # No se_blocks rows at all — the migration's WHERE-scoped UPDATE must
     # be a no-op, not an error, on an empty table.
@@ -95,6 +98,7 @@ def test_pose_rot_rewrite_is_a_noop_with_no_blocks(store: Store) -> None:
     _apply_rewrite_migration(store)
 
 
+@pytest.mark.sql_designs
 def test_pose_rot_rewrite_preserves_default_zero_pose(store: Store) -> None:
     # The column default '{0,0,0}' — radians(0) == 0, so an untouched
     # block's rotation stays exactly zero (no sign-flip / NaN surprise).

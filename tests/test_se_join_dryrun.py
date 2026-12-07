@@ -20,6 +20,7 @@ from precis.errors import BadInput, NotFound
 from precis.store import Store
 from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 
 _SPEC = "hexfold 0.2\na: tube(8,0, len=3)\n"
 _JOIN: dict[str, Any] = {
@@ -54,19 +55,16 @@ def design(store: Store) -> SeHandler:
 def _fingerprint(store: Store) -> dict[str, Any]:
     """Everything a join could write: the design tree, every ref, the
     revision ledger and the shared catalogue."""
-    ref = store.get_ref(kind="se", id="dry")
+    host = host_of(store)
+    ref = host.designs.find("dry")
     assert ref is not None
-    tree = json.dumps(
-        persist.tree_to_json(persist.load_tree(store, ref.id)), sort_keys=True
-    )
+    tree = json.dumps(persist.tree_to_json(host.designs.load(ref.id)), sort_keys=True)
     with store.pool.connection() as conn:
         refs = conn.execute(
             "SELECT kind, count(*) FROM refs GROUP BY kind ORDER BY kind"
         ).fetchall()
-        catalogue = conn.execute("SELECT count(*) FROM se_hexfold_catalogue").fetchone()
-        revisions = conn.execute(
-            "SELECT count(*) FROM design_revisions WHERE ref_id = %s", (ref.id,)
-        ).fetchone()
+    catalogue = len(host.hexfold.rows())
+    revisions = len(host.history.list_revisions(ref.id))
     return {"tree": tree, "refs": refs, "catalogue": catalogue, "revisions": revisions}
 
 
@@ -86,7 +84,7 @@ def test_dry_run_leaves_the_design_byte_identical(
     design: SeHandler, store: Store
 ) -> None:
     before = _fingerprint(store)
-    assert before["catalogue"] == (0,)  # nothing has seeded it yet
+    assert before["catalogue"] == 0  # nothing has seeded it yet
     body = design.edit(id="dry", ops=[{**_JOIN, "dry_run": True}]).body
     assert "join dry run" in body and "nothing written" in body
     assert _fingerprint(store) == before

@@ -25,6 +25,7 @@ import precis
 from precis.dispatch import Hub
 from precis.store import Store
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 
 _CORE_MIGRATIONS = Path(precis.__file__).parent / "migrations"
 
@@ -70,7 +71,7 @@ class TestProjection:
     ) -> None:
         comp = _component(store, "iso-4762-m6x30")
         handler.put(id="rb-one", text=_design(("bolt", "component", "iso-4762-m6x30")))
-        ref = store.get_ref(kind="se", id="rb-one")
+        ref = host_of(store).designs.find("rb-one")
         assert ref is not None
         assert _realized(store, ref.id) == {comp}
 
@@ -87,8 +88,8 @@ class TestProjection:
             lk.src_ref_id
             for lk in store.links_for(comp, direction="in", relation="realized-by")
         }
-        a = store.get_ref(kind="se", id="rb-a")
-        b = store.get_ref(kind="se", id="rb-b")
+        a = host_of(store).designs.find("rb-a")
+        b = host_of(store).designs.find("rb-b")
         assert a is not None and b is not None
         assert {a.id, b.id} <= callers
 
@@ -106,7 +107,7 @@ class TestProjection:
                 ("washer_b", "component", "iso-7089-m6"),
             ),
         )
-        ref = store.get_ref(kind="se", id="rb-dup")
+        ref = host_of(store).designs.find("rb-dup")
         assert ref is not None
         assert _realized(store, ref.id) == {comp}
 
@@ -117,7 +118,7 @@ class TestRebuild:
     ) -> None:
         _component(store, "iso-4762-m6x30")
         handler.put(id="rb-drop", text=_design(("bolt", "component", "iso-4762-m6x30")))
-        ref = store.get_ref(kind="se", id="rb-drop")
+        ref = host_of(store).designs.find("rb-drop")
         assert ref is not None
         assert _realized(store, ref.id)
         handler.edit(id="rb-drop", ops=[{"op": "remove_block", "block": "bolt"}])
@@ -130,7 +131,7 @@ class TestRebuild:
         handler.put(
             id="rb-add", text=json.dumps({"ops": [{"op": "add_block", "name": "nut"}]})
         )
-        ref = store.get_ref(kind="se", id="rb-add")
+        ref = host_of(store).designs.find("rb-add")
         assert ref is not None
         assert _realized(store, ref.id) == set()
         handler.edit(
@@ -157,7 +158,7 @@ class TestPrunesOnlyItsOwn:
         alt = _component(store, "alt-sourcing")
         _component(store, "iso-4762-m6x30")
         handler.put(id="rb-keep", text=_design(("bolt", "component", "iso-4762-m6x30")))
-        ref = store.get_ref(kind="se", id="rb-keep")
+        ref = host_of(store).designs.find("rb-keep")
         assert ref is not None
         store.add_link(
             src_ref_id=ref.id,
@@ -178,7 +179,7 @@ class TestScopeAndTotality:
         C-number is a `part`. Out of the relation's scope on purpose —
         recorded, not papered over."""
         handler.put(id="rb-part", text=_design(("chip", "part", "C12345")))
-        ref = store.get_ref(kind="se", id="rb-part")
+        ref = host_of(store).designs.find("rb-part")
         assert ref is not None
         assert _realized(store, ref.id) == set()
 
@@ -190,7 +191,7 @@ class TestScopeAndTotality:
         exists."""
         resp = handler.put(id="rb-ghost", text=_design(("bolt", "component", "nope")))
         assert "created" in resp.body
-        ref = store.get_ref(kind="se", id="rb-ghost")
+        ref = host_of(store).designs.find("rb-ghost")
         assert ref is not None
         assert _realized(store, ref.id) == set()
 
@@ -198,7 +199,7 @@ class TestScopeAndTotality:
         self, handler: SeHandler, store: Store
     ) -> None:
         handler.put(id="rb-late", text=_design(("bolt", "component", "late-part")))
-        ref = store.get_ref(kind="se", id="rb-late")
+        ref = host_of(store).designs.find("rb-late")
         assert ref is not None
         assert _realized(store, ref.id) == set()
         comp = _component(store, "late-part")

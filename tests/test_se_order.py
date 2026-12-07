@@ -27,8 +27,8 @@ from precis.dispatch import Hub
 from precis.handlers.component import ComponentHandler
 from precis.store import Store
 from precis_se import order as se_order
-from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree, apply_ops
 
 
@@ -46,9 +46,9 @@ def _components(hub: Hub) -> ComponentHandler:
 
 
 def _load(store: Store, slug: str) -> tuple[Any, int]:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(store, ref.id), ref.id
+    return host_of(store).designs.load(ref.id), ref.id
 
 
 #: Mirrors ``test_se_bom.py``'s ``_WHEELS`` fixture: a wheel template

@@ -16,6 +16,7 @@ from precis.errors import NotFound
 from precis.structure.cell import Cell
 from precis.structure.scene import Atom, Scene
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import PortSpec, SeBlock, SeTree, compose_world_pose
 from precis_se.web.blocktree_3d import scene_scale
 from precis_se.web.routes import blocktree_view as web
@@ -244,13 +245,14 @@ def test_legacy_target_matches_the_rendered_pinned_atomic_payload(
             },
         ],
     )
-    ref = web._require_ref(store, "se", "selection_atomic")
-    tree = web._ADAPTERS["se"].load_tree(store, ref.id)
+    ref = host_of(store).designs.find("selection_atomic")
+    assert ref is not None
+    tree = host_of(store).designs.load(ref.id)
     port = tree.blocks["hub"].ports["rim"]
     port.pose = None
     port.bound_design, port.bound_atom = "selection_fragment", "aC1"
-    web.se_persist.save_tree(
-        store, ref_id=ref.id, tree=tree, card_text="Legacy test fixture"
+    host_of(store).designs.save(
+        ref_id=ref.id, tree=tree, card_text="Legacy test fixture"
     )
     page = blocktree_client.get("/se/selection_atomic")
     frag, page_html = _inline_validate_panel(
@@ -339,15 +341,16 @@ def test_page_and_click_recheck_the_same_snapshot(
     (tmp_path / "validation-fixture.json").write_text(
         json.dumps({"scene": scene, "targets": fixture_targets}), encoding="utf-8"
     )
-    ref = web._require_ref(store, "se", "validation_ports")
-    before = web.se_persist.tree_to_json(web._ADAPTERS["se"].load_tree(store, ref.id))
+    ref = host_of(store).designs.find("validation_ports")
+    assert ref is not None
+    before = web.se_persist.tree_to_json(host_of(store).designs.load(ref.id))
     with store.pool.connection() as conn:
         jobs_before = conn.execute(
             "SELECT count(*) FROM refs WHERE kind='job'"
         ).fetchone()[0]
     absent = blocktree_client.get(url, params={**params, "subject": "missing.s_rim"})
     assert absent.status_code == 200 and not absent.json()["targets"]
-    after = web.se_persist.tree_to_json(web._ADAPTERS["se"].load_tree(store, ref.id))
+    after = web.se_persist.tree_to_json(host_of(store).designs.load(ref.id))
     assert before == after
     with store.pool.connection() as conn:
         assert (

@@ -24,8 +24,8 @@ import pytest
 
 from precis.dispatch import Hub
 from precis.store import Store
-from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeBlock, SeTree, compose_world_pose, local_position_from_world
 
 
@@ -35,7 +35,7 @@ def handler(hub: Hub, store: Store) -> SeHandler:
 
 
 def _ref_id(store: Store, slug: str) -> int:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
     return int(ref.id)
 
@@ -164,9 +164,9 @@ def test_pose_round_trip_byte_identical_across_two_saves(
     handler.put(id="rt1", text=_NESTED)
     ref_id = _ref_id(store, "rt1")
 
-    first_load = persist.load_tree(store, ref_id)
-    persist.save_tree(store, ref_id=ref_id, tree=first_load, card_text="x")
-    second_load = persist.load_tree(store, ref_id)
+    first_load = host_of(store).designs.load(ref_id)
+    host_of(store).designs.save(ref_id=ref_id, tree=first_load, card_text="x")
+    second_load = host_of(store).designs.load(ref_id)
 
     for name in ("crank_left", "crank_bolt_left"):
         assert second_load.blocks[name].local_pose == first_load.blocks[name].local_pose
@@ -183,7 +183,7 @@ def test_loaded_tree_reads_world_frame_pose(handler: SeHandler, store: Store) ->
     unicycle-c1 arithmetic, but through the real ``put``/``load_tree``
     path rather than direct dataclass construction."""
     handler.put(id="rt2", text=_NESTED)
-    tree = persist.load_tree(store, _ref_id(store, "rt2"))
+    tree = host_of(store).designs.load(_ref_id(store, "rt2"))
     assert tree.blocks["crank_bolt_left"].pose == pytest.approx([0.0, 0.1, 0.270])
 
 
@@ -203,7 +203,7 @@ def test_edit_set_pose_stores_relative_not_world(
             {"op": "set_pose", "block": "crank_bolt_left", "pose": "[0.0 0.0 0.02] m"}
         ],
     )
-    tree = persist.load_tree(store, ref_id)
+    tree = host_of(store).designs.load(ref_id)
     node = tree.blocks["crank_bolt_left"]
     # Stored relative to crank_left, exactly the op's argument.
     assert node.local_pose == [0.0, 0.0, 0.02]

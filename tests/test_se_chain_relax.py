@@ -29,12 +29,12 @@ from precis.handlers.material import MaterialHandler
 from precis.store import Store
 from precis.utils.units import format_quantity
 from precis_se import compose as se_compose
-from precis_se import persist
 from precis_se.atomic.apply import HANDLER_LEVEL_OPS, all_op_names
 from precis_se.chain import nucleic
 from precis_se.chain.layout import helix_geometry
 from precis_se.chain.relax import op_relax_chain
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import OpError, SeTree, apply_ops
 from precis_se.web.design_turn import is_auto_apply
 
@@ -322,9 +322,9 @@ def test_the_loop_curve_round_trips_through_the_store(
     ]
     res = handler.put(id="hairpin", text=json.dumps({"ops": ops}))
     assert "relax_chain: settled" in res.body
-    ref = store.get_ref(kind="se", id="hairpin")
+    ref = host_of(store).designs.find("hairpin")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     rows = {d.ord: d for d in tree.domains}
     assert rows[0].loop_curve is None
     curve = rows[1].loop_curve
@@ -452,7 +452,7 @@ def _lp_material(
         unit="nm",
         conditions={"salt": "500 mM NaCl"},
     )
-    design_ref = store.get_ref(kind="se", id=design)
+    design_ref = host_of(store).designs.find(design)
     mat_ref = store.get_ref(kind="material", id="mat-lp")
     assert design_ref is not None and mat_ref is not None
     store.add_link(

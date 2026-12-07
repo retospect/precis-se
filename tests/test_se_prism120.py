@@ -17,12 +17,12 @@ from precis.store import Store
 from precis.structure import Atom as StructAtom
 from precis.structure import Bond as StructBond
 from precis.structure import Scene as StructScene
-from precis_se import persist
 from precis_se.atomic.generate import generated_cell
 from precis_se.atomic.generators import GeneratorError
 from precis_se.atomic.generators.hexfold_scene import build_hexfold_scene
 from precis_se.atomic.relax_block import relax_block
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 
 HEX6: dict[str, Any] = {
     "name": "p",
@@ -105,7 +105,7 @@ def test_odd_rows_refusal_surfaces_next(store: Store, hub_no_embedder: Hub) -> N
             },
         )
     assert exc.value.next == "rows is odd — nearest legal: rows=4 or rows=6"
-    assert store.get_ref(kind="se", id="hexfold-prism-odd") is None
+    assert host_of(store).designs.find("hexfold-prism-odd") is None
 
 
 def test_net_turn_and_open_polygon_refused_by_name() -> None:
@@ -242,9 +242,9 @@ def test_public_prism_test_db_roundtrip(store: Store, hub_no_embedder: Hub) -> N
     }
     handler = SeHandler(hub=hub_no_embedder)
     handler.put(id=slug, args={"ops": [op]})
-    se_ref = store.get_ref(kind="se", id=slug)
+    se_ref = host_of(store).designs.find(slug)
     assert se_ref is not None
-    node = persist.load_tree(store, se_ref.id).blocks["p"]
+    node = host_of(store).designs.load(se_ref.id).blocks["p"]
     assert node.bound is not None
     ref = store.get_ref(kind="structure", id=node.bound)
     assert ref is not None
@@ -294,7 +294,7 @@ def test_public_closure_refusal_without_persistence(
                 ]
             },
         )
-    assert store.get_ref(kind="se", id=slug) is None
+    assert host_of(store).designs.find(slug) is None
 
 
 def _scene_of(block: Any) -> StructScene:

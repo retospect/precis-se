@@ -12,10 +12,10 @@ from hexfold.y_junction import straight_y
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
-from precis_se import persist
 from precis_se.atomic.generators import GeneratorError
 from precis_se.atomic.generators.hexfold_scene import build_hexfold_scene
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 
 
 def params(periods: int = 6, rows: int = 4) -> dict[str, Any]:
@@ -112,9 +112,9 @@ def test_public_y_scene_tethered_test_db_roundtrip(
     before = copy.deepcopy(op)
     put = handler.put(id=slug, args={"ops": [op]}).body
     assert op == before
-    se_ref = store.get_ref(kind="se", id=slug)
+    se_ref = host_of(store).designs.find(slug)
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     node = tree.blocks["y"]
     assert node.bound_kind == "structure" and node.bound is not None
     ref = store.get_ref(kind="structure", id=node.bound)
@@ -177,7 +177,7 @@ def test_public_unequal_y_refuses_without_persistence(
     bad = params()
     bad["features"][0]["dihedrals_deg"] = [180, 90, 90]
     slug = "hexfold-y-junction-unequal-refusal"
-    assert store.get_ref(kind="se", id=slug) is None
+    assert host_of(store).designs.find(slug) is None
     with pytest.raises(BadInput, match="fit.unsolvable"):
         SeHandler(hub=hub_no_embedder).put(
             id=slug,
@@ -192,5 +192,5 @@ def test_public_unequal_y_refuses_without_persistence(
                 ]
             },
         )
-    assert store.get_ref(kind="se", id=slug) is None
+    assert host_of(store).designs.find(slug) is None
     assert store.get_ref(kind="structure", id=f"{slug}-y") is None

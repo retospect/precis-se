@@ -36,6 +36,7 @@ from precis.workers.executors._context import DispatchContext
 from precis_se import persist, simp_bridge, simp_job
 from precis_se import printing as se_printing
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree, apply_ops
 
 _PITCH = 0.002
@@ -139,9 +140,9 @@ def _simp_op(**overrides: Any) -> dict[str, Any]:
 
 
 def _load(handler: SeHandler, slug: str) -> SeTree:
-    ref = handler.store.get_ref(kind="se", id=slug)
+    ref = host_of(handler.store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(handler.store, ref.id)
+    return host_of(handler.store).designs.load(ref.id)
 
 
 def _job_params(store: Store, parent_id: int) -> list[dict[str, Any]]:
@@ -178,7 +179,7 @@ def test_cantilever_op_enqueues_and_the_job_realizes_a_field_leaf_design(
     tree = _load(handler, "simp-cant")
     assert tree.blocks["beam"].bound_kind is None
     assert tree.blocks["beam"].mode is None
-    ref = store.get_ref(kind="se", id="simp-cant")
+    ref = host_of(store).designs.find("simp-cant")
     assert ref is not None
     params = _job_params(store, ref.id)
     assert len(params) == 1
@@ -233,7 +234,7 @@ def test_cantilever_op_enqueues_and_the_job_realizes_a_field_leaf_design(
         )
         assert len(settings.findall(".//part[@subtype='modifier_part']")) > 1
     # the run summary, on the se ref's meta under one key
-    ref = store.get_ref(kind="se", id="simp-cant")
+    ref = host_of(store).designs.find("simp-cant")
     assert ref is not None
     summary = ref.meta["simp"]["last"]
     assert summary["cad"] == "simp-cant-beam" and summary["field_sha"] == sha
@@ -280,7 +281,7 @@ def test_bind_lands_on_a_fresh_tree_and_refuses_when_the_inputs_changed(
     clobber an edit made meanwhile (retire-all/reinsert-all would) nor
     bind a field solved for a block that has since changed."""
     handler.put(id="simp-race", text=json.dumps({"ops": _cantilever_ops()}))
-    ref = store.get_ref(kind="se", id="simp-race")
+    ref = host_of(store).designs.find("simp-race")
     assert ref is not None
     snapshot = _load(handler, "simp-race")
     _e, request = simp_bridge.prepare_simp(snapshot, _simp_op())
@@ -311,7 +312,7 @@ def test_bind_lands_on_a_fresh_tree_and_refuses_when_the_inputs_changed(
     assert tree.blocks["beam"].bound == "simp-race-beam"  # unchanged
     assert tree.blocks["beam"].objectives["force"] == [0.0, 0.0, -20.0]  # kept
     assert store.get_ref(kind="cad", id="simp-race-beam-2") is None  # no orphan
-    ref = store.get_ref(kind="se", id="simp-race")
+    ref = host_of(store).designs.find("simp-race")
     assert ref is not None
     assert ref.meta["simp"]["last"]["cad"] == "simp-race-beam"
     assert "failed" not in ref.meta["simp"]  # the pre-mint check caught it
@@ -340,7 +341,7 @@ def test_bind_lands_on_a_fresh_tree_and_refuses_when_the_inputs_changed(
     monkeypatch.setattr(simp_bridge, "_unique_cad_slug", real_slug)
     assert store.get_ref(kind="cad", id="simp-race-beam-2") is None  # retired
     assert store.get_ref(kind="cad", id="simp-race-beam-2", include_deleted=True)
-    ref = store.get_ref(kind="se", id="simp-race")
+    ref = host_of(store).designs.find("simp-race")
     assert ref is not None
     failed = ref.meta["simp"]["failed"]
     assert failed["cad"] == "simp-race-beam-2" and failed["retired"] is True
@@ -349,11 +350,12 @@ def test_bind_lands_on_a_fresh_tree_and_refuses_when_the_inputs_changed(
     assert _load(handler, "simp-race").blocks["beam"].bound == "simp-race-beam"
 
 
+@pytest.mark.sql_designs
 def test_tree_mutation_holds_the_per_ref_advisory_lock(
     handler: SeHandler, store: Store
 ) -> None:
     handler.put(id="simp-lock", text=json.dumps({"ops": _cantilever_ops()}))
-    ref = store.get_ref(kind="se", id="simp-lock")
+    ref = host_of(store).designs.find("simp-lock")
     assert ref is not None
 
     def _try_lock() -> bool:
@@ -366,7 +368,7 @@ def test_tree_mutation_holds_the_per_ref_advisory_lock(
             return bool(row[0])
 
     assert _try_lock() is True
-    with persist.tree_mutation(store, ref.id):
+    with host_of(store).designs.mutation(ref.id):
         assert _try_lock() is False  # held by the mutation's transaction
     assert _try_lock() is True  # released with the commit
 
@@ -384,7 +386,7 @@ def test_idem_key_follows_a_moved_load_port(
         },
     ]
     handler.put(id="simp-idem", text=json.dumps({"ops": ops}))
-    ref = store.get_ref(kind="se", id="simp-idem")
+    ref = host_of(store).designs.find("simp-idem")
     assert ref is not None
     tree = _load(handler, "simp-idem")
     _e, req = simp_bridge.prepare_simp(tree, _simp_op(load_at="tip"))
@@ -446,7 +448,7 @@ def test_re_realize_mints_a_sibling_and_leaves_the_first_in_place(
     handler: SeHandler, store: Store
 ) -> None:
     handler.put(id="simp-twice", text=json.dumps({"ops": _cantilever_ops()}))
-    ref = store.get_ref(kind="se", id="simp-twice")
+    ref = host_of(store).designs.find("simp-twice")
     assert ref is not None
     tree = _load(handler, "simp-twice")
     _echo, request = simp_bridge.prepare_simp(tree, _simp_op())
@@ -469,7 +471,7 @@ def test_re_realize_mints_a_sibling_and_leaves_the_first_in_place(
     assert old is not None and new is not None
     old_spec, _h = store.cad_load(old.id)
     assert old_spec.nodes[0].config.startswith("field:")  # untouched
-    ref = store.get_ref(kind="se", id="simp-twice")
+    ref = host_of(store).designs.find("simp-twice")
     assert ref is not None
     runs = ref.meta["simp"]["runs"]
     assert [r["cad"] for r in runs] == ["simp-twice-beam", "simp-twice-beam-2"]
@@ -917,7 +919,7 @@ def test_gr495400_shape_refused_at_put_names_a_working_round(
     spent ~30 min to be told; at the named round the same op enqueues,
     and the echo carries the explicit round= value (d)."""
     handler.put(id="simp-gr49", text=json.dumps({"ops": _boundary_ops()}))
-    ref = store.get_ref(kind="se", id="simp-gr49")
+    ref = host_of(store).designs.find("simp-gr49")
     assert ref is not None
     with pytest.raises(BadInput, match="one voxel") as exc:
         handler.edit(id="simp-gr49", ops=[_boundary_simp_op(round=_BPITCH)])
@@ -940,7 +942,7 @@ def test_the_clamped_and_named_rounds_survive_their_own_morphology(
     named round both solve, keep the load path through the morphology
     and bind; (c) the per-iteration progress rode along."""
     handler.put(id="simp-gr49r", text=json.dumps({"ops": _boundary_ops()}))
-    ref = store.get_ref(kind="se", id="simp-gr49r")
+    ref = host_of(store).designs.find("simp-gr49r")
     assert ref is not None
     tree = _load(handler, "simp-gr49r")
     _e, clamped = simp_bridge.prepare_simp(tree, _boundary_simp_op())
@@ -953,7 +955,7 @@ def test_the_clamped_and_named_rounds_survive_their_own_morphology(
         progress=lambda k, n, c: calls.append((k, n, c)),
     )
     assert _load(handler, "simp-gr49r").blocks["beam"].bound == outcome.cad_slug
-    ref = store.get_ref(kind="se", id="simp-gr49r")
+    ref = host_of(store).designs.find("simp-gr49r")
     assert ref is not None
     summary = ref.meta["simp"]["last"]
     assert summary["morphology"]["round_source"] == simp_bridge.ROUND_SOURCE_CLAMPED
@@ -987,7 +989,7 @@ def test_the_job_reports_bounded_iteration_progress(
     assert "iteration 150/150" in emitted[-1][1]
     # the wired dispatch, on the small grid
     handler.put(id="simp-prog", text=json.dumps({"ops": _boundary_ops()}))
-    ref = store.get_ref(kind="se", id="simp-prog")
+    ref = host_of(store).designs.find("simp-prog")
     assert ref is not None
     tree = _load(handler, "simp-prog")
     _e, req = simp_bridge.prepare_simp(tree, _boundary_simp_op())
@@ -1146,7 +1148,7 @@ def test_boss_refusal_is_a_named_badinput_with_next(handler: SeHandler) -> None:
 
 def test_boss_end_to_end_and_overhang_free(handler: SeHandler, store: Store) -> None:
     handler.put(id="simp-boss", text=json.dumps({"ops": _boss_ops()}))
-    ref = store.get_ref(kind="se", id="simp-boss")
+    ref = host_of(store).designs.find("simp-boss")
     assert ref is not None
     tree = _load(handler, "simp-boss")
     _e, req = simp_bridge.prepare_simp(tree, _simp_op(load_at="tip", max_iter=10))

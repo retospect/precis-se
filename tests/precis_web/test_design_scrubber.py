@@ -29,15 +29,15 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from precis.design import history
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.web.blocktree_3d import CHANGED_COLOUR
 from precis_web.app import create_app
 from precis_web.config import WebConfig
 
 
-def _ref_id(store: Any, kind: str, slug: str) -> int:
-    ref = store.get_ref(kind=kind, id=slug)
+def _ref_id(store: Any, slug: str) -> int:
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
     return int(ref.id)
 
@@ -106,18 +106,9 @@ def _seed_se(runtime_with_store, store, slug: str = "caster_scrub") -> int:
     handler = SeHandler(hub=runtime_with_store.hub)
     handler.put(id=slug, text=json.dumps({"ops": _CASTER_OPS}))
     handler.edit(id=slug, ops=_CAP_OPS)
-    ref_id = _ref_id(store, "se", slug)
-    assert [r.rev for r in history.list_revisions(store, ref_id)] == [1, 2]
+    ref_id = _ref_id(store, slug)
+    assert [r.rev for r in host_of(store).history.list_revisions(ref_id)] == [1, 2]
     return ref_id
-
-
-def _uid_by_name(store: Any, ref_id: int) -> dict[str, int]:
-    with store.pool.connection() as conn:
-        rows = conn.execute(
-            "SELECT name, uid FROM se_blocks WHERE ref_id = %s AND retired_at IS NULL",
-            (ref_id,),
-        ).fetchall()
-    return {str(r[0]): int(r[1]) for r in rows}
 
 
 def _leaves(shapes: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -135,6 +126,7 @@ def _leaves(shapes: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return out
 
 
+@pytest.mark.sql_designs
 def test_se_scrubber_rev1_renders_the_snapshot_tree(
     se_client, runtime_with_store, store
 ) -> None:
@@ -168,7 +160,7 @@ def test_se_scrubber_rev1_renders_the_snapshot_tree(
     # it can no longer carry stable identity.
     assert set(leaves) == {"fork (envelope)", "hub"}
     # At the first save everything is new — both blocks are "changed".
-    uids = _uid_by_name(store, ref_id)
+    uids = host_of(store).designs.block_uids(ref_id)
     assert sorted(body["changed_uids"]) == sorted([uids["fork"], uids["hub"]])
     assert _revision_rows(store) == rows_before
 
@@ -177,7 +169,7 @@ def test_se_scrubber_rev2_changed_uids_are_the_added_block(
     se_client, runtime_with_store, store
 ) -> None:
     ref_id = _seed_se(runtime_with_store, store)
-    uids = _uid_by_name(store, ref_id)
+    uids = host_of(store).designs.block_uids(ref_id)
 
     body = se_client.get("/se/caster_scrub/scene3d.json?rev=2").json()
     assert body["changed_uids"] == [uids["cap"]]
@@ -213,7 +205,7 @@ def test_se_scrubber_flags_a_moved_block(se_client, runtime_with_store, store) -
         id="caster_scrub",
         ops=[{"op": "set_pose", "block": "cap", "pose": "[0 0 -0.09] m"}],
     )
-    uids = _uid_by_name(store, ref_id)
+    uids = host_of(store).designs.block_uids(ref_id)
     body = se_client.get("/se/caster_scrub/scene3d.json?rev=3").json()
     assert body["changed_uids"] == [uids["cap"]]
     page = se_client.get("/se/caster_scrub?rev=3").text
@@ -254,6 +246,7 @@ def test_se_scrubber_is_not_a_form(se_client, runtime_with_store, store) -> None
     assert 'readOnlyEl: document.getElementById("bt3d-readonly")' in page
 
 
+@pytest.mark.sql_designs
 def test_se_revision_fragment_is_the_panel_body(
     se_client, runtime_with_store, store
 ) -> None:
@@ -284,6 +277,7 @@ def test_se_revision_fragment_is_the_panel_body(
     assert _revision_rows(store) == rows_before  # reads only
 
 
+@pytest.mark.sql_designs
 def test_se_without_record_still_renders(se_client, runtime_with_store, store) -> None:
     ref_id = _seed_se(runtime_with_store, store)
     _drop_record(store, ref_id)

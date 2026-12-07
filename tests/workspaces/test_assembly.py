@@ -26,6 +26,7 @@ from precis.structure.scene import Atom, Scene
 from precis_geom import assembly as pga
 from precis_geom import out as geom_out
 from precis_geom import trace as _trace
+from precis_se.host import host_of
 
 
 def _scene(parts: list[tuple[str, tuple[float, float, float]]]) -> Scene:
@@ -58,7 +59,6 @@ def test_packed_tile_tree_matches_array_block(store: Any, tmp_path: Path) -> Non
     template/parent links, poses and the stored array spec — the
     geometry-bound fields legitimately differ: the script path carries
     the payload the op path leaves bare)."""
-    from precis_se import persist
     from precis_se.ops import SeTree, apply_ops
     from precis_se.workspace_import import import_workspace_run
 
@@ -79,7 +79,7 @@ def test_packed_tile_tree_matches_array_block(store: Any, tmp_path: Path) -> Non
     manifest = tmp_path / "manifest.json"
     assert manifest.is_file()
 
-    ref = store.insert_ref(kind="se", slug="ws-2a-test", title="ws 2a", meta={})
+    ref = host_of(store).designs.create(slug="ws-2a-test", title="ws 2a", meta={})
     job = store.insert_ref(kind="job", slug=None, title="ws run", meta={})
     import_workspace_run(
         store,
@@ -93,7 +93,7 @@ def test_packed_tile_tree_matches_array_block(store: Any, tmp_path: Path) -> Non
         params={},
         requested_by="agent:test",
     )
-    imp_tree = persist.load_tree(store, int(ref.id))
+    imp_tree = host_of(store).designs.load(int(ref.id))
 
     def projection(tree: Any) -> dict[str, tuple[Any, ...]]:
         return {
@@ -162,7 +162,7 @@ def test_geom_findings_ride_the_manifest_block_row(store: Any, tmp_path: Path) -
     findings = manifest["blocks"][0]["findings"]
     assert any("chirality.flipped" in f for f in findings)
 
-    ref = store.insert_ref(kind="se", slug="ws-findings", title="x", meta={})
+    ref = host_of(store).designs.create(slug="ws-findings", title="x", meta={})
     job = store.insert_ref(kind="job", slug=None, title="x", meta={})
     result = import_workspace_run(
         store,
@@ -290,7 +290,6 @@ def test_rotated_symbolic_instance_round_trips(store: Any, tmp_path: Path) -> No
     import pytest
 
     from precis.cad.vec import Transform, reflection
-    from precis_se import persist
     from precis_se.workspace_import import import_workspace_run
 
     rx90 = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
@@ -303,7 +302,7 @@ def test_rotated_symbolic_instance_round_trips(store: Any, tmp_path: Path) -> No
     row = manifest["instances"][0]
     assert row["rot_unit"] == "rad" and row["pose_unit"] == "Å"
 
-    ref = store.insert_ref(kind="se", slug="ws-2a-rot", title="x", meta={})
+    ref = host_of(store).designs.create(slug="ws-2a-rot", title="x", meta={})
     job = store.insert_ref(kind="job", slug=None, title="x", meta={})
     import_workspace_run(
         store,
@@ -317,7 +316,7 @@ def test_rotated_symbolic_instance_round_trips(store: Any, tmp_path: Path) -> No
         params={},
         requested_by="agent:test",
     )
-    node = persist.load_tree(store, int(ref.id)).blocks["ri"]
+    node = host_of(store).designs.load(int(ref.id)).blocks["ri"]
     assert node.local_pose[0] == pytest.approx(5e-10)  # 5 Å in metres
     assert node.local_rot[0] == pytest.approx(math.pi / 2)
 
@@ -385,13 +384,12 @@ def test_op_trace_flushes_to_design_and_bound_refs(store: Any) -> None:
     chunk on the design ref (root ``'op'``), and a touched bound
     block's ``meta['frames']``/``generated.trace`` point at the op
     frame — the record ``made-by`` reads for ``op set_pose``."""
-    from precis_se import persist
     from precis_se.ops import SeTree, apply_ops
 
     bref = store.insert_ref(
         kind="structure", slug="bnd-s", title="x", meta={"generated": {}}
     )
-    design = store.insert_ref(kind="se", slug="d-op1", title="x", meta={})
+    design = host_of(store).designs.create(slug="d-op1", title="x", meta={})
     tree = SeTree()
     apply_ops(
         tree,
@@ -407,9 +405,9 @@ def test_op_trace_flushes_to_design_and_bound_refs(store: Any) -> None:
     )
     tree.blocks["b"].bound_kind = "structure"
     tree.blocks["b"].bound = "bnd-s"
-    persist.save_tree(store, ref_id=int(design.id), tree=tree, card_text="x")
+    host_of(store).designs.save(ref_id=int(design.id), tree=tree, card_text="x")
 
-    doc = persist._read_ws_trace(store, int(design.id), "op")
+    doc = host_of(store).designs.load(int(design.id)).traces({"root": "op"})
     assert doc is not None
     ops = [
         f
@@ -506,6 +504,7 @@ def _ws_chunk(store: Any, ref_id: int, root: str) -> None:
         )
 
 
+@pytest.mark.sql_designs
 def test_op_save_shadows_containerless_import_trace(store: Any) -> None:
     """The op-trace chunk (newest ord) must not hide a containerless
     import's run trace on the same ref — ``_read_ws_trace`` scans every
@@ -513,7 +512,7 @@ def test_op_save_shadows_containerless_import_trace(store: Any) -> None:
     from precis_se import persist
     from precis_se.ops import SeTree, apply_ops
 
-    design = store.insert_ref(kind="se", slug="d-shadow", title="x", meta={})
+    design = host_of(store).designs.create(slug="d-shadow", title="x", meta={})
     rid = int(design.id)
     _ws_chunk(store, rid, "runroot1")
     assert persist._read_ws_trace(store, rid, "runroot1") is not None
@@ -525,19 +524,20 @@ def test_op_save_shadows_containerless_import_trace(store: Any) -> None:
             {"op": "instance_block", "name": "i", "template": "t"},
         ],
     )
-    persist.save_tree(store, ref_id=rid, tree=tree, card_text="x")
+    host_of(store).designs.save(ref_id=rid, tree=tree, card_text="x")
     assert persist._read_ws_trace(store, rid, "op") is not None
     # the workspace run's trace on the same home must still resolve
     assert persist._read_ws_trace(store, rid, "runroot1") is not None
 
 
+@pytest.mark.sql_designs
 def test_two_saves_append(store: Any) -> None:
     """Op frames accumulate into ONE ws_trace chunk across saves, with
     unique keys even outside a session (line=0)."""
     from precis_se import persist
     from precis_se.ops import SeTree, apply_ops
 
-    design = store.insert_ref(kind="se", slug="d-two", title="x", meta={})
+    design = host_of(store).designs.create(slug="d-two", title="x", meta={})
     rid = int(design.id)
     tree = SeTree()
     apply_ops(
@@ -547,7 +547,7 @@ def test_two_saves_append(store: Any) -> None:
             {"op": "instance_block", "name": "i", "template": "t"},
         ],
     )
-    persist.save_tree(store, ref_id=rid, tree=tree, card_text="x")
+    host_of(store).designs.save(ref_id=rid, tree=tree, card_text="x")
     apply_ops(
         tree,
         [
@@ -564,7 +564,7 @@ def test_two_saves_append(store: Any) -> None:
             },
         ],
     )
-    persist.save_tree(store, ref_id=rid, tree=tree, card_text="x")
+    host_of(store).designs.save(ref_id=rid, tree=tree, card_text="x")
     doc = persist._read_ws_trace(store, rid, "op")
     assert doc is not None
     quals = [f["qual"] for f in doc["frames"]]
@@ -582,7 +582,6 @@ def test_two_saves_append(store: Any) -> None:
 def test_set_pose_on_instance_keeps_template_provenance(store: Any) -> None:
     """set_pose on an instance must not rewrite the template's bound
     provenance — moving i1 doesn't build t (2a.2 review)."""
-    from precis_se import persist
     from precis_se.ops import SeTree, apply_ops
 
     store.insert_ref(
@@ -594,7 +593,7 @@ def test_set_pose_on_instance_keeps_template_provenance(store: Any) -> None:
             "frames": {"t": 3},
         },
     )
-    design = store.insert_ref(kind="se", slug="d-inst", title="x", meta={})
+    design = host_of(store).designs.create(slug="d-inst", title="x", meta={})
     tree = SeTree()
     apply_ops(
         tree,
@@ -611,7 +610,7 @@ def test_set_pose_on_instance_keeps_template_provenance(store: Any) -> None:
     )
     tree.blocks["t"].bound_kind = "structure"
     tree.blocks["t"].bound = "tpl-s"
-    persist.save_tree(store, ref_id=int(design.id), tree=tree, card_text="x")
+    host_of(store).designs.save(ref_id=int(design.id), tree=tree, card_text="x")
     bref2 = store.get_ref(kind="structure", id="tpl-s")
     assert bref2.meta["frames"] == {"t": 3}
     assert bref2.meta["generated"]["trace"] == {"run_job": None, "root": "run1"}
@@ -621,10 +620,9 @@ def test_two_sessions_same_seq_unique_keys(store: Any, monkeypatch: Any) -> None
     """Two sessions minting call seq 5 still get unique frame keys —
     the sid is what separates them, not the occ bump (2a.2 review)."""
     from precis import tool_ledger
-    from precis_se import persist
     from precis_se.ops import SeTree, apply_ops
 
-    design = store.insert_ref(kind="se", slug="d-2s", title="x", meta={})
+    design = host_of(store).designs.create(slug="d-2s", title="x", meta={})
     rid = int(design.id)
     tree = SeTree()
     apply_ops(tree, [{"op": "add_block", "name": "t"}])
@@ -634,8 +632,8 @@ def test_two_sessions_same_seq_unique_keys(store: Any, monkeypatch: Any) -> None
             tree,
             [{"op": "instance_block", "name": f"i-{sid}", "template": "t"}],
         )
-        persist.save_tree(store, ref_id=rid, tree=tree, card_text="x")
-    doc = persist._read_ws_trace(store, rid, "op")
+        host_of(store).designs.save(ref_id=rid, tree=tree, card_text="x")
+    doc = host_of(store).designs.load(rid).traces({"root": "op"})
     assert doc is not None
     keys = [f["key"] for f in doc["frames"]]
     assert len(set(keys)) == len(keys) == 3
@@ -647,12 +645,11 @@ def test_op_frame_line_is_the_ledger_seq(store: Any, monkeypatch: Any) -> None:
     the call — the peek reads it without consuming, so the ledger
     write takes the same number (2a.2 review)."""
     from precis import serve_ledger, tool_ledger
-    from precis_se import persist
     from precis_se.ops import SeTree, apply_ops
 
     fake_session = object()
     monkeypatch.setattr(serve_ledger, "current_session", lambda: fake_session)
-    design = store.insert_ref(kind="se", slug="d-seq", title="x", meta={})
+    design = host_of(store).designs.create(slug="d-seq", title="x", meta={})
     tree = SeTree()
     apply_ops(
         tree,
@@ -661,11 +658,11 @@ def test_op_frame_line_is_the_ledger_seq(store: Any, monkeypatch: Any) -> None:
             {"op": "instance_block", "name": "i", "template": "t"},
         ],
     )
-    persist.save_tree(store, ref_id=int(design.id), tree=tree, card_text="x")
+    host_of(store).designs.save(ref_id=int(design.id), tree=tree, card_text="x")
     # what the ledger's own record for this call consumes — same seq.
     _sid, seq = tool_ledger._mint_session_key()
     assert seq is not None
-    doc = persist._read_ws_trace(store, int(design.id), "op")
+    doc = host_of(store).designs.load(int(design.id)).traces({"root": "op"})
     assert doc is not None
     op_frames = [f for f in doc["frames"] if f["qual"] == "instance_block"]
     assert op_frames and all(f["line"] == seq for f in op_frames)

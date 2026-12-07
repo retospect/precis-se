@@ -25,10 +25,10 @@ from precis.store import Store
 from precis_se import bom as se_bom
 from precis_se import drc as se_drc
 from precis_se import modes as se_modes
-from precis_se import persist
 from precis_se import validate as se_validate
 from precis_se.bom import BomLine
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import OpError, SeBlock, SeTree, apply_ops
 
 
@@ -757,9 +757,9 @@ def test_bom_mode_and_binding_survive_a_round_trip(
     handler: SeHandler, store: Store
 ) -> None:
     handler.put(id="cart", text=_CART)
-    ref = store.get_ref(kind="se", id="cart")
+    ref = host_of(store).designs.find("cart")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     assert tree.blocks["wheel"].mode == "purchase"
     assert tree.blocks["wheel"].bound_kind == "component"
     assert tree.blocks["wheel"].bound == "caster-wheel-100"
@@ -796,9 +796,9 @@ def test_connect_targeted_line_round_trips_its_four_endpoint_names(
             }
         ),
     )
-    ref = store.get_ref(kind="se", id="jointed")
+    ref = host_of(store).designs.find("jointed")
     assert ref is not None
-    (line,) = persist.load_tree(store, ref.id).bom
+    (line,) = host_of(store).designs.load(ref.id).bom
     assert line.block is None
     assert (line.a_block, line.a_port) == ("axle", "shaft")
     assert (line.b_block, line.b_port) == ("wheel", "bore")

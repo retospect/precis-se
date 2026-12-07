@@ -36,10 +36,11 @@ from precis.handlers.cad import CadHandler
 from precis.store import Store
 from precis_se import fasten as se_fasten
 from precis_se import handler as se_handler_mod
-from precis_se import persist, printsolid
 from precis_se import printing as se_printing
+from precis_se import printsolid
 from precis_se import validate as se_validate
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree
 
 #: A small rd-rounded solid — ``needs_field_backend(spec)`` is True, so
@@ -75,9 +76,9 @@ def _rd_fdm_design(handler: SeHandler, hub: Hub, slug: str) -> None:
 
 
 def _load(handler: SeHandler, slug: str) -> SeTree:
-    ref = handler.store.get_ref(kind="se", id=slug)
+    ref = host_of(handler.store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(handler.store, ref.id)
+    return host_of(handler.store).designs.load(ref.id)
 
 
 def test_validate_returns_on_rd_field_backend_with_coarsen_note(

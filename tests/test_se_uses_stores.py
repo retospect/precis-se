@@ -12,6 +12,7 @@ from precis_se import persist, rays
 from precis_se.design_documents import DocumentDesigns
 from tests._things import ThingStore
 from tests.test_se_design_stores import _built, _new
+from tests.test_se_history_stores import TABLE_BACKENDS
 from tests.test_se_history_stores import backend as backend
 from tests.workspaces.test_rays import AXIS, FIXTURE
 
@@ -59,6 +60,7 @@ def test_live_designs_using_a_record(backend):
     assert designs.uses("structure", "sheet") == [both, block]
 
 
+@pytest.mark.parametrize("backend", TABLE_BACKENDS, indirect=True)
 def test_set_ray_digests_in_place(backend):
     host, documents = backend
     designs = host.designs

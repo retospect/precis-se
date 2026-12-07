@@ -36,9 +36,9 @@ from precis.handlers.component import ComponentHandler
 from precis.mcpd.calls import extract
 from precis.store import Store
 from precis_se import modes as se_modes
-from precis_se import persist
 from precis_se import printing as se_printing
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree
 from precis_se.tree_views import _render_print_block
 from precis_se.validate import ValidationIssue
@@ -80,9 +80,9 @@ def handler(hub: Hub, store: Store) -> SeHandler:
 
 
 def _load(handler: SeHandler, slug: str) -> SeTree:
-    ref = handler.store.get_ref(kind="se", id=slug)
+    ref = host_of(handler.store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(handler.store, ref.id)
+    return host_of(handler.store).designs.load(ref.id)
 
 
 def test_fdm_family_is_implemented() -> None:

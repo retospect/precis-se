@@ -26,11 +26,11 @@ from precis.store import Store
 from precis.structure.cell import Cell
 from precis.structure.scene import Atom as StructAtom
 from precis.structure.scene import Scene as StructScene
-from precis_se import persist
 from precis_se.atomic import clearance as se_atomic_clearance
 from precis_se.atomic import sites as se_atomic_sites
 from precis_se.atomic.clearance import VDW_RADII_A, AtomCloud
 from precis_se.handler import SeHandler, _render_clearance_digest
+from precis_se.host import host_of
 from precis_se.ops import SeTree, apply_ops
 from tests._host import SE_SKILLS_DIR
 
@@ -325,9 +325,9 @@ def test_sweep_writes_no_pose(handler: SeHandler, store: Store) -> None:
     """The sweep is a read over a rotated cloud copy — the stored pose is
     byte-identical afterwards."""
     _put_valve(handler, "clear8", offset_x_A=2.0)
-    ref = store.get_ref(kind="se", id="clear8")
+    ref = host_of(store).designs.find("clear8")
     assert ref is not None
-    before = persist.load_tree(store, ref.id).blocks["rotor"]
+    before = host_of(store).designs.load(ref.id).blocks["rotor"]
     handler.get(
         id="clear8",
         view="clearance",
@@ -337,7 +337,7 @@ def test_sweep_writes_no_pose(handler: SeHandler, store: Store) -> None:
             "sweep": {"step_deg": 15, "range_deg": 360},
         },
     )
-    after = persist.load_tree(store, ref.id).blocks["rotor"]
+    after = host_of(store).designs.load(ref.id).blocks["rotor"]
     assert after.pose == before.pose and after.rot == before.rot
     assert after.local_pose == before.local_pose
 
@@ -410,9 +410,9 @@ def test_h_terminated_tube_min_gap_matches_brute_force(
         },
     ]
     handler.put(id="clear9", text=json.dumps({"ops": ops}))
-    ref = store.get_ref(kind="se", id="clear9")
+    ref = host_of(store).designs.find("clear9")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     cloud_shell = se_atomic_clearance.atom_cloud(
         tree.blocks["shell"], _scene(store, "clear9-shell")
     )
@@ -523,9 +523,9 @@ def test_nested_pair_is_tagged_nested(store: Store, handler: SeHandler) -> None:
     its own descendant overlaps by construction — ``nested``, never a
     clash, and sorted after the measured rows."""
     _put_valve(handler, "clear13", offset_x_A=3.0)
-    ref = store.get_ref(kind="se", id="clear13")
+    ref = host_of(store).designs.find("clear13")
     assert ref is not None
-    tree = persist.load_tree(store, int(ref.id))
+    tree = host_of(store).designs.load(int(ref.id))
     tree.blocks["rotor"].parent = "shell"
     apply_ops(
         tree,
@@ -734,9 +734,9 @@ def test_complementarity_verdict_names_two_arcs(
     the sweep, so the polarity term flips and the verdict names both
     arcs. STUB — a polarity flip, not an energetic one."""
     _put_valve(handler, "sites4", offset_x_A=2.0)
-    ref = store.get_ref(kind="se", id="sites4")
+    ref = host_of(store).designs.find("sites4")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     scene = _scene(store, "sites4-shell")
     cloud = se_atomic_clearance.atom_cloud(tree.blocks["shell"], scene)
     # shell carbons split by azimuth into two decorated halves
@@ -789,7 +789,7 @@ def test_complementarity_verdict_names_two_arcs(
     assert admit_lo < admit_hi
     assert reject_lo <= 180.0 and reject_hi >= 240.0
     # still read-only
-    after = persist.load_tree(store, ref.id).blocks["rotor"]
+    after = host_of(store).designs.load(ref.id).blocks["rotor"]
     assert after.pose == tree.blocks["rotor"].pose
 
 
@@ -1050,13 +1050,13 @@ def test_sites_is_read_only(handler: SeHandler, store: Store) -> None:
     """Single and pair `view='sites'` calls leave the design's pose, rot
     and the bound structure's atoms untouched."""
     _put_valve(handler, "sites8", offset_x_A=2.0)
-    ref = store.get_ref(kind="se", id="sites8")
+    ref = host_of(store).designs.find("sites8")
     assert ref is not None
-    before_tree = persist.load_tree(store, ref.id)
+    before_tree = host_of(store).designs.load(ref.id)
     before_scene = _carts_A(_scene(store, "sites8-rotor"))
     handler.get(id="sites8", view="sites", args={"block": "rotor"})
     handler.get(id="sites8", view="sites", args={"a": "shell", "b": "rotor"})
-    after_tree = persist.load_tree(store, ref.id)
+    after_tree = host_of(store).designs.load(ref.id)
     assert after_tree.blocks["rotor"].pose == before_tree.blocks["rotor"].pose
     assert after_tree.blocks["rotor"].rot == before_tree.blocks["rotor"].rot
     assert np.allclose(_carts_A(_scene(store, "sites8-rotor")), before_scene)

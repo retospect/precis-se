@@ -12,10 +12,10 @@ from hexfold.sp3_seam import straight_k3a, straight_k3z, straight_k4
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
-from precis_se import persist
 from precis_se.atomic.generators import GeneratorError
 from precis_se.atomic.generators.hexfold_scene import build_hexfold_scene
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 
 ROWS = {
     "k4-sp3-90-a": ([4, 4], [90, 90, 90, 90], straight_k4),
@@ -71,9 +71,9 @@ def test_public_sp3_seam_route_tethered_test_db_roundtrip(
     before = copy.deepcopy(op)
     put = handler.put(id=slug, args={"ops": [op]}).body
     assert op == before
-    se_ref = store.get_ref(kind="se", id=slug)
+    se_ref = host_of(store).designs.find(slug)
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     node = tree.blocks["s"]
     assert node.bound_kind == "structure" and node.bound is not None
     ref = store.get_ref(kind="structure", id=node.bound)
@@ -257,7 +257,7 @@ def test_k3z_odd_periods_refuse_without_persistence(
     bad = params("k3-sp3-z")
     bad["sheet"] = [5, 4]
     slug = "hexfold-sp3-seam-odd-refusal"
-    assert store.get_ref(kind="se", id=slug) is None
+    assert host_of(store).designs.find(slug) is None
     with pytest.raises(BadInput, match="fit.unsolvable"):
         SeHandler(hub=hub_no_embedder).put(
             id=slug,
@@ -272,5 +272,5 @@ def test_k3z_odd_periods_refuse_without_persistence(
                 ]
             },
         )
-    assert store.get_ref(kind="se", id=slug) is None
+    assert host_of(store).designs.find(slug) is None
     assert store.get_ref(kind="structure", id=f"{slug}-s") is None

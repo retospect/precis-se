@@ -23,7 +23,7 @@ from precis.store import Store
 from precis.utils.units import UnitRequiredError
 from precis_geom.trace_schema import MAX_FRAMES as TRACE_MAX_FRAMES
 from precis_geom.trace_schema import frame_key
-from precis_se import persist
+from precis_se.host import host_of
 from precis_se.ops import apply_ops
 from precis_se.workspace_import import MAX_WS_BLOCKS, import_workspace_run
 
@@ -34,7 +34,7 @@ GOLDEN = DATA / "golden.json"
 
 
 def _design(store: Store, slug: str = "ws-test") -> int:
-    ref = store.insert_ref(kind="se", slug=slug, title="ws test", meta={})
+    ref = host_of(store).designs.create(slug=slug, title="ws test", meta={})
     return int(ref.id)
 
 
@@ -368,11 +368,11 @@ def test_instance_named_like_existing_design_block(
     on 'design' a block the workspace did not make is refused by the
     foreign-block gate before the namespace check is reached."""
     _design(store)
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     apply_ops(tree, [{"op": "add_block", "name": "wheel"}])
-    persist.save_tree(store, ref_id=se_ref.id, tree=tree, card_text="ws-test")
+    host_of(store).designs.save(ref_id=se_ref.id, tree=tree, card_text="ws-test")
     out = _write_out(
         tmp_path,
         manifest={
@@ -424,9 +424,9 @@ def test_import_makes_blocks_with_generated(store: Store) -> None:
     assert cref.meta["generated"]["workspace"] == "hcol-test"
     assert cref.meta["frames"] == {"plate": 4}
 
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     assert set(tree.blocks) == {"p", "plate", "pin"}
     assert tree.blocks["p"].bound_kind == "structure"
     assert tree.blocks["plate"].bound_kind == "cad"
@@ -453,9 +453,9 @@ def test_replace_retire_restore(store: Store) -> None:
     res2 = _import(store, DROPPED)
     assert "plate" in [r["name"] for r in res2.retired]
     assert store.get_ref(kind="cad", id="ws-test-plate") is None  # retired
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     assert "plate" not in tree.blocks and "pin" not in tree.blocks
 
     assert store.restore_ref(plate_ref.id) is True
@@ -528,14 +528,14 @@ def test_reimport_reports_changed_unchanged_and_moved(
 def _edit_port_pose(store: Store, block: str, name: str, pose: str) -> None:
     """Simulate an agent's own ``set_port_pose`` between two imports of the
     same workspace — the thing a re-import must not silently clobber."""
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     apply_ops(
         tree, [{"op": "set_port_pose", "block": block, "name": name, "pose": pose}]
     )
-    persist.save_tree(
-        store, ref_id=se_ref.id, tree=tree, card_text="test: agent moved a port"
+    host_of(store).designs.save(
+        ref_id=se_ref.id, tree=tree, card_text="test: agent moved a port"
     )
 
 
@@ -554,9 +554,9 @@ def test_reimport_moves_untouched_port_pose(store: Store, tmp_path: Path) -> Non
     res2 = _import(store, _out_with_plate_pose(tmp_path, "run2", "[0 0 20] mm"))
 
     assert not any(f.startswith("port.pose_kept") for f in res2.findings)
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     assert tree.blocks["plate"].ports["top"].pose == pytest.approx([0.0, 0.0, 0.02])
 
 
@@ -569,9 +569,9 @@ def test_reimport_keeps_agent_moved_port_pose(store: Store, tmp_path: Path) -> N
     res2 = _import(store, _out_with_plate_pose(tmp_path, "run2", "[0 0 20] mm"))
 
     assert any(f.startswith("port.pose_kept: plate.top") for f in res2.findings)
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     assert tree.blocks["plate"].ports["top"].pose == pytest.approx([0.0, 0.0, 0.5])
 
 
@@ -587,9 +587,9 @@ def test_reimport_syncs_roles_and_annotations(store: Store, tmp_path: Path) -> N
     (out2 / "manifest.json").write_text(json.dumps(m2), encoding="utf-8")
     _import(store, out2)
 
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     port = tree.blocks["plate"].ports["top"]
     assert port.roles == ["mate", "fastener"]
     assert port.annotations.get("thread") == "M5x0.8"
@@ -644,9 +644,9 @@ def test_failed_run_manifest_refuses_naming_the_failure(
     assert "(frame " not in str(exc.value)
     refusal: Any = exc.value
     assert refusal.result.run == str(bad / "trace.json")
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    assert persist.load_tree(store, se_ref.id).blocks == {}
+    assert host_of(store).designs.load(se_ref.id).blocks == {}
 
 
 @pytest.mark.parametrize(
@@ -694,9 +694,9 @@ def test_block_cap_refuses_before_any_write(store: Store, tmp_path: Path) -> Non
     (big / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
     with pytest.raises(BadInput, match="blocks-per-run cap"):
         _import(store, big)
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    assert persist.load_tree(store, se_ref.id).blocks == {}
+    assert host_of(store).designs.load(se_ref.id).blocks == {}
 
 
 def _fixture_with_manifest(tmp_path: Path, edit: Any) -> Path:
@@ -754,9 +754,9 @@ def test_manifest_sha_mismatch_refuses_naming_both_shas(
     assert "blocks/p.extxyz" in msg
     assert declared in msg and got in msg
     assert exc.value.next
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    assert persist.load_tree(store, se_ref.id).blocks == {}
+    assert host_of(store).designs.load(se_ref.id).blocks == {}
 
 
 def test_declared_bonds_missing_refuses(store: Store, tmp_path: Path) -> None:
@@ -823,9 +823,9 @@ def test_bonds_sha_without_sidecar_refuses(store: Store, tmp_path: Path) -> None
         _import(store, out)
     assert "blocks/p.bonds.json" in str(exc.value)
     assert exc.value.next
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    assert persist.load_tree(store, se_ref.id).blocks == {}
+    assert host_of(store).designs.load(se_ref.id).blocks == {}
 
 
 def test_crlf_block_file_verifies_against_declared_sha(
@@ -956,9 +956,9 @@ def test_macro_block_envelope_derived_from_cad_aabb(
         files={"blocks/plate.cad": "p add box:w40mmd20mmh10mm @30mm,0mm,0mm\n"},
     )
     _import(store, out)
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     env = tree.blocks["plate"].envelope
     assert env is not None and env.startswith("sphere:r")
     # AABB x∈[10,50] y∈[-10,10] z∈[0,10] mm → far corner at 50/10/10 mm.
@@ -998,9 +998,9 @@ def test_macro_block_envelope_refused_when_unboundable(
         _import(store, out)
     assert "block 'ghost'" in str(exc.value)
     assert "at main.py:4 (frame 1)" in str(exc.value)
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    assert persist.load_tree(store, se_ref.id).blocks == {}
+    assert host_of(store).designs.load(se_ref.id).blocks == {}
 
 
 def _facet_manifest(**kw: Any) -> dict[str, Any]:
@@ -1031,7 +1031,6 @@ def test_block_facets_and_scenario_import(store: Store, tmp_path: Path) -> None:
     """gr514245: mode/measures/loads on a block + top-level scenario
     replay as ops — the block lands with its manufacturing mode, named
     measures and objectives, and the design's scenario link is set."""
-    from precis.design import scenarios
 
     _design(store)
     out = _write_out(
@@ -1040,9 +1039,9 @@ def test_block_facets_and_scenario_import(store: Store, tmp_path: Path) -> None:
         files={"blocks/axle.cad": "a add cyl:r10mmh100mm\n"},
     )
     _import(store, out)
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     node = tree.blocks["axle"]
     assert node.mode == "stock-cut/steel-1045"
     assert node.objectives["force"] == [0.0, 0.0, -800.0]
@@ -1051,14 +1050,13 @@ def test_block_facets_and_scenario_import(store: Store, tmp_path: Path) -> None:
     assert got == {("axle", "bore"), ("axle", "weight")}
     bore = next(m for m in tree.measures if m.name == "bore")
     assert bore.value == pytest.approx(0.02) and bore.strength == "hard"
-    sc = scenarios.design_scenario(store, se_ref.id)
+    sc = host_of(store).states.design_scenario(se_ref.id)
     assert sc is not None and sc.scenario_id == "prototype"
 
 
 def test_block_facets_dropped_on_reimport(store: Store, tmp_path: Path) -> None:
     """gr514245: the manifest is the workspace's state — a mode/loads/
     measure the re-run no longer declares is cleared, not left stale."""
-    from precis.design import scenarios
 
     _design(store)
     files = {"blocks/axle.cad": "a add cyl:r10mmh100mm\n"}
@@ -1079,9 +1077,9 @@ def test_block_facets_dropped_on_reimport(store: Store, tmp_path: Path) -> None:
         files=files,
     )
     _import(store, out)
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     node = tree.blocks["axle"]
     assert node.mode is None
     assert node.objectives == {}
@@ -1089,7 +1087,7 @@ def test_block_facets_dropped_on_reimport(store: Store, tmp_path: Path) -> None:
     assert next(m for m in tree.measures).value == pytest.approx(0.021)
     # scenario=None is simply absent: the previous link stands (the
     # manifest records what the RUN declared, and this run said nothing).
-    sc = scenarios.design_scenario(store, se_ref.id)
+    sc = host_of(store).states.design_scenario(se_ref.id)
     assert sc is not None and sc.scenario_id == "prototype"
 
 
@@ -1117,9 +1115,9 @@ def test_block_material_import(store: Store, tmp_path: Path) -> None:
         files={"blocks/axle.cad": "a add cyl:r10mmh100mm\n"},
     )
     _import(store, out)
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     node = tree.blocks["axle"]
     assert node.material == "aluminium-6061"
     # explicit wins over the mode half (the fallback)
@@ -1148,9 +1146,9 @@ def test_block_material_dropped_on_reimport(store: Store, tmp_path: Path) -> Non
     _import(store, _write_out(tmp_path, manifest=manifest, files=files))
     manifest["blocks"][0].pop("material")
     _import(store, _write_out(tmp_path, manifest=manifest, files=files))
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     node = tree.blocks["axle"]
     assert node.material is None
     assert effective_material(tree, node) == "steel-1045"
@@ -1180,9 +1178,9 @@ def test_block_material_template_resolution(store: Store, tmp_path: Path) -> Non
         files={"blocks/t_wheel.cad": "w add cyl:r30mmh8mm\n"},
     )
     _import(store, out)
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     assert tree.blocks["wheel"].material is None
     assert effective_material(tree, tree.blocks["wheel"]) == "pla"
 
@@ -1208,9 +1206,9 @@ def test_block_material_vet_errors(store: Store, tmp_path: Path) -> None:
     )
     with pytest.raises(BadInput, match="'material' must be a non-empty"):
         _import(store, out)
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    assert persist.load_tree(store, se_ref.id).blocks == {}
+    assert host_of(store).designs.load(se_ref.id).blocks == {}
 
 
 def _notes_manifest(**kw: Any) -> dict[str, Any]:
@@ -1254,9 +1252,9 @@ def test_notes_replay_is_additive_and_idempotent(store: Store, tmp_path: Path) -
     _import(
         store, _write_out(tmp_path, manifest=_notes_manifest(), files=_notes_files())
     )
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     note = next(n for n in tree.notes if n.name == "axle-material")
     assert note.kind == "decision" and note.about == ["axle"]
     assert note.origin == "generated"
@@ -1264,7 +1262,7 @@ def test_notes_replay_is_additive_and_idempotent(store: Store, tmp_path: Path) -
     _import(
         store, _write_out(tmp_path, manifest=_notes_manifest(), files=_notes_files())
     )
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     assert sorted(n.name for n in tree.notes) == ["axle-material", "axle-q"]
     # A same-named note with different text refuses.
     out = _write_out(
@@ -1362,9 +1360,9 @@ def test_manifest_facet_vet_errors(store: Store, tmp_path: Path) -> None:
     with pytest.raises(BadInput, match="unknown scenario") as exc:
         _import(store, out)
     assert "prototype" in str(exc.value)
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    assert persist.load_tree(store, se_ref.id).blocks == {}
+    assert host_of(store).designs.load(se_ref.id).blocks == {}
 
 
 def _library_manifest(**kw: Any) -> dict[str, Any]:
@@ -1430,9 +1428,9 @@ def test_template_flag_marks_library_parts(store: Store, tmp_path: Path) -> None
         store,
         _write_out(tmp_path, manifest=_library_manifest(), files=_library_files()),
     )
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     # The flag is surfaced from the workspaces record (flag-carrier);
     # t_axle needs no flag — an instance names it.
     assert tree.blocks["t_wheel"].template_only is True
@@ -1500,9 +1498,9 @@ def test_template_flag_reimport_drop_and_vet(store: Store, tmp_path: Path) -> No
             },
         ),
     )
-    se_ref = store.get_ref(kind="se", id="ws-test")
+    se_ref = host_of(store).designs.find("ws-test")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     assert tree.blocks["frame"].template_only is True
     assert tree.blocks["t_axle"].template_only is False
     assert template_names(tree) == {"frame", "t_axle"}

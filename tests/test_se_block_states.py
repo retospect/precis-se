@@ -25,13 +25,12 @@ import json
 
 import pytest
 
-from precis.design import states as design_states
 from precis.dispatch import Hub
 from precis.errors import BadInput, NotFound
 from precis.handlers.rxn import RxnHandler
 from precis.store import Store
-from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree
 
 
@@ -41,9 +40,9 @@ def handler(hub: Hub, store: Store) -> SeHandler:
 
 
 def _block_uid(store: Store, slug: str, block: str) -> int:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     uid = tree.blocks[block].uid
     assert uid is not None
     return int(uid)
@@ -315,11 +314,11 @@ def test_directed_transition_pair_survives_round_trip_with_different_params(
         ),
     )
     uid = _block_uid(store, "ratchet1", "pawl")
-    ref = store.get_ref(kind="se", id="ratchet1")
+    ref = host_of(store).designs.find("ratchet1")
     assert ref is not None
     by_edge = {
         (t.from_state, t.to_state): t.params["barrier_ev"]
-        for t in design_states.transitions_for(store, ref.id, uid)
+        for t in host_of(store).states.transitions_for(ref.id, uid)
     }
     assert by_edge == {("loaded", "bonded"): 0.3, ("bonded", "loaded"): 1.8}
     # Rendered, too — the human-facing half of the same invariant.
@@ -375,7 +374,7 @@ def test_reaction_transition_with_unknown_rxn_slug_is_refused_and_rolls_back(
         )
     msg = str(exc.value)
     assert "no-such-rxn" in msg
-    assert store.get_ref(kind="se", id="rxnbad1") is None
+    assert host_of(store).designs.find("rxnbad1") is None
 
 
 def test_reaction_transition_with_no_driver_ref_is_refused(
@@ -413,7 +412,7 @@ def test_reaction_transition_with_no_driver_ref_is_refused(
             ),
         )
     assert "driver_ref" in str(exc.value)
-    assert store.get_ref(kind="se", id="rxnnoref1") is None
+    assert host_of(store).designs.find("rxnnoref1") is None
 
 
 # ── requires — Decision 3's declared box ───────────────────────────────────
@@ -464,10 +463,10 @@ def test_declare_transitions_requires_round_trips_through_edit_then_get(
             }
         ),
     )
-    ref = store.get_ref(kind="se", id="azoreq1")
+    ref = host_of(store).designs.find("azoreq1")
     assert ref is not None
     uid = _block_uid(store, "azoreq1", "switch")
-    transitions = design_states.transitions_for(store, ref.id, uid)
+    transitions = host_of(store).states.transitions_for(ref.id, uid)
     assert transitions[0].requires == {
         "delta": [10.0, 12.0],
         "span": [40.0, 50.0],
@@ -495,7 +494,7 @@ def test_declare_transitions_requires_round_trips_through_edit_then_get(
             }
         ],
     )
-    transitions = design_states.transitions_for(store, ref.id, uid)
+    transitions = host_of(store).states.transitions_for(ref.id, uid)
     assert transitions[0].requires == {"delta": [8.0, 9.0]}
     body = handler.get(id="azoreq1", view="block", args={"name": "switch"}).body
     assert "[8.0, 9.0]" in body
@@ -636,7 +635,7 @@ def test_declare_transitions_requires_error_rolls_back_the_whole_edit(
     must not land either (same posture as
     ``test_edit_rolls_back_the_whole_unit_when_one_op_fails``)."""
     handler.put(id="azoreqrollback1", text=json.dumps({"ops": _SWITCH_OPS}))
-    ref = store.get_ref(kind="se", id="azoreqrollback1")
+    ref = host_of(store).designs.find("azoreqrollback1")
     assert ref is not None
 
     with pytest.raises(BadInput, match="declare_transitions"):
@@ -662,10 +661,10 @@ def test_declare_transitions_requires_error_rolls_back_the_whole_edit(
                 },
             ],
         )
-    reloaded = persist.load_tree(store, ref.id)
+    reloaded = host_of(store).designs.load(ref.id)
     assert "bracket" not in reloaded.blocks
     uid = _block_uid(store, "azoreqrollback1", "switch")
-    assert design_states.transitions_for(store, ref.id, uid) == []
+    assert host_of(store).states.transitions_for(ref.id, uid) == []
 
 
 def test_transitions_precede_dependent_states_in_the_same_call(
@@ -706,9 +705,9 @@ def test_transitions_precede_dependent_states_in_the_same_call(
         ),
     )
     uid = _block_uid(store, "oneshot1", "dye")
-    ref = store.get_ref(kind="se", id="oneshot1")
+    ref = host_of(store).designs.find("oneshot1")
     assert ref is not None
-    transitions = design_states.transitions_for(store, ref.id, uid)
+    transitions = host_of(store).states.transitions_for(ref.id, uid)
     assert len(transitions) == 1
     assert transitions[0].driver_ref == "365nm"
 
@@ -783,9 +782,9 @@ def test_declare_states_by_uid_addresses_the_same_block(
             }
         ],
     )
-    ref = store.get_ref(kind="se", id="uidref1")
+    ref = host_of(store).designs.find("uidref1")
     assert ref is not None
-    names = {s.name for s in design_states.states_for(store, ref.id, uid)}
+    names = {s.name for s in host_of(store).states.states_for(ref.id, uid)}
     assert names == {"on", "off"}
 
 
@@ -1091,10 +1090,10 @@ def test_port_pose_overrides_accept_direction_pose_and_rot_together(
             }
         ),
     )
-    ref = store.get_ref(kind="se", id="poseportmix1")
+    ref = host_of(store).designs.find("poseportmix1")
     assert ref is not None
     uid = _block_uid(store, "poseportmix1", "switch")
-    state = design_states.states_for(store, ref.id, uid)[0]
+    state = host_of(store).states.states_for(ref.id, uid)[0]
     assert state.port_pose_overrides is not None
     override = state.port_pose_overrides["p1"]
     assert override["direction"] == [0.0, 1.0, 0.0]  # normalized at write time
@@ -1117,10 +1116,10 @@ def test_state_arg_is_transient_set_current_state_is_persistent(
     handler: SeHandler, store: Store
 ) -> None:
     handler.put(id="posepersist1", text=json.dumps({"ops": _SWITCH_OPS}))
-    ref = store.get_ref(kind="se", id="posepersist1")
+    ref = host_of(store).designs.find("posepersist1")
     assert ref is not None
     uid = _block_uid(store, "posepersist1", "switch")
-    assert design_states.current_state(store, ref.id, uid) is None
+    assert host_of(store).states.current_state(ref.id, uid) is None
 
     # A transient get-time pose never writes the current-state pointer.
     handler.get(
@@ -1128,14 +1127,14 @@ def test_state_arg_is_transient_set_current_state_is_persistent(
         view="block",
         args={"name": "switch", "state": {"switch": "cis"}},
     )
-    assert design_states.current_state(store, ref.id, uid) is None
+    assert host_of(store).states.current_state(ref.id, uid) is None
 
     # set_current_state does.
     handler.edit(
         id="posepersist1",
         ops=[{"op": "set_current_state", "block": "switch", "state": "cis"}],
     )
-    assert design_states.current_state(store, ref.id, uid) == "cis"
+    assert host_of(store).states.current_state(ref.id, uid) == "cis"
 
 
 def test_set_current_state_rejects_undeclared_state_name(handler: SeHandler) -> None:
@@ -1163,10 +1162,10 @@ def test_edit_rolls_back_the_whole_unit_when_one_op_fails(
     committing on its own connection before ``_materialize_states`` runs),
     the new block would survive the raise — it must not."""
     handler.put(id="posepersistrollback1", text=json.dumps({"ops": _SWITCH_OPS}))
-    ref = store.get_ref(kind="se", id="posepersistrollback1")
+    ref = host_of(store).designs.find("posepersistrollback1")
     assert ref is not None
     uid = _block_uid(store, "posepersistrollback1", "switch")
-    assert design_states.current_state(store, ref.id, uid) is None
+    assert host_of(store).states.current_state(ref.id, uid) is None
 
     with pytest.raises(BadInput, match="no state 'bogus'"):
         handler.edit(
@@ -1184,9 +1183,9 @@ def test_edit_rolls_back_the_whole_unit_when_one_op_fails(
     # Neither half of the bundled edit landed: the unrelated add_block is
     # gone, and the state pointer is still unset — not the bogus name, and
     # not silently left half-applied either.
-    reloaded = persist.load_tree(store, ref.id)
+    reloaded = host_of(store).designs.load(ref.id)
     assert "bracket" not in reloaded.blocks
-    assert design_states.current_state(store, ref.id, uid) is None
+    assert host_of(store).states.current_state(ref.id, uid) is None
 
 
 def test_set_current_state_rejects_instance(handler: SeHandler) -> None:

@@ -26,6 +26,7 @@ from precis_se.chain.layout import HelixGeometry, helix_geometry, segment_ranges
 from precis_se.chain.pairing import strand_length_nt, strand_letters
 from precis_se.chain.vocab import ChainError, DomainSpec, validate_chain
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import OpError, SeTree, apply_ops, known_ops
 
 
@@ -44,7 +45,7 @@ def _chain_of(node: Any) -> dict[str, Any]:
 
 
 def _ref_id(store: Store, slug: str) -> int:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None, f"no se design {slug!r}"
     return int(ref.id)
 
@@ -611,7 +612,7 @@ def test_chain_and_domains_round_trip_through_the_store(
         id="hairpin",
         text=json.dumps({"ops": [*_hairpin_ops(), {"op": "layout_chain"}]}),
     )
-    loaded = persist.load_tree(store, _ref_id(store, "hairpin"))
+    loaded = host_of(store).designs.load(_ref_id(store, "hairpin"))
 
     # The helix record survives whole, including the authored limits.
     stem = _chain_of(loaded.blocks["stem"])
@@ -651,7 +652,7 @@ def test_the_json_snapshot_round_trip_carries_domains(
     handler: SeHandler, store: Store
 ) -> None:
     handler.put(id="hairpin", text=json.dumps({"ops": _hairpin_ops()}))
-    loaded = persist.load_tree(store, _ref_id(store, "hairpin"))
+    loaded = host_of(store).designs.load(_ref_id(store, "hairpin"))
     restored = persist.tree_from_json(persist.tree_to_json(loaded))
     assert [
         (d.strand, d.helix, d.ord, d.forward, d.start, d.end, d.loop_before_nt)
@@ -685,7 +686,7 @@ def test_an_edit_can_add_a_domain_to_a_stored_strand(
             }
         ),
     )
-    loaded = persist.load_tree(store, _ref_id(store, "hairpin"))
+    loaded = host_of(store).designs.load(_ref_id(store, "hairpin"))
     assert [d.ord for d in loaded.domains] == [0, 1, 2]
     assert loaded.domains[2].loop_before_nt == 1
 
@@ -698,7 +699,7 @@ def test_removing_a_strand_block_takes_its_route(
         id="hairpin",
         text=json.dumps({"ops": [{"op": "remove_block", "block": "hp"}]}),
     )
-    loaded = persist.load_tree(store, _ref_id(store, "hairpin"))
+    loaded = host_of(store).designs.load(_ref_id(store, "hairpin"))
     assert loaded.domains == []
 
 

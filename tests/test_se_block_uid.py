@@ -28,6 +28,7 @@ from precis.errors import BadInput
 from precis.store import Store
 from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.identity import AmbiguousLabel, parse_uid, resolve_block
 from precis_se.measures import MeasureSpec
 from precis_se.ops import SeBlock, SeTree, apply_ops
@@ -63,19 +64,13 @@ def handler(hub: Hub, store: Store) -> SeHandler:
 
 
 def _ref_id(store: Store, slug: str) -> int:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
     return int(ref.id)
 
 
 def _uids(store: Store, slug: str) -> dict[str, int]:
-    """``name → uid`` over the design's live block rows."""
-    with store.pool.connection() as c:
-        rows = c.execute(
-            "SELECT name, uid FROM se_blocks WHERE ref_id = %s AND retired_at IS NULL",
-            (_ref_id(store, slug),),
-        ).fetchall()
-    return {str(r[0]): int(r[1]) for r in rows}
+    return host_of(store).designs.block_uids(_ref_id(store, slug))
 
 
 def _row(store: Store, sql: str, slug: str) -> Any:
@@ -135,6 +130,7 @@ def test_new_block_mints_a_fresh_uid(handler: SeHandler, store: Store) -> None:
     assert after["cap"] > max(before.values())
 
 
+@pytest.mark.sql_designs
 def test_retired_rows_keep_the_same_uid(handler: SeHandler, store: Store) -> None:
     """The save model retires and reinserts every row; the uid is what
     makes those rows one block's history rather than N blocks."""
@@ -160,6 +156,7 @@ def test_block_view_shows_the_uid(handler: SeHandler) -> None:
 # ── cross-references are stored by uid ───────────────────────────────────
 
 
+@pytest.mark.sql_designs
 def test_connect_endpoints_are_stored_by_uid(handler: SeHandler, store: Store) -> None:
     handler.put(id="caster1", text=_ALL_REFS)
     uids = _uids(store, "caster1")
@@ -174,6 +171,7 @@ def test_connect_endpoints_are_stored_by_uid(handler: SeHandler, store: Store) -
     assert stored == {"hub": uids["hub"], "wheel": uids["wheel"]}
 
 
+@pytest.mark.sql_designs
 def test_measure_bom_threading_and_template_are_stored_by_uid(
     handler: SeHandler, store: Store
 ) -> None:
@@ -207,6 +205,7 @@ def test_measure_bom_threading_and_template_are_stored_by_uid(
     assert template is not None and template[0] == uids["wheel"]
 
 
+@pytest.mark.sql_designs
 def test_cross_design_template_follows_the_foreign_uid(
     handler: SeHandler, store: Store
 ) -> None:
@@ -241,7 +240,7 @@ def test_cross_design_template_follows_the_foreign_uid(
     assert row[0] == "lib1#wheel"
     assert row[1] == _uids(store, "lib1")["wheel"]
     cart_id = _ref_id(store, "cart1")
-    assert persist.load_tree(store, cart_id).blocks["w1"].template == "lib1#wheel"
+    assert host_of(store).designs.load(cart_id).blocks["w1"].template == "lib1#wheel"
 
     # Relabel the library block behind persist's back (no rename op yet).
     with store.tx() as c:
@@ -250,7 +249,7 @@ def test_cross_design_template_follows_the_foreign_uid(
             "WHERE ref_id = %s AND retired_at IS NULL AND name = 'wheel'",
             (_ref_id(store, "lib1"),),
         )
-    tree = persist.load_tree(store, cart_id)
+    tree = host_of(store).designs.load(cart_id)
     assert tree.blocks["w1"].template == "lib1#wheel_v2"
     # ...and the instance still resolves its template's envelope through it.
     assert "cyl:r0.04h0.02" in handler.get(id="cart1", view="tree").body
@@ -265,6 +264,7 @@ def test_cross_design_template_follows_the_foreign_uid(
     assert row is not None and row[0] == "lib1#wheel_v2"
 
 
+@pytest.mark.sql_designs
 def test_dangling_cross_design_template_keeps_its_name_text(
     handler: SeHandler, store: Store
 ) -> None:
@@ -291,7 +291,7 @@ def test_dangling_cross_design_template_keeps_its_name_text(
             "UPDATE se_blocks SET retired_at = now() WHERE ref_id = %s",
             (_ref_id(store, "lib1"),),
         )
-    tree = persist.load_tree(store, _ref_id(store, "cart1"))
+    tree = host_of(store).designs.load(_ref_id(store, "cart1"))
     assert tree.blocks["w1"].template == "lib1#wheel"
 
 
@@ -311,6 +311,7 @@ class _FakeConn:
         return _Rows(self._rows)
 
 
+@pytest.mark.sql_designs
 def test_ambiguous_foreign_label_resolves_to_nothing() -> None:
     """Two live blocks answering to one (slug, label) bind no uid — the
     instance keeps its name text (dangling fallback) rather than an
@@ -345,6 +346,7 @@ def test_foreign_label_key_is_unique_by_schema(store: Store) -> None:
 # ── the uid is what a load follows ───────────────────────────────────────
 
 
+@pytest.mark.sql_designs
 def test_load_follows_the_uid_not_the_name(handler: SeHandler, store: Store) -> None:
     """THE cutover test. Relabel the block row behind persist's back (a
     stand-in for the relabel op this makes possible): every
@@ -358,7 +360,7 @@ def test_load_follows_the_uid_not_the_name(handler: SeHandler, store: Store) -> 
             "WHERE ref_id = %s AND retired_at IS NULL AND name = 'hub'",
             (ref_id,),
         )
-    tree = persist.load_tree(store, ref_id)
+    tree = host_of(store).designs.load(ref_id)
     assert set(tree.blocks) == {"hub_v2", "wheel", "wheel2"}
     (connect,) = tree.connects
     assert {connect.a_block, connect.b_block} == {"hub_v2", "wheel"}
@@ -366,6 +368,7 @@ def test_load_follows_the_uid_not_the_name(handler: SeHandler, store: Store) -> 
     assert [t.a for t in tree.threading] == ["hub_v2"]
 
 
+@pytest.mark.sql_designs
 def test_dangling_reference_round_trips_through_its_name(
     handler: SeHandler, store: Store
 ) -> None:
@@ -379,9 +382,9 @@ def test_dangling_reference_round_trips_through_its_name(
         ),
     )
     ref_id = _ref_id(store, "caster1")
-    tree = persist.load_tree(store, ref_id)
+    tree = host_of(store).designs.load(ref_id)
     tree.measures.append(MeasureSpec(block="ghost", name="od_d", value=0.01))
-    persist.save_tree(store, ref_id=ref_id, tree=tree, card_text="x")
+    host_of(store).designs.save(ref_id=ref_id, tree=tree, card_text="x")
     row = _row(
         store,
         "SELECT block, block_uid FROM se_measures "
@@ -389,7 +392,7 @@ def test_dangling_reference_round_trips_through_its_name(
         "caster1",
     )
     assert row is not None and row[0] == "ghost" and row[1] is None
-    assert [m.block for m in persist.load_tree(store, ref_id).measures] == ["ghost"]
+    assert [m.block for m in host_of(store).designs.load(ref_id).measures] == ["ghost"]
 
 
 def test_branch_style_copy_preserves_uids(handler: SeHandler, store: Store) -> None:
@@ -400,10 +403,10 @@ def test_branch_style_copy_preserves_uids(handler: SeHandler, store: Store) -> N
     designs sharing a uid is therefore legal: uniqueness is per
     ``(ref_id, uid)``."""
     handler.put(id="caster1", text=_ALL_REFS)
-    source = persist.load_tree(store, _ref_id(store, "caster1"))
+    source = host_of(store).designs.load(_ref_id(store, "caster1"))
     handler.put(id="caster1-b", text=json.dumps({"ops": []}))
-    persist.save_tree(
-        store, ref_id=_ref_id(store, "caster1-b"), tree=source, card_text="branch"
+    host_of(store).designs.save(
+        ref_id=_ref_id(store, "caster1-b"), tree=source, card_text="branch"
     )
     assert _uids(store, "caster1-b") == _uids(store, "caster1")
 
@@ -492,7 +495,7 @@ def _resolved(tree: SeTree, token: object) -> SeBlock:
 
 def test_resolve_block_by_uid_and_by_label(handler: SeHandler, store: Store) -> None:
     handler.put(id="caster1", text=_ALL_REFS)
-    tree = persist.load_tree(store, _ref_id(store, "caster1"))
+    tree = host_of(store).designs.load(_ref_id(store, "caster1"))
     uid = _uids(store, "caster1")["hub"]
     assert _resolved(tree, "hub").name == "hub"
     assert _resolved(tree, f"#{uid}").name == "hub"
@@ -580,7 +583,7 @@ def test_ops_address_existing_blocks_by_uid(handler: SeHandler, store: Store) ->
     )
     # Nothing was re-minted: every op addressed a block that already existed.
     assert _uids(store, "caster1") == uids
-    tree = persist.load_tree(store, _ref_id(store, "caster1"))
+    tree = host_of(store).designs.load(_ref_id(store, "caster1"))
     assert tree.blocks["hub"].pose == [0.0, 0.0, 0.1]
     assert tree.blocks["hub"].envelope == "cyl:r0.01h0.03"
     assert "tip" in tree.blocks["hub"].ports
@@ -611,7 +614,7 @@ def test_set_binding_and_remove_block_take_a_uid(
             {"op": "remove_block", "block": f"#{uids['wheel2']}"},
         ],
     )
-    tree = persist.load_tree(store, _ref_id(store, "caster1"))
+    tree = host_of(store).designs.load(_ref_id(store, "caster1"))
     assert (tree.blocks["hub"].bound_kind, tree.blocks["hub"].bound) == (
         "cad",
         "hub-cad",
@@ -619,6 +622,7 @@ def test_set_binding_and_remove_block_take_a_uid(
     assert set(tree.blocks) == {"hub", "wheel"}
 
 
+@pytest.mark.sql_designs
 def test_instance_by_uid_template_stores_the_label(
     handler: SeHandler, store: Store
 ) -> None:
@@ -722,7 +726,7 @@ def test_unknown_scenario_is_rejected_before_anything_is_written(
     with pytest.raises(BadInput) as exc:
         handler.put(id="caster1", text=json.dumps({"scenario": "someday", "ops": []}))
     assert "mass_production" in str(exc.value)
-    assert store.get_ref(kind="se", id="caster1") is None
+    assert host_of(store).designs.find("caster1") is None
 
 
 def test_scenario_survives_a_later_put(handler: SeHandler) -> None:

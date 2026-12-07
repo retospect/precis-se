@@ -14,10 +14,10 @@ from hexfold.lattice import tube_radius
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
-from precis_se import persist
 from precis_se.atomic.generators import GeneratorError
 from precis_se.atomic.generators.hexfold_scene import build_hexfold_scene
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 
 
 def params(
@@ -161,9 +161,9 @@ def test_public_fin_scene_tethered_test_db_roundtrip(
     before = copy.deepcopy(op)
     handler.put(id=slug, args={"ops": [op]})
     assert op == before
-    se_ref = store.get_ref(kind="se", id=slug)
+    se_ref = host_of(store).designs.find(slug)
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     node = tree.blocks["f"]
     assert node.bound_kind == "structure" and node.bound is not None
     ref = store.get_ref(kind="structure", id=node.bound)
@@ -234,4 +234,4 @@ def test_public_inward_misfit_refuses_without_persistence(
                 ]
             },
         )
-    assert store.get_ref(kind="se", id=slug) is None
+    assert host_of(store).designs.find(slug) is None

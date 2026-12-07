@@ -39,9 +39,10 @@ from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
 from precis_se import manufacture as se_manufacture
-from precis_se import manufacture_job, persist, simp_bridge
+from precis_se import manufacture_job, simp_bridge
 from precis_se import printgroup as se_printgroup
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree, apply_ops
 from tests.test_se_print_intent import _3mf_objects, handler, register_se_simp
 from tests.test_se_print_views import _mint_slug
@@ -59,13 +60,13 @@ _PIN_R = 0.004
 
 
 def _load(h: SeHandler, slug: str) -> SeTree:
-    ref = h.store.get_ref(kind="se", id=slug)
+    ref = host_of(h.store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(h.store, ref.id)
+    return host_of(h.store).designs.load(ref.id)
 
 
 def _ref_meta(h: SeHandler, slug: str) -> dict[str, Any]:
-    ref = h.store.get_ref(kind="se", id=slug)
+    ref = host_of(h.store).designs.find(slug)
     assert ref is not None
     return dict(ref.meta or {})
 
@@ -756,7 +757,7 @@ def test_refusals_and_the_request_shape(handler: SeHandler, monkeypatch) -> None
             "se_manufacture — hinge enqueued"
             in handler.edit(id="mf-refuse", ops=[op]).body
         )
-    ref = handler.store.get_ref(kind="se", id="mf-refuse")
+    ref = host_of(handler.store).designs.find("mf-refuse")
     assert ref is not None
     assert _job_params(handler.store, ref.id) == [
         {"se_ref_id": ref.id, "slug": ref.slug, **big.to_params()}
@@ -1023,7 +1024,7 @@ def test_simp_on_a_manufacture_root_solves_the_fused_group(
         ],
     )
     assert "fused manufacture group: keep-in = the members' envelopes" in resp.body
-    ref = store.get_ref(kind="se", id="mf-simp")
+    ref = host_of(store).designs.find("mf-simp")
     assert ref is not None
     params = next(p for p in _job_params(store, ref.id) if p["block"] == "ell")
     outcome = simp_bridge.run_simp(

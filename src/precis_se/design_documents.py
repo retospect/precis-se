@@ -1137,13 +1137,14 @@ def _uids(body: dict[str, Any]) -> dict[str, int]:
 
 class DocumentHost(Host):
     """A host that keeps designs, history, states and the hexfold catalogue
-    as documents. A design that binds a structure, a cad design or a component
-    says, where it is asked for one, that the host keeps none."""
+    as documents. Loaded trees use ``tree_host`` for their other needs when
+    supplied. On its own this host keeps no structures, CAD designs or components."""
 
     def __init__(
         self,
         documents: Documents,
         *,
+        tree_host: Host | None = None,
         prefix: str = "designs",
         now: Callable[[], datetime] | None = None,
     ) -> None:
@@ -1151,7 +1152,9 @@ class DocumentHost(Host):
         from precis_se.states_documents import DocumentStates
 
         self._documents = documents
-        self.designs = DocumentDesigns(documents, self, prefix=prefix, now=now)
+        self.designs = DocumentDesigns(
+            documents, self if tree_host is None else tree_host, prefix=prefix, now=now
+        )
         self.history = DocumentHistory(self.designs)
         self.states = DocumentStates(self.designs)
         self.hexfold = DocumentHexfold(documents, prefix, self.designs._now)

@@ -8,6 +8,7 @@ from pathlib import Path
 from precis.dispatch import Hub
 from precis.store import Store
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.scratch_import import import_scratch_run, main
 
 FIXTURE = Path(__file__).resolve().parent / "data" / "trace_demo" / "out"
@@ -24,7 +25,7 @@ def _trace_body(store: Store, design: str) -> str:
 def test_import_scratch_run_creates_design_and_views_work(store: Store) -> None:
     res = import_scratch_run(store, out_dir=FIXTURE, design="scratch-x")
     assert res.trace is not None
-    assert store.get_ref(kind="se", id="scratch-x") is not None
+    assert host_of(store).designs.find("scratch-x") is not None
     body = _trace_body(store, "scratch-x")
     assert "junction(k=3)#1" in body
 

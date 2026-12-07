@@ -18,10 +18,11 @@ import pytest
 
 from precis.dispatch import Hub
 from precis.errors import BadInput
-from precis_se import persist, wall_rate
+from precis_se import wall_rate
 from precis_se.drc import drc
 from precis_se.flow import FLOW_COMPUTERS, FlowSpec, parse_flow_shape
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.measures import MeasureSpec
 from precis_se.ops import SeTree, apply_ops
 from tests.test_se_flow import _box_tree
@@ -315,9 +316,9 @@ def _se_tree(store, slug: str = "catdesign") -> SeTree:
             }
         ),
     )
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(store, ref.id)
+    return host_of(store).designs.load(ref.id)
 
 
 def _solve_meta(tof: float = 2.0, **kw) -> dict:

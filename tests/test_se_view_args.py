@@ -28,7 +28,7 @@ class ReadOnlyStore:
 
 
 @pytest.fixture
-def handler(monkeypatch: pytest.MonkeyPatch) -> SeHandler:
+def handler(sql_adapter, monkeypatch: pytest.MonkeyPatch) -> SeHandler:
     tree = SeTree(
         blocks={
             "plain": SeBlock(name="plain"),

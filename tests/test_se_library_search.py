@@ -29,6 +29,7 @@ from precis.store import Store
 from precis.tools import core as tools_core
 from precis_se import library as se_library
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 
 
 @pytest.fixture
@@ -196,7 +197,7 @@ def test_design_level_made_of_applies_to_every_block_without_a_scope(
             {"op": "add_block", "name": "arm2", "envelope": "sphere:r0.005"},
         ],
     )
-    design_ref = store.get_ref(kind="se", id="d3")
+    design_ref = host_of(store).designs.find("d3")
     material_ref = store.get_ref(kind="material", id="peek")
     assert design_ref is not None and material_ref is not None
     store.add_link(
@@ -223,7 +224,7 @@ def test_design_level_made_of_scoped_to_one_block_via_meta(
             {"op": "add_block", "name": "arm2", "envelope": "sphere:r0.005"},
         ],
     )
-    design_ref = store.get_ref(kind="se", id="d4")
+    design_ref = host_of(store).designs.find("d4")
     material_ref = store.get_ref(kind="material", id="peek2")
     assert design_ref is not None and material_ref is not None
     store.add_link(
@@ -651,19 +652,18 @@ def test_a_two_key_query_reads_each_blocks_transitions_once(
         ]
     _put(handler, "cache-d", ops)
 
-    from precis.design import states as design_states
-
-    real = design_states.transitions_for
+    states_type = type(host_of(store).states)
+    real = states_type.transitions_for
     calls: list[tuple[int, int]] = []
 
-    def counting(store_: Any, ref_id: int, block_uid: int, **kw: Any) -> Any:
+    def counting(states: Any, ref_id: int, block_uid: int, **kw: Any) -> Any:
         calls.append((ref_id, block_uid))
-        return real(store_, ref_id, block_uid, **kw)
+        return real(states, ref_id, block_uid, **kw)
 
-    monkeypatch.setattr(design_states, "transitions_for", counting)
+    monkeypatch.setattr(states_type, "transitions_for", counting)
     body = handler.search(wants={"stimulus": "light", "bistable": True}).body
     assert "cache-d#b1" in body
-    cache_ref = store.get_ref(kind="se", id="cache-d")
+    cache_ref = host_of(store).designs.find("cache-d")
     assert cache_ref is not None
     mine = [c for c in calls if c[0] == cache_ref.id]
     assert len(mine) == 3, calls
@@ -705,7 +705,7 @@ def test_q_narrowing_to_instance_only_designs_falls_back_and_says_so(
 
 
 def _design_made_of(store: Store, slug: str, block: str, mat_ref_id: int) -> None:
-    design_ref = store.get_ref(kind="se", id=slug)
+    design_ref = host_of(store).designs.find(slug)
     assert design_ref is not None
     store.add_link(
         src_ref_id=design_ref.id,

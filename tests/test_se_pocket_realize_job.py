@@ -24,6 +24,7 @@ from precis.workers import job_types as jt
 from precis.workers.executors._context import DispatchContext
 from precis_se import pocket_realize_job
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from tests.test_se_pocket_realize import (
     _NO,
     _OPS,
@@ -99,7 +100,7 @@ def _no_gfn2() -> None:
 
 
 def _se_ref(store: Store) -> Any:
-    ref = store.get_ref(kind="se", id="realize")
+    ref = host_of(store).designs.find("realize")
     assert ref is not None
     return ref
 

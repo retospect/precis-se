@@ -12,6 +12,7 @@ from precis.dispatch import Hub
 from precis.store import Store
 from precis_se.freedom import freedom
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.measures import MeasureSpec, stackup, validate_relation
 from precis_se.notes import NoteSpec, open_questions
 from precis_se.ops import OpError, SeTree, apply_ops
@@ -541,8 +542,6 @@ def test_magnitude_advisory_skips_non_metre_units() -> None:
 
 
 def test_notes_and_freedom_fields_roundtrip(handler: SeHandler, store: Store) -> None:
-    from precis_se import persist
-
     handler.put(
         id="freedom-rt",
         args={
@@ -573,9 +572,9 @@ def test_notes_and_freedom_fields_roundtrip(handler: SeHandler, store: Store) ->
             ]
         },
     )
-    ref = store.get_ref(kind="se", id="freedom-rt")
+    ref = host_of(store).designs.find("freedom-rt")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     (m,) = tree.measures
     assert (m.min_value, m.max_value, m.origin, m.unit) == (0.01, 0.02, "proposed", "m")
     assert tree.blocks["hub"].origins == {"envelope": "proposed"}
@@ -601,7 +600,7 @@ def test_notes_and_freedom_fields_roundtrip(handler: SeHandler, store: Store) ->
             ]
         },
     )
-    tree2 = persist.load_tree(store, ref.id)
+    tree2 = host_of(store).designs.load(ref.id)
     q1 = next(n for n in tree2.notes if n.name == "q1")
     assert q1.created_at == first_created
     assert [n.name for n in tree2.notes] == ["q1", "a1"]

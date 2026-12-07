@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 
 import precis_se
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_web.app import create_app
 from precis_web.config import WebConfig
 from tests._flow_hex import hex_chamber_field, hex_chamber_ops
@@ -57,7 +58,7 @@ def _seed_hex(runtime_with_store, store, slug: str = "hex_chamber") -> None:
     se = SeHandler(hub=runtime_with_store.hub)
     ops = hex_chamber_ops("0" * 64)
     se.put(id=slug, text=json.dumps({"ops": ops[1:3]}))  # the ref to own the grid
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     sha = store.put_field(ref.id, hex_chamber_field(pitch=5e-4))
     se.put(id=slug, text=json.dumps({"ops": hex_chamber_ops(sha)}))
 
@@ -177,7 +178,7 @@ def test_player_uses_token_solve_inputs(monkeypatch, store: Any) -> None:
     monkeypatch.setattr(
         se_flow, "resolve_live_slug_ref", lambda *a, **k: SimpleNamespace(id=123)
     )
-    monkeypatch.setattr("precis_se.persist.load_tree", lambda *a: object())
+    monkeypatch.setattr(type(host_of(store).designs), "load", lambda *a: object())
     monkeypatch.setattr(se_flow, "_pick_pocket", lambda *a: fp)
     monkeypatch.setattr(se_flow, "_bound_version", lambda *a: "")
     monkeypatch.setattr(se_flow.se_flow, "flow_chamber", lambda *a: object())

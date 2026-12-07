@@ -7,10 +7,12 @@ passes only the arguments the caller gave, so a read-only store or a test
 double can take fewer arguments than precis-mcp's store. The store calls
 ``tx`` its ``conn`` and ``include_retired`` its ``include_deleted``.
 
-The designs are the rows of the ``se_*`` tables: :class:`_Designs` hands
-the tree operations and the other statements on those rows to
+With ``PRECIS_SE_DESIGNS=sql`` (the default), designs are rows of the
+``se_*`` tables. :class:`_Designs` hands operations on those rows to
 :mod:`precis_se.persist`. :class:`_Hexfold` uses :mod:`precis_se.catalogue_sql`
-for the environment-keyed catalogue table.
+for the environment-keyed catalogue table. With ``PRECIS_SE_DESIGNS=documents``,
+designs, history, states and hexfold use the documents precis-mcp supplies
+through :func:`use_documents`. Every other need still uses precis-mcp.
 
 A few operations have no operation of the store behind them and are a
 statement on precis-mcp's tables. Those statements are here and nowhere
@@ -19,6 +21,7 @@ else in the package; their entry in ``_OPS`` is ``pool``.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
@@ -35,11 +38,17 @@ from precis.dispatch import Hub
 from precis.errors import BadInput, NotFound
 from precis.store.types import Tag
 from precis_se import catalogue_sql, persist
+from precis_se.design_documents import DocumentHost
 from precis_se.host import (
     Answer,
+    Designs,
+    Documents,
+    Hexfold,
+    History,
     Host,
     NotSetUp,
     Queued,
+    States,
     Turn,
     Tx,
     conv_slug,
@@ -1253,6 +1262,17 @@ class _Models(_HubNeed):
         return embed_query(self._require_hub("models.embed").embedder, text)
 
 
+documents_for: Callable[[Any], Documents] | None = None
+
+
+def use_documents(factory: Callable[[Any], Documents] | None) -> None:
+    """Register precis-mcp's factory for the documents of a store, or clear it.
+    The host side fills this hook. Se never builds a store of records itself.
+    """
+    global documents_for
+    documents_for = factory
+
+
 class PrecisHost(Host):
     """A precis-mcp store and the hub when the caller supplied one."""
 
@@ -1262,17 +1282,38 @@ class PrecisHost(Host):
         self.store = store
         self.hub = hub
 
-    @property
-    def designs(self) -> _Designs:  # type: ignore[override]
-        return _Designs(self.store)
+    def documents(self) -> Documents:
+        """Return the documents precis-mcp supplies for this store."""
+        if documents_for is None:
+            raise NotSetUp(
+                "this host hands se no documents yet: precis-mcp does not fill Host.documents"
+            )
+        return documents_for(self.store)
+
+    def _document_host(self) -> DocumentHost | None:
+        setting = os.environ.get("PRECIS_SE_DESIGNS") or "sql"
+        if setting == "sql":
+            return None
+        if setting == "documents":
+            return DocumentHost(self.documents(), tree_host=self)
+        raise BadInput(
+            f"PRECIS_SE_DESIGNS must be 'sql' or 'documents', got {setting!r}"
+        )
 
     @property
-    def history(self) -> _History:  # type: ignore[override]
-        return _History(self.store)
+    def designs(self) -> Designs:  # type: ignore[override]
+        host = self._document_host()
+        return host.designs if host is not None else _Designs(self.store)
 
     @property
-    def states(self) -> _States:  # type: ignore[override]
-        return _States(self.store)
+    def history(self) -> History:  # type: ignore[override]
+        host = self._document_host()
+        return host.history if host is not None else _History(self.store)
+
+    @property
+    def states(self) -> States:  # type: ignore[override]
+        host = self._document_host()
+        return host.states if host is not None else _States(self.store)
 
     @property
     def records(self) -> _Records:  # type: ignore[override]
@@ -1291,8 +1332,9 @@ class PrecisHost(Host):
         return _Catalogue(self.store)
 
     @property
-    def hexfold(self) -> _Hexfold:  # type: ignore[override]
-        return _Hexfold(self.store)
+    def hexfold(self) -> Hexfold:  # type: ignore[override]
+        host = self._document_host()
+        return host.hexfold if host is not None else _Hexfold(self.store)
 
     @property
     def links(self) -> _Links:  # type: ignore[override]

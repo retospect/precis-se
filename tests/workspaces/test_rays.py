@@ -35,7 +35,7 @@ from precis.handlers.structure import StructureHandler
 from precis.store import Store
 from precis.structure import probe as st_probe
 from precis.utils.llm.admit import estimate_tokens
-from precis_se import persist, rays
+from precis_se import rays
 from precis_se.handler import SeHandler
 from precis_se.host import host_of
 from precis_se.workspace_import import import_workspace_run
@@ -46,8 +46,8 @@ SLUG = "hcol-a2r"
 
 
 def _import_a2(store: Store, out_dir: Path = FIXTURE, slug: str = SLUG) -> SeHandler:
-    if store.get_ref(kind="se", id=slug) is None:
-        store.insert_ref(kind="se", slug=slug, title="a2 rays", meta={})
+    if host_of(store).designs.find(slug) is None:
+        host_of(store).designs.create(slug=slug, title="a2 rays", meta={})
     job = store.insert_ref(kind="job", slug=None, title="ws run", meta={})
     import_workspace_run(
         store, workspace="hcol", design=slug, out_dir=out_dir, run_job=int(job.id)
@@ -61,7 +61,7 @@ def a2(store: Store) -> SeHandler:
 
 
 def _se_id(store: Store, slug: str) -> int:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
     return int(ref.id)
 
@@ -337,7 +337,7 @@ def test_block_frame_ray_survives_set_pose(store: Store) -> None:
 
 def test_observe_then_relax_against_last(a2: SeHandler, store: Store) -> None:
     _edit(a2, SLUG, [AXIS, {"op": "observe_ray", "name": "axis"}])
-    tree = persist.load_tree(store, _se_id(store, SLUG))
+    tree = host_of(store).designs.load(_se_id(store, SLUG))
     spec = tree.blocks["p"].rays["axis"]
     assert len(spec.digests) == 1 and spec.digests[0]["hash"]
     sref = store.get_ref(kind="structure", id=f"{SLUG}-p")
@@ -384,7 +384,7 @@ def test_against_v1_replays_the_revision_checkpoint(
     _edit(a2, SLUG, [AXIS, {"op": "observe_ray", "name": "axis"}])
     sref = store.get_ref(kind="structure", id=f"{SLUG}-p")
     assert sref is not None
-    tree = persist.load_tree(store, _se_id(store, SLUG))
+    tree = host_of(store).designs.load(_se_id(store, SLUG))
     v0 = tree.blocks["p"].rays["axis"].digests[0]["structures"][f"{SLUG}-p"]
     scene, _h = store.structure_load(sref.id)
     for la in ("aC14", "aC15"):
@@ -443,7 +443,7 @@ def test_out_ray_imports_with_made_by(store: Store, tmp_path: Path) -> None:
     ]
     (out / "manifest.json").write_text(json.dumps(man), encoding="utf-8")
     se = _import_a2(store, out, "hcol-a2ws")
-    tree = persist.load_tree(store, _se_id(store, "hcol-a2ws"))
+    tree = host_of(store).designs.load(_se_id(store, "hcol-a2ws"))
     assert "axis" in tree.blocks["p"].rays
     body = _ray(se, "hcol-a2ws", name="axis")
     made = next(ln for ln in body.splitlines() if ln.startswith("made-by:"))
@@ -455,7 +455,7 @@ def test_out_ray_imports_with_made_by(store: Store, tmp_path: Path) -> None:
     man.pop("rays")
     (out / "manifest.json").write_text(json.dumps(man), encoding="utf-8")
     _import_a2(store, out, "hcol-a2ws")
-    tree = persist.load_tree(store, _se_id(store, "hcol-a2ws"))
+    tree = host_of(store).designs.load(_se_id(store, "hcol-a2ws"))
     assert "axis" not in tree.blocks["p"].rays
 
 
@@ -481,6 +481,7 @@ def test_ops_export_carries_ray(a2: SeHandler) -> None:
     assert '"add_ray"' in ops and '"axis"' in ops
 
 
+@pytest.mark.sql_designs
 def test_load_save_without_rays_table(store: Store) -> None:
     """Pre-0024 guard: with ``se_rays`` renamed away the design still
     loads and saves (rays dropped with a log line, not a failed save)."""
@@ -492,7 +493,7 @@ def test_load_save_without_rays_table(store: Store) -> None:
             id="hcol-a2nr", ops=[{"op": "set_desc", "block": "p", "desc": "x"}]
         ).body
         assert body
-        assert persist.load_tree(store, _se_id(store, "hcol-a2nr")).blocks
+        assert host_of(store).designs.load(_se_id(store, "hcol-a2nr")).blocks
         host = host_of(store)
         assert host.designs.uses("structure", "hcol-a2nr-p") == [
             _se_id(store, "hcol-a2nr")
@@ -514,7 +515,7 @@ def test_reobserve_after_relax_writeback(a2: SeHandler, store: Store) -> None:
         service={"job": 7, "version": 2, "rung": "hexfold:x"},
     )
     assert done == [(SLUG, "axis")]
-    tree = persist.load_tree(store, _se_id(store, SLUG))
+    tree = host_of(store).designs.load(_se_id(store, SLUG))
     dg = tree.blocks["p"].rays["axis"].digests
     assert len(dg) == 2 and dg[-1]["service"]["job"] == 7
     assert dg[-1]["hash"] == dg[0]["hash"]  # nothing moved

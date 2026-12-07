@@ -20,6 +20,7 @@ from hexfold.stick import stick
 from precis.store import Store
 from precis.structure import check as chem
 from precis_se.atomic.generators import hexfold_spec
+from precis_se.host import host_of
 from precis_se.workspace_import import import_workspace_run
 from tests.workspaces._script import load_script
 
@@ -133,7 +134,7 @@ def test_import_yields_the_same_finding_text(store: Store, tmp_path: Path) -> No
     out_dir = _run(tmp_path)
     finish_texts = _texts(out_dir)
     assert finish_texts
-    store.insert_ref(kind="se", slug="mol-check", title="mol check", meta={})
+    host_of(store).designs.create(slug="mol-check", title="mol check", meta={})
     job = store.insert_ref(kind="job", slug=None, title="ws run", meta={})
     res = import_workspace_run(
         store,

@@ -23,8 +23,8 @@ from precis.cad.vec import vec3
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
-from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.mold import _refuse_undercut
 from precis_se.ops import OpError, SeTree
 
@@ -35,9 +35,9 @@ def handler(hub: Hub) -> SeHandler:
 
 
 def _load(handler: SeHandler, slug: str) -> SeTree:
-    ref = handler.store.get_ref(kind="se", id=slug)
+    ref = host_of(handler.store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(handler.store, int(ref.id))
+    return host_of(handler.store).designs.load(int(ref.id))
 
 
 def _cyl_part(store: Store, slug: str, *, config: str = "cyl:r0.003h0.012") -> None:

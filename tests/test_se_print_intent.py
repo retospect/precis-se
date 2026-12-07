@@ -35,9 +35,10 @@ from precis.dispatch import Hub, _try
 from precis.errors import BadInput
 from precis.store import Store
 from precis.workers import job_types as jt
-from precis_se import persist, simp_bridge, simp_job
 from precis_se import printgroup as se_printgroup
+from precis_se import simp_bridge, simp_job
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree, apply_ops, pinned_down, print_intent
 from tests.test_se_fasten_seatclamp import _ensure_fastener_specs
 from tests.test_se_print_views import _mint_slug
@@ -67,9 +68,9 @@ def register_se_simp() -> Any:
 
 
 def _load(handler: SeHandler, slug: str) -> SeTree:
-    ref = handler.store.get_ref(kind="se", id=slug)
+    ref = host_of(handler.store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(handler.store, ref.id)
+    return host_of(handler.store).designs.load(ref.id)
 
 
 def _clamp_group_ops(screw_slug: str, *, intent: str | None = "model") -> list[dict]:
@@ -355,7 +356,7 @@ def _solve(
     handler: SeHandler, store: Store, slug: str, block: str, build_dir: str
 ) -> None:
     handler.edit(id=slug, ops=[_simp_op(block=block, build_dir=build_dir)])
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
     params = next(p for p in _job_params(store, ref.id) if p["block"] == block)
     simp_bridge.run_simp(store, ref.id, simp_bridge.SimpRequest.from_params(params))

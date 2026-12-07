@@ -38,8 +38,9 @@ from precis.handlers.component import ComponentHandler
 from precis.mcpd.calls import extract
 from precis.store import Store
 from precis_se import fasten as se_fasten
-from precis_se import persist, printsolid
+from precis_se import printsolid
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree, apply_ops
 from precis_se.validate import ValidationIssue
 from tests.test_se_fasten_seatclamp import _ensure_fastener_specs, _seat_clamp
@@ -99,9 +100,9 @@ def handler(hub: Hub, store: Store) -> SeHandler:
 
 
 def _load(handler: SeHandler, slug: str) -> SeTree:
-    ref = handler.store.get_ref(kind="se", id=slug)
+    ref = host_of(handler.store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(handler.store, ref.id)
+    return host_of(handler.store).designs.load(ref.id)
 
 
 def _hole_volume(hole: se_fasten.Hole) -> float:

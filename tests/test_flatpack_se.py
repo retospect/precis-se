@@ -5,7 +5,7 @@
 
 The pure checks are exercised here through the handler's ``view='drc'``
 and directly against ``precis_se.flatpack.checks.findings`` with a stub
-store (``get_ref`` is the only read it makes).
+host (``designs.find`` supplies the stored parameters).
 """
 
 from __future__ import annotations
@@ -22,11 +22,11 @@ from shapely.geometry import box as shp_box
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
-from precis_se import persist
 from precis_se.flatpack import checks as checks_mod
 from precis_se.flatpack.checks import findings
 from precis_se.flatpack.generator import flatpack_box
 from precis_se.handler import SeHandler
+from precis_se.host import Host, host_of
 from precis_se.ops import SeTree
 
 CUBE: dict[str, Any] = {"W": 50, "H": 50, "D": 50, "material": "corrugated-3mm"}
@@ -66,7 +66,7 @@ class TestOp:
         self, handler: SeHandler, store: Store
     ) -> None:
         _put_box(handler)
-        ref = store.get_ref(kind="se", id="cube50")
+        ref = host_of(store).designs.find("cube50")
         assert ref is not None
         assert ref.meta["flatpack"]["W"] == 50
         assert (
@@ -83,9 +83,9 @@ class TestOp:
         self, handler: SeHandler, store: Store
     ) -> None:
         _put_box(handler)
-        ref = store.get_ref(kind="se", id="cube50")
+        ref = host_of(store).designs.find("cube50")
         assert ref is not None
-        tree = persist.load_tree(store, ref.id)
+        tree = host_of(store).designs.load(ref.id)
         assert sorted(tree.blocks) == ["back", "bottom", "side-l", "side-r", "top"]
         rigid = [
             c for c in tree.connects if c.joint and c.joint.get("class") == "rigid"
@@ -150,9 +150,9 @@ class TestOp:
             "cube50-side-r",
             "cube50-top",
         ]
-        ref = store.get_ref(kind="se", id="cube50")
+        ref = host_of(store).designs.find("cube50")
         assert ref is not None
-        tree = persist.load_tree(store, ref.id)
+        tree = host_of(store).designs.load(ref.id)
         assert "shelf-1" not in tree.blocks
         assert not any("shelf" in f"{c.a_block}{c.b_block}" for c in tree.connects)
 
@@ -179,7 +179,7 @@ class TestOp:
             "cube50-side-r",
             "cube50-top",
         ]
-        ref = store.get_ref(kind="se", id="cube50")
+        ref = host_of(store).designs.find("cube50")
         assert ref is not None
         assert ref.meta["flatpack"]["shelves"] == [22]
 
@@ -218,7 +218,7 @@ class TestOp:
             id="cube50",
             ops=[{"op": "flatpack_box", "params": {**CUBE, "shelves": [22]}}],
         )
-        ref = store.get_ref(kind="se", id="cube50")
+        ref = host_of(store).designs.find("cube50")
         assert ref is not None
         assert ref.meta["description"] == "the first cardboard cube"
         assert ref.meta["flatpack"]["shelves"] == [22]
@@ -228,7 +228,7 @@ class TestOp:
     ) -> None:
         handler.put(id="plain", ops=[{"op": "add_block", "name": "x"}])
         handler.edit(id="plain", ops=[{"op": "add_block", "name": "y"}])
-        ref = store.get_ref(kind="se", id="plain")
+        ref = host_of(store).designs.find("plain")
         assert ref is not None
         assert "flatpack" not in (ref.meta or {})
 
@@ -241,7 +241,7 @@ class TestOp:
             ops=[{"op": "add_block", "name": "other"}],
             title="replaced",
         )
-        ref = store.get_ref(kind="se", id="cube50")
+        ref = host_of(store).designs.find("cube50")
         assert ref is not None
         assert ref.meta["flatpack"]["W"] == 50
 
@@ -312,22 +312,20 @@ class TestCutView:
             handler.get(id="cube50", view="cut", args={"bogus": 1})
 
 
+class FlatpackHost(Host):
+    """Supply the design metadata read by the flatpack checks."""
+
+    def __init__(self, params: dict[str, Any] | None) -> None:
+        meta = {"flatpack": params} if params is not None else {}
+        self.designs = SimpleNamespace(find=lambda ref_id: SimpleNamespace(meta=meta))
+
+
 class TestChecks:
-    """``checks.findings`` direct — a stub ref carries meta['flatpack']."""
-
-    def _stub(self, params: dict[str, Any] | None) -> Any:
-        ref = (
-            SimpleNamespace(meta={"flatpack": params})
-            if params is not None
-            else SimpleNamespace(meta={})
-        )
-        return SimpleNamespace(get_ref=lambda *, kind, id, **kw: ref)
-
     def test_no_params_no_findings(self) -> None:
-        assert findings(self._stub(None), SeTree(), 1) == []
+        assert findings(FlatpackHost(None), SeTree(), 1) == []
 
     def test_cube_is_clean_but_reports(self) -> None:
-        out = findings(self._stub(CUBE), SeTree(), 1)
+        out = findings(FlatpackHost(CUBE), SeTree(), 1)
         rules = {f.rule: f.severity for f in out}
         assert "flatpack_mating" not in rules
         assert rules["flatpack_utilisation"] == "info"
@@ -336,19 +334,19 @@ class TestChecks:
         assert "flatpack_shelf_sag" not in rules
 
     def test_sag_skips_say_why(self) -> None:
-        out = findings(self._stub({**CUBE, "shelves": [22]}), SeTree(), 1)
+        out = findings(FlatpackHost({**CUBE, "shelves": [22]}), SeTree(), 1)
         (sag,) = [f for f in out if f.rule == "flatpack_shelf_sag"]
         assert sag.severity == "warn"
         assert "shelf_load_n unset" in sag.detail
         out = findings(
-            self._stub({**CUBE, "shelves": [22], "shelf_load_n": 5}), SeTree(), 1
+            FlatpackHost({**CUBE, "shelves": [22], "shelf_load_n": 5}), SeTree(), 1
         )
         (sag,) = [f for f in out if f.rule == "flatpack_shelf_sag"]
         assert "no recorded E" in sag.detail
 
     def test_sag_warns_past_3mm(self) -> None:
         out = findings(
-            self._stub(
+            FlatpackHost(
                 {
                     "W": 300,
                     "H": 60,
@@ -370,7 +368,7 @@ class TestChecks:
 
     def test_broken_params_are_an_error_not_a_crash(self) -> None:
         out = findings(
-            self._stub({"W": 50, "H": 50, "D": 50, "material": "unobtanium"}),
+            FlatpackHost({"W": 50, "H": 50, "D": 50, "material": "unobtanium"}),
             SeTree(),
             1,
         )
@@ -389,10 +387,7 @@ class TestChecksNegative:
             return mutate(flatpack_box(**kw))
 
         monkeypatch.setattr(checks_mod, "flatpack_box", fake)
-        stub: Any = SimpleNamespace(
-            get_ref=lambda *, kind, id, **kw: SimpleNamespace(meta={"flatpack": CUBE})
-        )
-        return findings(stub, SeTree(), 1)
+        return findings(FlatpackHost(CUBE), SeTree(), 1)
 
     def test_mating_fires_when_a_gap_is_filled(
         self, monkeypatch: pytest.MonkeyPatch

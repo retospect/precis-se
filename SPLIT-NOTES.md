@@ -91,6 +91,15 @@ needs have 110 named operations.
 | `jobs` | queue work, record a completed job and query lane budgets and waiters | 4 |
 | `models` | ask a language model or embed a search query | 2 |
 
+Under precis-mcp, `PRECIS_SE_DESIGNS` selects the store for `designs`,
+`history`, `states` and `hexfold` each time one of these needs is accessed.
+Unset, empty and `sql` use the SQL adapters. With `documents`, precis-mcp
+supplies the se namespace's documents and numbered things by registering
+`precis_se.host_precis.use_documents(factory)`. `PrecisHost.documents()`
+calls the factory with the precis-mcp store. Until precis-mcp installs it,
+those four needs raise `NotSetUp` in document mode. Loaded trees use the
+same precis-mcp host for records, structures, cad and the other needs.
+
 Both design stores offer `designs.creation` and `designs.mutation`.
 The host opens the connections for job lane queries, checks a chat’s owner
 in the same unit that appends its turn, and saves a structure, its position-bound

@@ -41,6 +41,7 @@ from precis_se.flow import (
     patch_port,
     render_flow,
 )
+from precis_se.host import host_of
 from precis_se.measures import MeasureError, MeasureSpec
 from precis_se.ops import OpError, SeTree, apply_ops
 from precis_se.workspace_import import import_workspace_run
@@ -511,23 +512,22 @@ def test_flow_computer_field_chamber_loads_grid_via_tree(store: Any) -> None:
     the chamber blob could not load and the measure came back
     uncomputable."""
     from precis.dispatch import Hub
-    from precis_se import persist
     from precis_se.handler import SeHandler
     from tests._flow_hex import hex_chamber_field, hex_chamber_ops
 
     se = SeHandler(hub=Hub(store=store))
     ops = hex_chamber_ops("0" * 64)
     se.put(id="flow-field-chamber", text=json.dumps({"ops": ops[1:3]}))
-    ref = store.get_ref(kind="se", id="flow-field-chamber")
+    ref = host_of(store).designs.find("flow-field-chamber")
     assert ref is not None
     sha = store.put_field(ref.id, hex_chamber_field(pitch=5e-4))
     ops = hex_chamber_ops(sha)
     ops[-1]["regions"] = [{"selector": f"patch:pout.side3@0,0+{PORT_W}x{H}"}]
     se.put(id="flow-field-chamber", text=json.dumps({"ops": ops}))
 
-    ref = store.get_ref(kind="se", id="flow-field-chamber")
+    ref = host_of(store).designs.find("flow-field-chamber")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     assert tree.field_loader is not None
     m = MeasureSpec(
         block="chamber",
@@ -597,9 +597,9 @@ def _flow_workspace_run(store: Any, tmp_path: Any, **kw: Any) -> tuple[Any, Any,
     oc = flow_chamber.write_out(out_dir, **kw)
     if tamper is not None:
         _tamper(out_dir, tamper)
-    se_ref = store.insert_ref(kind="se", slug="wsflow", title="wsflow", meta={})
+    se_ref = host_of(store).designs.create(slug="wsflow", title="wsflow", meta={})
     res = _flow_import(store, out_dir)
-    return oc, res, persist.load_tree(store, se_ref.id)
+    return oc, res, host_of(store).designs.load(se_ref.id)
 
 
 def _tamper(out_dir: Path, tamper: Any) -> None:
@@ -611,9 +611,9 @@ def _tamper(out_dir: Path, tamper: Any) -> None:
 
 
 def _reload(store: Any, slug: str = "wsflow") -> Any:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(store, ref.id)
+    return host_of(store).designs.load(ref.id)
 
 
 def _se(store: Any) -> Any:
@@ -1296,7 +1296,7 @@ def test_flow_hand_measure_with_the_rows_name_refuses(
 ) -> None:
     out2 = Path(tmp_path) / "out"
     flow_chamber.write_out(out2, physics=False)
-    store.insert_ref(kind="se", slug="wsflow", title="wsflow", meta={})
+    host_of(store).designs.create(slug="wsflow", title="wsflow", meta={})
     _flow_import(store, out2)
     _se(store).edit(
         id="wsflow",
@@ -1363,12 +1363,13 @@ def test_flow_import_solves_once_per_row_outside_the_lock(
 
     out_dir = Path(tmp_path) / "out"
     flow_chamber.write_out(out_dir, cells=60, extra=second_chamber)
-    store.insert_ref(kind="se", slug="wsflow", title="wsflow", meta={})
+    host_of(store).designs.create(slug="wsflow", title="wsflow", meta={})
 
     locked = {"now": False}
     calls: list[bool] = []
     real_evaluate = geom_physics.evaluate
-    real_mutation = persist.tree_mutation
+    designs_type = type(host_of(store).designs)
+    real_mutation = designs_type.mutation
 
     def counting(*args: Any, **kw: Any) -> Any:
         calls.append(locked["now"])
@@ -1384,7 +1385,7 @@ def test_flow_import_solves_once_per_row_outside_the_lock(
                 locked["now"] = False
 
     monkeypatch.setattr(geom_physics, "evaluate", counting)
-    monkeypatch.setattr(persist, "tree_mutation", tracked)
+    monkeypatch.setattr(designs_type, "mutation", tracked)
     _flow_import(store, out_dir)
     assert calls == [False, False]
     assert len(_reload(store).measures) == 6
@@ -1636,7 +1637,7 @@ def test_flow_vet_refuses_bad_payload_before_any_transaction(
     def no_transaction(*_a: Any, **_k: Any) -> Any:
         raise AssertionError("a bad payload reached tree_mutation")
 
-    monkeypatch.setattr(persist, "tree_mutation", no_transaction)
+    monkeypatch.setattr(type(host_of(store).designs), "mutation", no_transaction)
     with pytest.raises(BadInput, match=match) as exc:
         _flow_workspace_run(store, tmp_path, tamper=tamper, cells=60)
     assert exc.value.next or exc.value.options

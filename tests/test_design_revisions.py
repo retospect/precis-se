@@ -18,12 +18,12 @@ import json
 
 import pytest
 
-from precis.design import history
 from precis.dispatch import Hub
 from precis.errors import NotFound
 from precis.store import Store
 from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 
 _CASTER_OPS = [
     {
@@ -60,8 +60,8 @@ def se(hub: Hub, store: Store) -> SeHandler:
     return SeHandler(hub=hub)
 
 
-def _ref_id(store: Store, kind: str, slug: str) -> int:
-    ref = store.get_ref(kind=kind, id=slug)
+def _ref_id(store: Store, slug: str) -> int:
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
     return int(ref.id)
 
@@ -76,15 +76,15 @@ def test_se_edit_records_one_revision_whose_snapshot_round_trips(
     se: SeHandler, store: Store
 ) -> None:
     se.put(id="caster1", text=json.dumps({"ops": _CASTER_OPS}))
-    ref_id = _ref_id(store, "se", "caster1")
-    before = history.list_revisions(store, ref_id)
+    ref_id = _ref_id(store, "caster1")
+    before = host_of(store).history.list_revisions(ref_id)
     assert [r.rev for r in before] == [1]
     assert before[0].ops == _CASTER_OPS
 
     ops = [{"op": "add_block", "name": "cap", "parent": "hub", "pose": "[0 0 0.02] m"}]
     se.edit(id="caster1", ops=ops)
 
-    after = history.list_revisions(store, ref_id)
+    after = host_of(store).history.list_revisions(ref_id)
     assert len(after) == len(before) + 1
     new = after[-1]
     assert new.rev == 2
@@ -92,13 +92,13 @@ def test_se_edit_records_one_revision_whose_snapshot_round_trips(
     assert new.checkpoint_id is not None
 
     # The snapshot is the design_checkpoints row labelled rev-2 …
-    checkpoint = history.load_checkpoint(store, ref_id, "rev-2")
+    checkpoint = host_of(store).history.load_checkpoint(ref_id, "rev-2")
     assert checkpoint is not None and checkpoint.id == new.checkpoint_id
     assert checkpoint.headline == {"rev": 2, "blocks": 3}
     # … and it round-trips to exactly what load_tree returns — uids,
     # canonicalised connect endpoints, stamped note timestamps and all.
     restored = persist.tree_from_json(checkpoint.payload, store=store)
-    live = persist.load_tree(store, ref_id)
+    live = host_of(store).designs.load(ref_id)
     assert restored == live
     assert {n.uid for n in restored.blocks.values()} == {
         n.uid for n in live.blocks.values()
@@ -106,7 +106,7 @@ def test_se_edit_records_one_revision_whose_snapshot_round_trips(
     assert all(n.uid is not None for n in restored.blocks.values())
 
     # rev-1 still describes the pre-edit tree (two blocks, no cap).
-    first = history.load_checkpoint(store, ref_id, "rev-1")
+    first = host_of(store).history.load_checkpoint(ref_id, "rev-1")
     assert first is not None
     assert set(persist.tree_from_json(first.payload).blocks) == {"fork", "hub"}
 
@@ -128,16 +128,16 @@ def test_se_put_with_no_ops_refuses_to_empty_a_populated_design(
     from precis.errors import BadInput
 
     se.put(id="caster", text=json.dumps({"ops": _CASTER_OPS}))
-    ref_id = _ref_id(store, "se", "caster")
+    ref_id = _ref_id(store, "caster")
     # The two ways an empty op list reaches put: an explicit empty list, and
     # a payload with no ops at all (an ops= kwarg the MCP put schema does not
     # carry is dropped before dispatch, so this is what such a call becomes).
     for text in ('{"ops": []}', ""):
         with pytest.raises(BadInput, match="would replace a 2-block design"):
             se.put(id="caster", text=text)
-    assert set(persist.load_tree(store, ref_id).blocks) == {"fork", "hub"}
+    assert set(host_of(store).designs.load(ref_id).blocks) == {"fork", "hub"}
     # No revision was recorded for the refused calls.
-    assert [r.rev for r in history.list_revisions(store, ref_id)] == [1]
+    assert [r.rev for r in host_of(store).history.list_revisions(ref_id)] == [1]
     # A brand-new slug may still start empty (an unfilled design is a
     # legitimate first save), and so may a design that has no blocks.
     assert "no blocks yet" in se.put(id="blank", text="").body
@@ -145,14 +145,14 @@ def test_se_put_with_no_ops_refuses_to_empty_a_populated_design(
 
 
 def _block_set(store: Store, ref_id: int) -> set[str]:
-    return set(persist.load_tree(store, ref_id).blocks)
+    return set(host_of(store).designs.load(ref_id).blocks)
 
 
 def test_se_restore_revision_brings_back_rev_n_and_records_itself(
     se: SeHandler, store: Store
 ) -> None:
     se.put(id="caster1", text=json.dumps({"ops": _CASTER_OPS}))
-    ref_id = _ref_id(store, "se", "caster1")
+    ref_id = _ref_id(store, "caster1")
     se.edit(
         id="caster1",
         ops=[
@@ -166,14 +166,14 @@ def test_se_restore_revision_brings_back_rev_n_and_records_itself(
         ops=[{"op": "add_block", "name": "only", "envelope": "box:w0.01d0.01h0.01"}],
     )
     assert _block_set(store, ref_id) == {"only"}
-    wiped_rev = len(history.list_revisions(store, ref_id))
+    wiped_rev = len(host_of(store).history.list_revisions(ref_id))
 
     restore = [{"op": "restore_revision", "rev": 2}]
     out = se.edit(id="caster1", ops=restore)
 
     assert "restored to rev 2" in out.body
     assert _block_set(store, ref_id) == {"fork", "hub", "cap"}
-    revs = history.list_revisions(store, ref_id)
+    revs = host_of(store).history.list_revisions(ref_id)
     assert len(revs) == wiped_rev + 1
     assert revs[-1].ops == restore
     assert revs[-1].rev == wiped_rev + 1

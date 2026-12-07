@@ -21,6 +21,7 @@ from precis.handlers.todo import TodoHandler
 from precis.quest import roadmap_tick as rt
 from precis.quest.dossier import dossier_ref_id
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from tests._quest_roadmap import KEY, _qid, make_root, make_rung
 
 #: AC1 — the four materials-only prompt tokens (mirrors
@@ -211,7 +212,7 @@ class TestDemandRole:
                 }
             ),
         )
-        se_ref = store.get_ref(kind="se", id="hexfold-valve")
+        se_ref = host_of(store).designs.find("hexfold-valve")
         assert se_ref is not None
         store.add_link(src_ref_id=se_ref.id, dst_ref_id=root, relation="serves")
 
@@ -240,7 +241,7 @@ class TestDemandRole:
             id="hexfold-valve",
             text=json.dumps({"ops": [{"op": "add_block", "name": "port"}]}),
         )
-        se_ref = store.get_ref(kind="se", id="hexfold-valve")
+        se_ref = host_of(store).designs.find("hexfold-valve")
         store.add_link(src_ref_id=se_ref.id, dst_ref_id=root, relation="serves")
 
         class NoSeHub(Hub):

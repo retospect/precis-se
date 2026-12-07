@@ -94,8 +94,12 @@ def filled(store: Any) -> dict[str, int]:
         ops=[{"op": "add_block", "name": "fork"}],
         checkpoint_id=checkpoint.id,
     )
-    history.mint_envelope_revision(store, caster, reason="the hub grew", block_uid=uid)
-    history.record_branch(store, ids["unsorted"], reason="a try", parent_ref_id=caster)
+    host_of(store).history.mint_envelope_revision(
+        caster, reason="the hub grew", block_uid=uid
+    )
+    host_of(store).history.record_branch(
+        ids["unsorted"], reason="a try", parent_ref_id=caster
+    )
     with store.pool.connection() as conn:
         conn.execute(
             "INSERT INTO design_scenario_link (ref_id, scenario_id) "
@@ -227,6 +231,7 @@ def _same_rows(one: list[Any], other: list[Any]) -> bool:
 # ── a. the document store answers as the SQL store does ──────────────────
 
 
+@pytest.mark.sql_designs
 @pytest.mark.parametrize("place", ["memory", "directory"])
 def test_the_documents_answer_as_the_database_does(
     store: Any, filled: dict[str, int], tmp_path: Path, place: str
@@ -261,6 +266,7 @@ def test_the_documents_answer_as_the_database_does(
     assert want["hairpin", True] == filled["hairpin"]
 
 
+@pytest.mark.sql_designs
 def test_what_the_export_counts(store: Any, filled: dict[str, int]) -> None:
     documents = MemoryStore()
     done = export(store, documents)
@@ -286,6 +292,7 @@ def test_what_the_export_counts(store: Any, filled: dict[str, int]) -> None:
     )
 
 
+@pytest.mark.sql_designs
 def test_where_the_documents_of_a_design_are(
     store: Any, filled: dict[str, int]
 ) -> None:
@@ -345,6 +352,7 @@ def test_the_tables_are_those_of_the_schema(store: Any) -> None:
     assert len({table.name for table in TABLES}) == len(TABLES)
 
 
+@pytest.mark.sql_designs
 def test_every_row_is_in_the_archive_of_one_design(
     store: Any, filled: dict[str, int]
 ) -> None:
@@ -372,6 +380,7 @@ def test_every_row_is_in_the_archive_of_one_design(
     assert {row["ref_id"] for row in blocks} == set(_designs(filled).values())
 
 
+@pytest.mark.sql_designs
 def test_what_a_design_names_is_in_its_archive(
     store: Any, filled: dict[str, int]
 ) -> None:
@@ -406,6 +415,7 @@ def test_what_a_design_names_is_in_its_archive(
     assert f"{rows}/design_branches.json" not in documents.names()
 
 
+@pytest.mark.sql_designs
 def test_the_record_of_a_design_is_in_its_archive(
     store: Any, filled: dict[str, int]
 ) -> None:
@@ -464,6 +474,7 @@ def test_the_record_of_a_design_is_in_its_archive(
     assert "blob" not in by_ord[9000]
 
 
+@pytest.mark.sql_designs
 def test_the_catalogue_is_exported_whole(store: Any, filled: dict[str, int]) -> None:
     with store.pool.connection() as conn:
         conn.execute(
@@ -483,6 +494,7 @@ def test_the_catalogue_is_exported_whole(store: Any, filled: dict[str, int]) -> 
 # ── c. the document store goes on from the export ────────────────────────
 
 
+@pytest.mark.sql_designs
 def test_a_document_store_goes_on_from_the_export(
     store: Any, filled: dict[str, int], tmp_path: Path
 ) -> None:
@@ -520,6 +532,7 @@ def test_a_document_store_goes_on_from_the_export(
     )
 
 
+@pytest.mark.sql_designs
 def test_an_export_goes_to_a_place_without_designs(
     store: Any, filled: dict[str, int]
 ) -> None:
@@ -529,6 +542,7 @@ def test_an_export_goes_to_a_place_without_designs(
         export(store, documents)
 
 
+@pytest.mark.sql_designs
 def test_the_designs_do_not_go_where_the_rest_of_the_export_is(
     store: Any, filled: dict[str, int]
 ) -> None:
@@ -551,6 +565,7 @@ def test_the_designs_do_not_go_where_the_rest_of_the_export_is(
     assert "archive/export.json" in documents.names()
 
 
+@pytest.mark.sql_designs
 def test_an_export_that_did_not_finish_is_no_store_of_designs(
     store: Any, filled: dict[str, int]
 ) -> None:
@@ -582,6 +597,7 @@ def test_an_export_that_did_not_finish_is_no_store_of_designs(
     assert kept.read_json("other/notes.json") == {"not": "a design"}
 
 
+@pytest.mark.sql_designs
 def test_without_a_place_nothing_is_written_and_the_report_is_the_same(
     store: Any, filled: dict[str, int]
 ) -> None:
@@ -602,6 +618,7 @@ def test_without_a_place_nothing_is_written_and_the_report_is_the_same(
     assert dry.left_out == wet.left_out == ()
 
 
+@pytest.mark.sql_designs
 def test_the_export_writes_nothing_into_the_database(
     store: Any, filled: dict[str, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -678,6 +695,7 @@ def test_the_export_writes_nothing_into_the_database(
 # ── d. what is not copied is named ───────────────────────────────────────
 
 
+@pytest.mark.sql_designs
 def test_a_table_the_export_does_not_know_is_named(
     store: Any, filled: dict[str, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -688,6 +706,7 @@ def test_a_table_the_export_does_not_know_is_named(
     assert not done.complete
 
 
+@pytest.mark.sql_designs
 def test_rows_that_hang_on_no_se_design_are_named(
     store: Any, filled: dict[str, int]
 ) -> None:
@@ -703,6 +722,7 @@ def test_rows_that_hang_on_no_se_design_are_named(
     )
 
 
+@pytest.mark.sql_designs
 def test_a_design_whose_tree_cannot_be_read_is_exported_and_named(
     store: Any, filled: dict[str, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -728,6 +748,7 @@ def test_a_design_whose_tree_cannot_be_read_is_exported_and_named(
     assert (done.designs, done.live) == (6, 4)
 
 
+@pytest.mark.sql_designs
 def test_what_stays_with_precis_mcp_is_counted(
     store: Any, filled: dict[str, int]
 ) -> None:
@@ -755,6 +776,7 @@ def test_what_stays_with_precis_mcp_is_counted(
     assert ("refs", "ref_id") not in pointing
 
 
+@pytest.mark.sql_designs
 def test_a_design_is_not_left_out_for_its_name(store: Any) -> None:
     """The SQL store takes any text for a slug. A slug that cannot name a
     folder is changed, and the design says what it was."""
@@ -804,6 +826,7 @@ def _args(dsn: str, **given: Any) -> argparse.Namespace:
     )
 
 
+@pytest.mark.sql_designs
 def test_the_command_writes_the_designs_and_reports(
     store: Any, filled: dict[str, int], tmp_path: Path, capsys: pytest.CaptureFixture
 ) -> None:
@@ -818,6 +841,7 @@ def test_the_command_writes_the_designs_and_reports(
     assert len(loaded(DirectoryStore(root)).designs.newest(limit=50)) == 4
 
 
+@pytest.mark.sql_designs
 def test_the_command_reads_and_writes_nothing_when_asked(
     store: Any, filled: dict[str, int], tmp_path: Path, capsys: pytest.CaptureFixture
 ) -> None:
@@ -829,6 +853,7 @@ def test_the_command_reads_and_writes_nothing_when_asked(
         se_cli.run(_args(store.dsn))
 
 
+@pytest.mark.sql_designs
 def test_the_command_says_why_it_does_not_write_to_a_place(
     store: Any, filled: dict[str, int], tmp_path: Path
 ) -> None:
@@ -840,6 +865,7 @@ def test_the_command_says_why_it_does_not_write_to_a_place(
         se_cli.run(_args(store.dsn, root=str(tmp_path / "two"), prefix="archive"))
 
 
+@pytest.mark.sql_designs
 def test_the_command_fails_when_the_copy_is_not_complete(
     store: Any,
     filled: dict[str, int],
@@ -857,6 +883,7 @@ def test_the_command_fails_when_the_copy_is_not_complete(
     assert said.splitlines()[-1] == "  the copy is NOT complete: see above"
 
 
+@pytest.mark.sql_designs
 def test_the_session_of_the_command_cannot_write(store: Any) -> None:
     import psycopg
 
@@ -888,6 +915,7 @@ SENT_BY_THE_COMMAND = {
 }
 
 
+@pytest.mark.sql_designs
 def test_every_kind_of_statement_the_command_sends(
     store: Any,
     filled: dict[str, int],
@@ -1096,6 +1124,7 @@ def host_export(store, unlinked_scenario):
     return sql, loaded(docs, prefix=prefix), ref, branch, uid, docs
 
 
+@pytest.mark.sql_designs
 def test_exported_history_answers_as_the_database_does(host_export):
     sql, kept, ref, child, _, _ = host_export
     old = sql.history
@@ -1130,6 +1159,7 @@ def test_exported_history_answers_as_the_database_does(host_export):
     assert new.checkpoint(ref, label="next").id == -2
 
 
+@pytest.mark.sql_designs
 def test_exported_states_answer_as_the_database_does(host_export):
     sql, kept, ref, _, uid, _ = host_export
     assert kept.states.design_states(ref) == sql.states.design_states(ref)
@@ -1144,6 +1174,7 @@ def test_exported_states_answer_as_the_database_does(host_export):
     assert kept.states.get_scenario("export-unused").service_environment is None
 
 
+@pytest.mark.sql_designs
 def test_exported_traces_answer_as_the_database_does(host_export):
     sql, kept, ref, _, _, docs = host_export
     traces = kept.designs.load(ref).traces
@@ -1166,6 +1197,7 @@ def test_exported_traces_answer_as_the_database_does(host_export):
     assert (two["manifest"], two["trace"]) == ("second", None)
 
 
+@pytest.mark.sql_designs
 def test_exported_catalogue_answers_as_the_database_does(host_export):
     sql, kept, _, _, _, docs = host_export
     assert kept.hexfold.rows() == sql.hexfold.rows() == [("edge", {"b": 2})]
@@ -1182,6 +1214,7 @@ def test_exported_catalogue_answers_as_the_database_does(host_export):
     }
 
 
+@pytest.mark.sql_designs
 @pytest.mark.parametrize(
     ("prefix", "name"),
     [

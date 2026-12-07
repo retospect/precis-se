@@ -36,12 +36,12 @@ from precis.cad.vec import as_vec3
 from precis.cad.vec import pose as cad_pose
 from precis.dispatch import Hub
 from precis.store import Store
-from precis_se import persist
 from precis_se import validate as se_validate
 from precis_se.chain.layout import helix_geometry, segment_ranges, units_per_segment
 from precis_se.chain.relax import op_relax_chain
 from precis_se.chain.vocab import SEGMENT_ROLE, chain_role
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree, apply_ops
 from tests._timing import budget
 
@@ -158,7 +158,7 @@ def _chain_of(node: Any) -> dict[str, Any]:
 
 
 def _ref_id(store: Store, slug: str) -> int:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None, f"no se design {slug!r}"
     return int(ref.id)
 
@@ -313,7 +313,7 @@ def test_drc_view_is_fast_and_never_clears_two_segments(
     # Load-independent stand-in for the old ``< 5 s`` wall bound (gr493799):
     # the DRC view is slow exactly when segment<->segment pairs reach the
     # kernel clearance query (18,336 candidates), so assert none did.
-    tree = persist.load_tree(store, _ref_id(store, "rect"))
+    tree = host_of(store).designs.load(_ref_id(store, "rect"))
     segments = {
         name for name, node in tree.blocks.items() if chain_role(node) == SEGMENT_ROLE
     }

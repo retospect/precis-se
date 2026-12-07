@@ -29,8 +29,8 @@ from precis.store import Store
 from precis.utils import handle_registry
 from precis.utils.llm.admit import estimate_tokens
 from precis_se import datums as se_datums
-from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.workspace_import import import_workspace_run
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -41,7 +41,7 @@ JUNCTION = "903ec1076846da85"  # schema-2 sha8 recipe key
 
 @pytest.fixture
 def se(store: Store) -> SeHandler:
-    store.insert_ref(kind="se", slug=SLUG, title="a2 eye", meta={})
+    host_of(store).designs.create(slug=SLUG, title="a2 eye", meta={})
     job = store.insert_ref(kind="job", slug=None, title="ws run", meta={})
     res = import_workspace_run(
         store, workspace="hcol", design=SLUG, out_dir=FIXTURE, run_job=int(job.id)
@@ -69,9 +69,9 @@ def test_atom_fisheye(se: SeHandler) -> None:
 
 
 def test_pi_selector_resolves(store: Store, se: SeHandler) -> None:
-    ref = store.get_ref(kind="se", id=SLUG)
+    ref = host_of(store).designs.find(SLUG)
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     rdat = se_datums.resolve(tree, tree.blocks["p"], "pi:p#0")
     assert rdat.error is None
     assert tree.structure_pi is not None

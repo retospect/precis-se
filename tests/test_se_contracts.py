@@ -22,8 +22,9 @@ import pytest
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
-from precis_se import contracts, persist
+from precis_se import contracts
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import OpError, SeTree, apply_ops
 from precis_se.validate import contract_findings
 
@@ -44,7 +45,7 @@ def handler(hub: Hub, store: Store) -> SeHandler:
 
 
 def _ref_id(store: Store, slug: str) -> int:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
     return int(ref.id)
 
@@ -152,7 +153,7 @@ def test_contract_and_cone_survive_a_save(handler: SeHandler, store: Store) -> N
     ]
     handler.put(id="clipped", text=json.dumps({"ops": ops}))
     handler.edit(id="clipped", ops=[{"op": "add_block", "name": "label"}])
-    tree = persist.load_tree(store, _ref_id(store, "clipped"))
+    tree = host_of(store).designs.load(_ref_id(store, "clipped"))
     (c,) = tree.connects
     assert c.contract == {
         "loads": {"Fz": -40.0},

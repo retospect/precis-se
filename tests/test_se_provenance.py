@@ -18,8 +18,8 @@ import pytest
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
-from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import OpError, SeTree, apply_ops
 
 _TIE = {"tension_capacity": 100.0, "compression_capacity": 0.0}
@@ -57,7 +57,7 @@ def handler(hub: Hub, store: Store) -> SeHandler:
 
 
 def _ref_id(store: Store, slug: str) -> int:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
     return int(ref.id)
 
@@ -69,7 +69,7 @@ def test_formfind_stamps_solver_provenance_that_survives_a_resave(
     handler.edit(id="tripod", ops=[{"op": "formfind", "move": "all"}])
     # An unrelated edit re-saves every row (retire-all/reinsert-all).
     handler.edit(id="tripod", ops=[{"op": "add_block", "name": "label"}])
-    tree = persist.load_tree(store, _ref_id(store, "tripod"))
+    tree = host_of(store).designs.load(_ref_id(store, "tripod"))
     entry = tree.blocks["apex"].provenance["pose"]
     assert entry["source"] == "solver"
     assert entry["fidelity"] == "analytic"
@@ -207,14 +207,15 @@ def test_margin_audit_returns_every_number_with_a_margin_origin(
         ),
     )
     ref_id = _ref_id(store, "seat")
-    audit = persist.provenance_rows(store, ref_id=ref_id, margin_only=True)
+    audit = host_of(store).designs.provenance(ref_id=ref_id, margin_only=True)
     assert [(r["block"], r["param"]) for r in audit] == [
         ("hub", "envelope"),
         ("hub", "measure:bore"),
     ]
     # Across every design too — the audit is a store query, not a view.
     assert any(
-        r["ref_id"] == ref_id for r in persist.provenance_rows(store, margin_only=True)
+        r["ref_id"] == ref_id
+        for r in host_of(store).designs.provenance(margin_only=True)
     )
     body = handler.get(id="seat", view="provenance", args={"margin": True}).body
     assert "margin audit (2)" in body
@@ -231,7 +232,7 @@ def test_margin_audit_returns_every_number_with_a_margin_origin(
             }
         ],
     )
-    assert len(persist.provenance_rows(store, ref_id=ref_id, margin_only=True)) == 3
+    assert len(host_of(store).designs.provenance(ref_id=ref_id, margin_only=True)) == 3
     with pytest.raises(BadInput):
         handler.edit(
             id="seat",
@@ -253,5 +254,5 @@ def test_branch_copy_carries_provenance(handler: SeHandler, store: Store) -> Non
         id="tripod",
         ops=[{"op": "pin", "as": "tripod-b", "reason": "keep the solved apex"}],
     )
-    tree = persist.load_tree(store, _ref_id(store, "tripod-b"))
+    tree = host_of(store).designs.load(_ref_id(store, "tripod-b"))
     assert tree.blocks["apex"].provenance["pose"]["source"] == "solver"

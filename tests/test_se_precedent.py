@@ -20,9 +20,9 @@ import pytest
 from precis.dispatch import Hub
 from precis.handlers.rxn import RxnHandler
 from precis.store import Store
-from precis_se import persist
 from precis_se import precedent as se_precedent
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 
 
 @pytest.fixture
@@ -35,9 +35,9 @@ def _rxn(store: Store) -> RxnHandler:
 
 
 def _load(store: Store, slug: str) -> tuple[Any, int]:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(store, ref.id), ref.id
+    return host_of(store).designs.load(ref.id), ref.id
 
 
 def _rule(findings: list[Any], rule: str) -> list[Any]:

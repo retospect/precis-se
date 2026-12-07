@@ -31,6 +31,7 @@ from precis.store import Store
 from precis.tools import core as tools_core
 from precis_se import compose as se_compose
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 
 
 @pytest.fixture
@@ -106,7 +107,7 @@ def _unit(
             {"op": "declare_transitions", "block": "u", "transitions": transitions}
         )
     handler.put(id=slug, text=json.dumps({"ops": ops}))
-    design_ref = store.get_ref(kind="se", id=slug)
+    design_ref = host_of(store).designs.find(slug)
     mat_ref = store.get_ref(kind="material", id=mat)
     assert design_ref is not None and mat_ref is not None
     store.add_link(
@@ -191,7 +192,7 @@ def _link_step_angle(
     mat = f"mat-{slug}-step"
     material.put(id=mat, title=mat)
     material.put(id=mat, property="step_angle", value=rad, unit="rad")
-    design_ref = store.get_ref(kind="se", id=slug)
+    design_ref = host_of(store).designs.find(slug)
     mat_ref = store.get_ref(kind="material", id=mat)
     assert design_ref is not None and mat_ref is not None
     store.add_link(
@@ -615,7 +616,7 @@ def test_compose_conditions_selects_the_313nm_pss_row_over_a_newer_436nm_one(
             {"ops": [{"op": "add_block", "name": "u", "envelope": "sphere:r0.005"}]}
         ),
     )
-    design_ref = store.get_ref(kind="se", id="pss-cond")
+    design_ref = host_of(store).designs.find("pss-cond")
     mat_ref = store.get_ref(kind="material", id=mat)
     assert design_ref is not None and mat_ref is not None
     store.add_link(

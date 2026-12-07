@@ -48,6 +48,7 @@ from precis.structure.scene import Atom, Scene
 from precis_geom import steps, trace
 from precis_geom.mol import collapse
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.workspace_import import import_workspace_run
 from tests.workspaces._script import load_script
 
@@ -282,8 +283,8 @@ def main(out_dir, moved=False):
 
 
 def _import(store: Store, out_dir: Path) -> Any:
-    if store.get_ref(kind="se", id="relax-ws") is None:
-        store.insert_ref(kind="se", slug="relax-ws", title="relax ws", meta={})
+    if host_of(store).designs.find("relax-ws") is None:
+        host_of(store).designs.create(slug="relax-ws", title="relax ws", meta={})
     job = store.insert_ref(kind="job", slug=None, title="ws run", meta={})
     return import_workspace_run(
         store,

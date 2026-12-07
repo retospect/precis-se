@@ -44,13 +44,13 @@ from precis.handlers.structure import StructureHandler
 from precis.store import ChunkInsert, Store
 from precis.structure.cell import Cell
 from precis.structure.scene import Atom, Scene
-from precis_se import persist
 from precis_se.atomic import render as se_atomic_render
 from precis_se.atomic import validate as se_atomic_validate
 from precis_se.atomic.apply import HANDLER_LEVEL_OPS, all_op_names
 from precis_se.atomic.generators import GENERATORS
 from precis_se.atomic.generators.sp2 import VDW_MARGIN_A
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import ConnectSpec, PortSpec, SeBlock, SeTree, known_ops
 
 
@@ -378,9 +378,9 @@ def test_bind_structure_rebind_to_a_different_design_clears_stale_ports(
         ],
     )
 
-    ref = store.get_ref(kind="se", id="bind10")
+    ref = host_of(store).designs.find("bind10")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     hub = tree.blocks["hub"]
     assert (hub.bound_kind, hub.bound) == ("structure", "fragB")
     assert hub.ports["p2"].bound_design == "fragB"
@@ -420,9 +420,9 @@ def test_bind_structure_to_the_same_design_is_incremental(
             }
         ],
     )
-    ref = store.get_ref(kind="se", id="bind11")
+    ref = host_of(store).designs.find("bind11")
     assert ref is not None
-    hub = persist.load_tree(store, ref.id).blocks["hub"]
+    hub = host_of(store).designs.load(ref.id).blocks["hub"]
     assert hub.ports["p1"].bound_atom == c_label
     assert hub.ports["p2"].bound_atom == n_label
 
@@ -711,9 +711,9 @@ def test_generate_cone_end_to_end(
     assert "realization: structure:gencone-horn" in block.body
     assert "sp2-rim" in block.body
 
-    ref = store.get_ref(kind="se", id="gencone")
+    ref = host_of(store).designs.find("gencone")
     assert ref is not None
-    env = persist.load_tree(store, ref.id).blocks["horn"].envelope
+    env = host_of(store).designs.load(ref.id).blocks["horn"].envelope
     assert env is not None and env.startswith("tcone:") and "Å" not in env
 
     assert store.get_ref(kind="structure", id="gencone-horn") is not None
@@ -738,9 +738,9 @@ def test_a_generated_envelope_is_stored_as_canonical_metres(
         }
     ]
     handler.put(id="genunits", text=json.dumps({"ops": ops}))
-    ref = store.get_ref(kind="se", id="genunits")
+    ref = host_of(store).designs.find("genunits")
     assert ref is not None
-    env = persist.load_tree(store, ref.id).blocks["cage"].envelope
+    env = host_of(store).designs.load(ref.id).blocks["cage"].envelope
     assert env is not None
     assert "Å" not in env
     radius = float(env.partition(":r")[2])
@@ -759,9 +759,9 @@ def test_a_bare_metres_envelope_still_reaches_add_block_unconverted(
             {"ops": [{"op": "add_block", "name": "a", "envelope": "sphere:r3e-10"}]}
         ),
     )
-    ref = store.get_ref(kind="se", id="genunits2")
+    ref = host_of(store).designs.find("genunits2")
     assert ref is not None
-    assert persist.load_tree(store, ref.id).blocks["a"].envelope == "sphere:r3e-10"
+    assert host_of(store).designs.load(ref.id).blocks["a"].envelope == "sphere:r3e-10"
 
 
 def test_generate_duplicate_block_name_rejected(handler: SeHandler) -> None:
@@ -797,7 +797,7 @@ def test_generate_followed_by_a_failing_op_creates_no_orphan(
     with pytest.raises(BadInput):
         handler.put(id="genfail", text=json.dumps({"ops": ops}))
     assert store.get_ref(kind="structure", id="genfail-cage") is None
-    assert store.get_ref(kind="se", id="genfail") is None
+    assert host_of(store).designs.find("genfail") is None
 
 
 def test_generate_refuses_to_overwrite_an_existing_structure_design(
@@ -1761,15 +1761,15 @@ def test_literature_query_is_deterministic(lit_handler: SeHandler) -> None:
     ops = [{"op": "add_block", "name": "axle", "desc": "threading rod"}]
     lit_handler.put(id="lit4a", text=json.dumps({"ops": ops}))
     lit_handler.put(id="lit4b", text=json.dumps({"ops": ops}))
-    ref_a = lit_handler.store.get_ref(kind="se", id="lit4a")
-    ref_b = lit_handler.store.get_ref(kind="se", id="lit4b")
+    ref_a = host_of(lit_handler.store).designs.find("lit4a")
+    ref_b = host_of(lit_handler.store).designs.find("lit4b")
     assert ref_a is not None and ref_b is not None
-    tree_a = persist.load_tree(lit_handler.store, ref_a.id)
-    tree_b = persist.load_tree(lit_handler.store, ref_b.id)
+    tree_a = host_of(lit_handler.store).designs.load(ref_a.id)
+    tree_b = host_of(lit_handler.store).designs.load(ref_b.id)
     q_a = se_atomic_render.literature_query(lit_handler.store, tree_a, ref_a)
     q_b = se_atomic_render.literature_query(lit_handler.store, tree_b, ref_b)
     assert q_a == q_b
-    tree_a_again = persist.load_tree(lit_handler.store, ref_a.id)
+    tree_a_again = host_of(lit_handler.store).designs.load(ref_a.id)
     assert (
         se_atomic_render.literature_query(lit_handler.store, tree_a_again, ref_a) == q_a
     )
@@ -1864,9 +1864,9 @@ def test_literature_query_falls_back_to_the_block_names(
     lit_handler.put(
         id="lit9", text=json.dumps({"ops": [{"op": "add_block", "name": "axle"}]})
     )
-    ref = lit_handler.store.get_ref(kind="se", id="lit9")
+    ref = host_of(lit_handler.store).designs.find("lit9")
     assert ref is not None
-    tree = persist.load_tree(lit_handler.store, ref.id)
+    tree = host_of(lit_handler.store).designs.load(ref.id)
     query = se_atomic_render.literature_query(lit_handler.store, tree, ref)
     assert query.strip()
     assert "axle" in query
@@ -1910,7 +1910,7 @@ def test_add_block_dof_naming_ports_that_never_arrive_is_refused(
     with pytest.raises(BadInput, match="no such port") as exc:
         handler.put(id="dof_late2", text=json.dumps({"ops": ops}))
     assert "add_block" in str(exc.value)
-    assert store.get_ref(kind="se", id="dof_late2") is None
+    assert host_of(store).designs.find("dof_late2") is None
 
 
 def test_a_deferred_dof_check_is_skipped_when_a_later_op_undoes_it(
@@ -1949,9 +1949,9 @@ def _measured(store: Store, slug: str, block_name: str = "hub") -> dict[str, _Po
     """Every port's pose slot as persisted — reloaded from the store, so
     these pin what survived ``save_tree``, not what the in-memory tree
     happened to hold."""
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    node = persist.load_tree(store, ref.id).blocks[block_name]
+    node = host_of(store).designs.load(ref.id).blocks[block_name]
     return {
         name: (port.pose, port.pose_source, port.rot)
         for name, port in node.ports.items()
@@ -2561,9 +2561,9 @@ def test_axis_phase_atom_labels_persist_across_a_second_save(
     handler.put(id="framebind11", text=json.dumps({"ops": ops}))
     handler.edit(id="framebind11", ops=[{"op": "add_block", "name": "unrelated"}])
 
-    ref = store.get_ref(kind="se", id="framebind11")
+    ref = host_of(store).designs.find("framebind11")
     assert ref is not None
-    hub = persist.load_tree(store, ref.id).blocks["hub"]
+    hub = host_of(store).designs.load(ref.id).blocks["hub"]
     assert hub.ports["p1"].axis_atom == axis_atom
     assert hub.ports["p1"].phase_atom == phase_atom
     assert hub.ports["p1"].bound_atom == atom
@@ -2633,9 +2633,9 @@ def test_bind_fills_rot_when_only_pose_is_declared(
     assert "port rot measured (source='bound')" in resp.body
     assert "port_rot_mismatch" not in resp.body
 
-    ref = store.get_ref(kind="se", id="framebind13")
+    ref = host_of(store).designs.find("framebind13")
     assert ref is not None
-    port = persist.load_tree(store, ref.id).blocks["hub"].ports["p1"]
+    port = host_of(store).designs.load(ref.id).blocks["hub"].ports["p1"]
     assert port.pose_source == "declared"
     assert port.rot_source == "bound"
     assert port.rot == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
@@ -2664,9 +2664,9 @@ def test_set_port_pose_rot_only_flips_rot_source_and_a_rebind_compares(
         },
     ]
     handler.put(id="framebind14", text=json.dumps({"ops": ops}))
-    ref = store.get_ref(kind="se", id="framebind14")
+    ref = host_of(store).designs.find("framebind14")
     assert ref is not None
-    port = persist.load_tree(store, ref.id).blocks["hub"].ports["p1"]
+    port = host_of(store).designs.load(ref.id).blocks["hub"].ports["p1"]
     assert (port.pose_source, port.rot_source) == ("bound", "bound")
 
     handler.edit(
@@ -2680,7 +2680,7 @@ def test_set_port_pose_rot_only_flips_rot_source_and_a_rebind_compares(
             }
         ],
     )
-    port = persist.load_tree(store, ref.id).blocks["hub"].ports["p1"]
+    port = host_of(store).designs.load(ref.id).blocks["hub"].ports["p1"]
     assert port.pose_source == "bound"  # unchanged — only rot was declared
     assert port.rot_source == "declared"
     assert port.rot == pytest.approx([0.0, 0.5, 0.0], abs=1e-12)
@@ -2704,7 +2704,7 @@ def test_set_port_pose_rot_only_flips_rot_source_and_a_rebind_compares(
     )
     assert "⚠ port_rot_mismatch: hub.p1" in resp.body
     assert "port rot measured" not in resp.body
-    port = persist.load_tree(store, ref.id).blocks["hub"].ports["p1"]
+    port = host_of(store).designs.load(ref.id).blocks["hub"].ports["p1"]
     assert port.rot_source == "declared"
     assert port.rot == pytest.approx([0.0, 0.5, 0.0], abs=1e-12)
 
@@ -2729,9 +2729,9 @@ def test_rot_source_persists_across_a_second_save(
     ]
     handler.put(id="framebind15", text=json.dumps({"ops": ops}))
     handler.edit(id="framebind15", ops=[{"op": "add_block", "name": "unrelated"}])
-    ref = store.get_ref(kind="se", id="framebind15")
+    ref = host_of(store).designs.find("framebind15")
     assert ref is not None
-    port = persist.load_tree(store, ref.id).blocks["hub"].ports["p1"]
+    port = host_of(store).designs.load(ref.id).blocks["hub"].ports["p1"]
     assert port.rot_source == "bound"
 
 
@@ -2774,9 +2774,9 @@ def _two_posed_blocks(
 
 
 def _clash_findings(handler: SeHandler, slug: str) -> list[Any]:
-    ref = handler.store.get_ref(kind="se", id=slug)
+    ref = host_of(handler.store).designs.find(slug)
     assert ref is not None
-    tree = persist.load_tree(handler.store, ref.id)
+    tree = host_of(handler.store).designs.load(ref.id)
     return [
         f for f in handler._validate_findings(tree, ref.id) if f.rule == "atom_clash"
     ]

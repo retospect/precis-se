@@ -15,6 +15,8 @@ from precis.structure.cell import Cell
 from precis.structure.completion import se_completion_envelope
 from precis.structure.completion_codec import loads_wire
 from precis.structure.scene import Atom, Bond, Scene
+from precis_se.host import host_of
+from precis_se.ops import SeBlock, SeTree
 from tests._structure_completion_fixtures import validate
 
 
@@ -32,21 +34,28 @@ def save_pair(store: Store) -> Any:
     )[0]
 
 
+def _save_design(store: Store, slug: str, title: str, *blocks: SeBlock) -> int:
+    designs = host_of(store).designs
+    record = designs.create(slug=slug, title=title, meta={})
+    tree = SeTree(blocks={block.name: block for block in blocks})
+    designs.save(ref_id=record.id, tree=tree, card_text=title)
+    return record.id
+
+
 def test_se_database_snapshot_and_handler_include_dangling_block(
     store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from precis_se import persist
-    from precis_se.completion import se_completion_snapshot
     from precis_se.handler import SeHandler
 
     ref = save_pair(store)
-    design = store.insert_ref(kind="se", slug="completion-se", title="SE completion")
-    with store.pool.connection() as conn:
-        conn.execute(
-            "INSERT INTO se_blocks(ref_id,uid,name,bound_kind,bound_design) VALUES (%s,1,'bound','structure','completion-read'),(%s,2,'missing','structure','absent')",
-            (design.id, design.id),
-        )
-    captured = se_completion_snapshot(store, design.id)
+    ref_id = _save_design(
+        store,
+        "completion-se",
+        "SE completion",
+        SeBlock(name="bound", uid=1, bound_kind="structure", bound="completion-read"),
+        SeBlock(name="missing", uid=2, bound_kind="structure", bound="absent"),
+    )
+    captured = host_of(store).designs.completion_snapshot(ref_id)
     assert captured is not None and captured["complete_inventory"]
     assert len(captured["blocks"]) == 2
     assert captured["blocks"][0]["resolved_structure_id"] == ref.id
@@ -59,22 +68,22 @@ def test_se_database_snapshot_and_handler_include_dangling_block(
     def forbidden(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("completion view must not hydrate a live blocktree")
 
-    monkeypatch.setattr(persist, "load_tree", forbidden)
+    monkeypatch.setattr(type(host_of(store).designs), "load", forbidden)
     handler = SeHandler(hub=Hub(store=store))
     assert (
-        loads_wire(handler.get(id=design.id, view="completion").body)["counts"][
+        loads_wire(handler.get(id=ref_id, view="completion").body)["counts"][
             "all_blocks"
         ]
         == 2
     )
     assert (
         "Submission enabled: false"
-        in handler.get(id=design.id, view="completion_digest").body
+        in handler.get(id=ref_id, view="completion_digest").body
     )
     with pytest.raises(BadInput):
         handler.get(view="completion")
     with pytest.raises(BadInput):
-        handler.get(id=design.id, view="completion", args={"state": {}})
+        handler.get(id=ref_id, view="completion", args={"state": {}})
 
 
 @pytest.mark.parametrize(
@@ -93,16 +102,13 @@ def test_se_database_snapshot_and_handler_include_dangling_block(
 def test_se_reader_requires_positive_non_atomistic_kind(
     store: Store, kind: str | None, design: str | None, mode: str | None, expected: str
 ) -> None:
-    from precis_se.completion import se_completion_snapshot
-
-    owner = store.insert_ref(kind="se", slug="completion-kind-se", title="Kinds")
-    with store.pool.connection() as conn:
-        conn.execute(
-            "INSERT INTO se_blocks(ref_id,uid,name,bound_kind,bound_design,mode) "
-            "VALUES (%s,1,'block',%s,%s,%s)",
-            (owner.id, kind, design, mode),
-        )
-    captured = se_completion_snapshot(store, owner.id)
+    ref_id = _save_design(
+        store,
+        "completion-kind-se",
+        "Kinds",
+        SeBlock(name="block", uid=1, bound_kind=kind, bound=design, mode=mode),
+    )
+    captured = host_of(store).designs.completion_snapshot(ref_id)
     assert captured is not None
     assert captured["blocks"][0]["applicability"] == expected
     out = se_completion_envelope(captured)
@@ -113,18 +119,16 @@ def test_se_reader_requires_positive_non_atomistic_kind(
 
 
 def test_unbound_block_prevents_finished_mixed_se_inventory(store: Store) -> None:
-    from precis_se.completion import se_completion_snapshot
-
     save_pair(store)
-    owner = store.insert_ref(kind="se", slug="completion-mixed-se", title="Mixed")
-    with store.pool.connection() as conn:
-        conn.execute(
-            "INSERT INTO se_blocks(ref_id,uid,name,bound_kind,bound_design) VALUES "
-            "(%s,1,'atoms','structure','completion-read'),"
-            "(%s,2,'solid','cad','declared-cad'),(%s,3,'unspecified',NULL,NULL)",
-            (owner.id, owner.id, owner.id),
-        )
-    captured = se_completion_snapshot(store, owner.id)
+    ref_id = _save_design(
+        store,
+        "completion-mixed-se",
+        "Mixed",
+        SeBlock(name="atoms", uid=1, bound_kind="structure", bound="completion-read"),
+        SeBlock(name="solid", uid=2, bound_kind="cad", bound="declared-cad"),
+        SeBlock(name="unspecified", uid=3),
+    )
+    captured = host_of(store).designs.completion_snapshot(ref_id)
     assert captured is not None
     # Isolate applicability aggregation from the zero-trusted-producer reader:
     # a qualified atomistic result is supplied by the test, never by legacy DB JSON.
@@ -141,6 +145,7 @@ def test_unbound_block_prevents_finished_mixed_se_inventory(store: Store) -> Non
     assert se_completion_envelope(captured)["all_atomistic_blocks_finished"]
 
 
+@pytest.mark.sql_designs
 def test_se_binding_and_geometry_race_uses_one_captured_statement(store: Store) -> None:
     from collections.abc import Iterator
     from contextlib import contextmanager

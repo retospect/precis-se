@@ -36,6 +36,7 @@ from precis_se.measures import MeasureSpec
 from precis_se.ops import ConnectSpec, SeBlock, SeTree, apply_ops
 from precis_se.properties import COMPUTERS
 from precis_se.validate import ValidationIssue
+from tests.test_flatpack_se import FlatpackHost
 
 
 @pytest.fixture
@@ -336,11 +337,9 @@ def test_flatpack_shelf_sag_carries_metres() -> None:
         "shelf_load_n": 200,
         "cutter_d": 3.175,
     }
-    ref = SimpleNamespace(meta={"flatpack": params})
-    stub = SimpleNamespace(get_ref=lambda *, kind, id, **kw: ref)
     (f,) = [
         f
-        for f in flatpack_checks.findings(cast(Any, stub), SeTree(), 1)
+        for f in flatpack_checks.findings(FlatpackHost(params), SeTree(), 1)
         if f.rule == "flatpack_shelf_sag"
     ]
     assert f.measured == pytest.approx(5.189e-3, rel=1e-3)

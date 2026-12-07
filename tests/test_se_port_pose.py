@@ -40,8 +40,8 @@ from precis.design import states as design_states
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
-from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree
 from precis_se.tree_views import _pose_sweep_combo, _snapshot_sweep_domain
 
@@ -52,9 +52,9 @@ def handler(hub: Hub, store: Store) -> SeHandler:
 
 
 def _tree(store: Store, slug: str) -> SeTree:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(store, ref.id)
+    return host_of(store).designs.load(ref.id)
 
 
 def _put(handler: SeHandler, slug: str, ops: list[dict[str, Any]]) -> None:

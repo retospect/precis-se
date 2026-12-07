@@ -21,8 +21,8 @@ from precis.dispatch import Hub
 from precis.store import Store
 from precis.store.types import ChunkInsert
 from precis_se import datums as se_datums
-from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.workspace_import import import_workspace_run
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -34,7 +34,7 @@ JUNCTION1 = "1b7377e82e6689d6"
 
 
 def _design(store: Store, slug: str = "ws-trace") -> int:
-    ref = store.insert_ref(kind="se", slug=slug, title="ws trace", meta={})
+    ref = host_of(store).designs.create(slug=slug, title="ws trace", meta={})
     return int(ref.id)
 
 
@@ -89,9 +89,9 @@ def test_lca_two_strips_is_layout(se: SeHandler) -> None:
 
 
 def test_frame_selector_holds_made_count(store: Store, se: SeHandler) -> None:
-    ref = store.get_ref(kind="se", id="ws-trace")
+    ref = host_of(store).designs.find("ws-trace")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     rdat = se_datums.resolve(tree, "p", f"frame:{STRIP1}")
     assert rdat.error is None
     assert sorted(rdat.atoms) == [0, 1, 2, 3]
@@ -109,9 +109,9 @@ def test_frame_selector_holds_made_count(store: Store, se: SeHandler) -> None:
 
 
 def test_frame_selector_modifiers(store: Store, se: SeHandler) -> None:
-    ref = store.get_ref(kind="se", id="ws-trace")
+    ref = host_of(store).designs.find("ws-trace")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     assert sorted(se_datums.resolve(tree, "p", f"frame:{LAYOUT}!").atoms) == []
     assert sorted(se_datums.resolve(tree, "p", f"frame:{LAYOUT}/rest").atoms) == list(
         range(10)
@@ -201,9 +201,9 @@ def test_frame_card_lists_probe_records_under_the_frame() -> None:
 
 
 def _add_stale_measure(store: Store, se: SeHandler, slug: str) -> None:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     from precis_se.ops import apply_ops
 
     apply_ops(
@@ -217,7 +217,7 @@ def _add_stale_measure(store: Store, se: SeHandler, slug: str) -> None:
             }
         ],
     )
-    persist.save_tree(store, ref_id=ref.id, tree=tree, card_text=slug)
+    host_of(store).designs.save(ref_id=ref.id, tree=tree, card_text=slug)
 
 
 def test_finding_row_carries_script_line(store: Store, se: SeHandler) -> None:
@@ -281,9 +281,9 @@ def test_six_frame_trace_under_token_budget(store: Store, se: SeHandler) -> None
     from precis.utils.llm.admit import estimate_tokens
     from precis_se.traceview import Trace
 
-    ref = store.get_ref(kind="se", id="ws-trace")
+    ref = host_of(store).designs.find("ws-trace")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     assert tree.structures is not None and tree.traces is not None
     bs = tree.structures("ws-trace-p")
     assert bs is not None
@@ -299,7 +299,7 @@ def test_six_frame_trace_under_token_budget(store: Store, se: SeHandler) -> None
 
 
 def test_no_trace_is_a_clean_answer(store: Store) -> None:
-    store.insert_ref(kind="se", slug="plain", title="plain", meta={})
+    host_of(store).designs.create(slug="plain", title="plain", meta={})
     se = SeHandler(hub=Hub(store=store))
     body = se.get(id="plain", view="trace").body
     assert "no construction trace" in body
@@ -451,9 +451,9 @@ def test_macro_atom_ask_stays_structure_bound(store: Store, tmp_path: Path) -> N
 
 
 def test_pocket_over_frame_holds_made_count(store: Store, se: SeHandler) -> None:
-    ref = store.get_ref(kind="se", id="ws-trace")
+    ref = host_of(store).designs.find("ws-trace")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     from precis_se.ops import apply_ops
 
     apply_ops(
@@ -467,12 +467,12 @@ def test_pocket_over_frame_holds_made_count(store: Store, se: SeHandler) -> None
             }
         ],
     )
-    persist.save_tree(store, ref_id=ref.id, tree=tree, card_text="ws trace")
+    host_of(store).designs.save(ref_id=ref.id, tree=tree, card_text="ws trace")
     body = se.get(id="ws-trace", view="pockets").body
     assert "strip_pocket" in body
     assert f"frame:{STRIP1}" in body
     # The pocket's region resolves to exactly the frame's made count.
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     rdat = se_datums.resolve(tree, "p", f"frame:{STRIP1}")
     assert rdat.error is None
     assert tree.structures is not None and tree.traces is not None

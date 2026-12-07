@@ -58,6 +58,8 @@ Env:
   PRECIS_PCB_DIR=<path>     a precis-pcb checkout, installed as well; the
         tests that need precis-pcb skip without it.
   PRECIS_TEST_NPROC=<n>     xdist workers when no -nN is passed (default 6).
+  PRECIS_SE_DESIGNS=<sql|documents>  where se keeps its designs in the run
+        (default sql); passed into the container.
   PRECIS_TEST_KEEP_DB=1     keep the test database up after the run (the next
         run starts faster). Without it the compose project is removed at
         exit, unless another run of this checkout is still going.
@@ -235,6 +237,11 @@ if [[ "$FAST" == 1 ]]; then
     RUN_ARGS+=(-m "not db and not slow")
 fi
 
+SE_ENV=()
+if [[ -n "${PRECIS_SE_DESIGNS:-}" ]]; then
+    SE_ENV=(-e "PRECIS_SE_DESIGNS=${PRECIS_SE_DESIGNS}")
+fi
+
 PCB_MOUNT=()
 if [[ -n "$PCB_DIR" ]]; then
     PCB_MOUNT=(-v "${PCB_DIR}:/pcb:ro")
@@ -274,6 +281,7 @@ compose run --rm --no-deps -T \
     -e PRECIS_TEST_ROOT=/plugin \
     "${THREAD_CAP_ENV[@]}" \
     "${DB_ENV[@]+"${DB_ENV[@]}"}" \
+    "${SE_ENV[@]+"${SE_ENV[@]}"}" \
     -v "${MCP_DIR}:/app:ro" \
     -v "${REPO}:/plugin" \
     "${PCB_MOUNT[@]+"${PCB_MOUNT[@]}"}" \

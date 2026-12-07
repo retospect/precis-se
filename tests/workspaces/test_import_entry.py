@@ -95,9 +95,9 @@ def test_edit_op_imports_run_and_files(store: Store) -> None:
     assert "2 block(s) written" in resp.body
     assert "+main.py" in resp.body and "+lib/util.py" in resp.body
 
-    se_ref = store.get_ref(kind="se", id="ws-op")
+    se_ref = host_of(store).designs.find("ws-op")
     assert se_ref is not None
-    tree = persist.load_tree(store, se_ref.id)
+    tree = host_of(store).designs.load(se_ref.id)
     assert {"p", "plate", "pin"} <= set(tree.blocks)
     assert (se_ref.meta or {}).get("workspaces", {}).get("hcol-op")
 
@@ -112,7 +112,7 @@ def test_edit_op_imports_run_and_files(store: Store) -> None:
         "generated"
     ]
     assert generated["trace"] == {"run_job": None, "root": root}
-    assert persist._read_ws_trace(store, se_ref.id, "op") is not None
+    assert tree.traces({"root": "op"}) is not None
 
     # The folder ref + plaintext children, part-of the design.
     assert set(_file_paths(store)) == {"main.py", "lib/util.py"}
@@ -149,15 +149,15 @@ def test_foreign_blocks_refused_and_fork_is_the_escape(store: Store) -> None:
         se.edit(id="ws-op", ops=[_op()])
     assert "hand_made" in str(exc.value)
     assert "fork" in str(exc.value)
-    se_ref = store.get_ref(kind="se", id="ws-op")
+    se_ref = host_of(store).designs.find("ws-op")
     assert se_ref is not None
-    assert set(persist.load_tree(store, se_ref.id).blocks) == {"hand_made"}
+    assert set(host_of(store).designs.load(se_ref.id).blocks) == {"hand_made"}
 
     resp = se.edit(id="ws-op", ops=[_op(target="fork")])
     assert "ws-op--hcol-op" in resp.body
-    fork_ref = store.get_ref(kind="se", id="ws-op--hcol-op")
+    fork_ref = host_of(store).designs.find("ws-op--hcol-op")
     assert fork_ref is not None
-    fork_tree = persist.load_tree(store, fork_ref.id)
+    fork_tree = host_of(store).designs.load(fork_ref.id)
     assert {"hand_made", "p", "plate", "pin"} <= set(fork_tree.blocks)
 
 
@@ -202,7 +202,7 @@ def test_failed_fork_link_keeps_origin_and_imported_tree(store, monkeypatch):
         "path": "designs/ws-op/design.json",
         "revision": None,
     }
-    assert {"p", "plate", "pin"} <= set(persist.load_tree(store, fork.id).blocks)
+    assert {"p", "plate", "pin"} <= set(host_of(store).designs.load(fork.id).blocks)
     assert not host_of(store).links.of(fork.id, relation="derived-from")
 
 
@@ -539,9 +539,9 @@ def test_files_py_must_compile(store: Store) -> None:
     assert exc.value.next
     # the refusal precedes any write — no folder, no blocks
     assert _file_paths(store) == {}
-    se_ref = store.get_ref(kind="se", id="ws-op")
+    se_ref = host_of(store).designs.find("ws-op")
     assert se_ref is not None
-    assert persist.load_tree(store, se_ref.id).blocks == {}
+    assert host_of(store).designs.load(se_ref.id).blocks == {}
 
 
 def test_files_py_null_byte_refuses(store: Store) -> None:
@@ -559,9 +559,9 @@ def test_files_py_null_byte_refuses(store: Store) -> None:
     assert "main.py" in msg and "does not compile" in msg
     assert exc.value.next
     assert _file_paths(store) == {}
-    se_ref = store.get_ref(kind="se", id="ws-op")
+    se_ref = host_of(store).designs.find("ws-op")
     assert se_ref is not None
-    assert persist.load_tree(store, se_ref.id).blocks == {}
+    assert host_of(store).designs.load(se_ref.id).blocks == {}
 
 
 def test_files_ref_lint_flags_unresolved_handles(store: Store) -> None:
@@ -677,7 +677,7 @@ def test_second_workspace_into_same_design_refused(store: Store) -> None:
     se.edit(id="ws-op", ops=[_op()])
     with pytest.raises(BadInput, match="did not make"):
         se.edit(id="ws-op", ops=[_op(workspace="other-ws")])
-    se_ref = store.get_ref(kind="se", id="ws-op")
+    se_ref = host_of(store).designs.find("ws-op")
     assert se_ref is not None
     assert "other-ws" not in ((se_ref.meta or {}).get("workspaces") or {})
 
@@ -795,9 +795,9 @@ def test_example_hexfold_script_imports_via_the_op(
     )
     assert "1 block(s) written" in resp.body
     assert "+main.py" in resp.body
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    assert set(persist.load_tree(store, ref.id).blocks) == {name}
+    assert set(host_of(store).designs.load(ref.id).blocks) == {name}
     main = store.get_ref(kind="plaintext", id=f"ws-hexfold-{name}--main-py")
     assert main is not None
 
@@ -839,7 +839,7 @@ def _stage_tree(store: Store, staging: Path, design: str, data: bytes) -> str:
     """Write what ``POST /files/upload_tree`` leaves behind; return the
     sha256 it answers."""
     sha = hashlib.sha256(data).hexdigest()
-    ref = store.get_ref(kind="se", id=design)
+    ref = host_of(store).designs.find(design)
     assert ref is not None
     (staging / pdf_upload.staged_tree_name(int(ref.id), sha)).write_bytes(data)
     return sha
@@ -939,9 +939,9 @@ def test_staged_tar_imports(store: Store, staging_dir: Path) -> None:
     assert "2 block(s) written" in resp.body
     assert "sha256 verified:" in resp.body
     assert "+main.py" in resp.body
-    se_ref = store.get_ref(kind="se", id="ws-op")
+    se_ref = host_of(store).designs.find("ws-op")
     assert se_ref is not None
-    assert {"p", "plate", "pin"} <= set(persist.load_tree(store, se_ref.id).blocks)
+    assert {"p", "plate", "pin"} <= set(host_of(store).designs.load(se_ref.id).blocks)
 
 
 def test_staged_dry_run_writes_nothing(store: Store, staging_dir: Path) -> None:
@@ -950,9 +950,9 @@ def test_staged_dry_run_writes_nothing(store: Store, staging_dir: Path) -> None:
     sha = _stage_tree(store, staging_dir, "ws-op", _tar_bytes(_run_dict()))
     resp = se.edit(id="ws-op", ops=[_staged_op(staged=sha, dry_run=True)])
     assert "DRY RUN" in resp.body
-    se_ref = store.get_ref(kind="se", id="ws-op")
+    se_ref = host_of(store).designs.find("ws-op")
     assert se_ref is not None
-    assert persist.load_tree(store, se_ref.id).blocks == {}
+    assert host_of(store).designs.load(se_ref.id).blocks == {}
 
 
 def test_staged_and_run_are_exclusive(store: Store, staging_dir: Path) -> None:
@@ -989,7 +989,7 @@ def test_staged_tree_bound_to_its_design(store: Store, staging_dir: Path) -> Non
     se.put(id="ws-other", text="{}")
     data = _tar_bytes(_run_dict())
     sha = hashlib.sha256(data).hexdigest()
-    other = store.get_ref(kind="se", id="ws-other")
+    other = host_of(store).designs.find("ws-other")
     assert other is not None
     (staging_dir / pdf_upload.staged_tree_name(int(other.id), sha)).write_bytes(data)
     with pytest.raises(BadInput, match="no staged tree"):
@@ -1029,9 +1029,9 @@ def test_staged_traversal_member_refused(store: Store, staging_dir: Path) -> Non
     sha = _stage_tree(store, staging_dir, "ws-op", buf.getvalue())
     with pytest.raises(BadInput, match="not a clean relative path"):
         se.edit(id="ws-op", ops=[_staged_op(staged=sha)])
-    se_ref = store.get_ref(kind="se", id="ws-op")
+    se_ref = host_of(store).designs.find("ws-op")
     assert se_ref is not None
-    assert persist.load_tree(store, se_ref.id).blocks == {}
+    assert host_of(store).designs.load(se_ref.id).blocks == {}
 
 
 def test_staged_link_member_refused(store: Store, staging_dir: Path) -> None:
@@ -1137,7 +1137,7 @@ def test_upload_link_mints_the_url(store: Store, staging_dir: Path) -> None:
     se = _se(store)
     _design(se)
     resp = se.edit(id="ws-op", ops=[{"op": "workspace_upload_link"}])
-    ref = store.get_ref(kind="se", id="ws-op")
+    ref = host_of(store).designs.find("ws-op")
     assert ref is not None
     assert f"/files/upload_tree/{int(ref.id)}?t=v1.put.upload_tree." in resp.body
     assert "single use" in resp.body

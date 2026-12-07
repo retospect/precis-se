@@ -178,6 +178,7 @@ def test_overlap_is_not_silently_assigned_and_explicit_sheet_is_valid() -> None:
     assert "sheet" in text and "0.4" in text
 
 
+@pytest.mark.usefixtures("sql_adapter")
 def test_name_alias_still_selects_block_with_deprecation_hint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -196,6 +197,7 @@ def test_name_alias_still_selects_block_with_deprecation_hint(
     assert '"name": "<name>" is a deprecated alias' in body
 
 
+@pytest.mark.usefixtures("sql_adapter")
 def test_get_dispatch_and_args_gate_are_read_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1025,7 +1027,7 @@ def test_block_inverse_survives_the_h_cap_lift() -> None:
 
 
 @pytest.fixture
-def public_get(monkeypatch: pytest.MonkeyPatch) -> Any:
+def public_get(sql_adapter, monkeypatch: pytest.MonkeyPatch) -> Any:
     """Actual registered core.get -> invocation gate -> handler -> renderer.
 
     Replace IO only; never replace the get tool, gate or handler method.

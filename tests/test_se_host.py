@@ -79,9 +79,83 @@ class Recorder:
         return operation
 
 
+def test_design_store_setting_is_read_on_access(monkeypatch):
+    store = Recorder()
+    adapter = host_of(store)
+    for setting in (None, "", "sql"):
+        if setting is None:
+            monkeypatch.delenv("PRECIS_SE_DESIGNS", raising=False)
+        else:
+            monkeypatch.setenv("PRECIS_SE_DESIGNS", setting)
+        for need in ("designs", "history", "states", "hexfold"):
+            assert isinstance(getattr(adapter, need), host_precis.NEEDS[need])
+
+    monkeypatch.setenv("PRECIS_SE_DESIGNS", "unknown")
+    for need in ("designs", "history", "states", "hexfold"):
+        with pytest.raises(BadInput, match="PRECIS_SE_DESIGNS.*sql.*documents"):
+            getattr(adapter, need)
+
+
+def test_precis_uses_the_documents_of_its_store(monkeypatch):
+    from mcp_dispatch_store import MemoryStore
+
+    from precis_se.catalogue_documents import DocumentHexfold
+    from precis_se.design_documents import DocumentDesigns
+    from precis_se.history_documents import DocumentHistory
+    from precis_se.states_documents import DocumentStates
+    from tests._things import ThingStore
+
+    store = Recorder()
+    documents = ThingStore(MemoryStore())
+    factory = Mock(return_value=documents)
+    monkeypatch.setattr(host_precis, "documents_for", None)
+    host_precis.use_documents(factory)
+    adapter = host_of(store)
+    assert adapter.documents() is documents
+    factory.assert_called_once_with(store)
+    monkeypatch.setenv("PRECIS_SE_DESIGNS", "documents")
+    for need, implementation in (
+        ("designs", DocumentDesigns),
+        ("history", DocumentHistory),
+        ("states", DocumentStates),
+        ("hexfold", DocumentHexfold),
+    ):
+        filled = getattr(adapter, need)
+        assert isinstance(filled, implementation)
+        assert filled.fills(*host_precis.NEEDS[need]._OPS)
+        assert not filled.fills("unknown")
+    record = adapter.designs.create(slug="wheel", title="Wheel", meta={})
+    assert documents.read_json("designs/wheel/design.json")["title"] == "Wheel"
+    assert documents.thing("wheel") == record.id
+    assert adapter.designs.load(record.id).field_loader == "result of field_loader"
+    assert store.calls == [("field_loader", (), {})]
+
+
+def test_precis_without_documents_still_supplies_records(monkeypatch):
+    monkeypatch.setenv("PRECIS_SE_DESIGNS", "documents")
+    monkeypatch.setattr(host_precis, "documents_for", Mock())
+    host_precis.use_documents(None)
+    adapter = host_of(Recorder())
+    assert adapter.records.get("cad", "wheel") == "result of get_ref"
+    message = (
+        "this host hands se no documents yet: precis-mcp does not fill Host.documents"
+    )
+    for operation in (
+        adapter.documents,
+        lambda: adapter.designs.find("wheel"),
+        lambda: adapter.history.list_revisions(1),
+        lambda: adapter.states.list_scenarios(),
+        lambda: adapter.hexfold.rows(),
+    ):
+        with pytest.raises(NotSetUp) as error:
+            operation()
+        assert str(error.value) == message
+
+
 # ── the interfaces and the precis-mcp host agree ─────────────────────────
 
 
+@pytest.mark.usefixtures("sql_adapter")
 def test_the_host_has_one_attribute_per_need() -> None:
     assert set(host_precis.NEEDS) == set(NEED_PROTOCOLS)
     for need in NEED_PROTOCOLS:
@@ -464,6 +538,7 @@ HANDED_ON = [
     HANDED_ON,
     ids=[f"{row[0]}.{row[1]}-{i}" for i, row in enumerate(HANDED_ON)],
 )
+@pytest.mark.usefixtures("sql_adapter")
 def test_an_operation_hands_on_what_it_was_given(
     need: str,
     operation: str,
@@ -530,6 +605,7 @@ BY_MODULE = {
 SNAPSHOT_OPERATIONS = {("history", "checkpoint"), ("history", "record_save")}
 
 
+@pytest.mark.usefixtures("sql_adapter")
 def test_snapshot_operations_read_the_stored_tree_and_pass_on_the_save(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -578,6 +654,7 @@ def test_snapshot_operations_read_the_stored_tree_and_pass_on_the_save(
 
 
 @pytest.mark.parametrize(("need", "name"), sorted(BY_MODULE - SNAPSHOT_OPERATIONS))
+@pytest.mark.usefixtures("sql_adapter")
 def test_design_module_operations_hand_on_the_store_and_arguments(
     need: str, name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -801,6 +878,7 @@ def test_handler_searches_hand_the_hubs_vector_to_the_store(
     assert store.chunks.search_chunks.call_args.kwargs["query_vec"] is vector
 
 
+@pytest.mark.usefixtures("sql_adapter")
 def test_the_tree_operations_are_persist_s_looked_up_when_called(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -937,6 +1015,7 @@ class Pooled:
 
 
 @pytest.mark.parametrize("with_job", [False, True])
+@pytest.mark.usefixtures("sql_adapter")
 def test_keep_run_writes_the_import_chunks_on_one_connection(with_job):
     from precis_geom import trace_schema
 
@@ -1011,6 +1090,7 @@ def test_the_statements_of_the_precis_host() -> None:
     )
 
 
+@pytest.mark.usefixtures("sql_adapter")
 def test_hexfold_uses_the_callers_connection_or_one_unit_of_its_own():
     class Store(Pooled):
         tx = Pooled.connection
@@ -1073,6 +1153,7 @@ def test_the_statements_a_loaded_tree_asks_by() -> None:
     )
 
 
+@pytest.mark.usefixtures("sql_adapter")
 def test_reobserve_without_the_rays_table_reads_only_the_catalog() -> None:
     from precis_se.rays import reobserve_rays
 
@@ -1163,6 +1244,7 @@ def test_structure_save_finishes_and_tags_on_its_write_connection():
     )
 
 
+@pytest.mark.sql_designs
 def test_the_statements_on_the_row_of_a_design() -> None:
     """persist.py's statements on the record of a design: what each sends
     and what it makes of the answer. Their SQL runs in the database tests

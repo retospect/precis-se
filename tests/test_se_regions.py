@@ -26,7 +26,6 @@ from precis.handlers.structure import StructureHandler
 from precis.reading.concepts import normalize_name
 from precis.store import Store
 from precis.taxonomy.nodes import slugify, taxon_card_text, validate_taxon_meta
-from precis_se import persist
 from precis_se.datums import (
     U_FALLBACK_DEG,
     VOCABULARY,
@@ -44,6 +43,7 @@ from precis_se.datums import (
 )
 from precis_se.drc import drc
 from precis_se.handler import SeHandler, _region_pin_findings
+from precis_se.host import host_of
 from precis_se.measures import (
     MeasureError,
     MeasureSpec,
@@ -804,9 +804,9 @@ def _put(handler: SeHandler, slug: str, ops: list[dict[str, Any]]) -> None:
 
 
 def _loaded(handler: SeHandler, slug: str) -> SeTree:
-    ref = handler.store.get_ref(kind="se", id=slug)
+    ref = host_of(handler.store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(handler.store, ref.id)
+    return host_of(handler.store).designs.load(ref.id)
 
 
 _A1 = {
@@ -896,7 +896,7 @@ def test_unknown_and_non_measurand_references_are_refused(handler: SeHandler) ->
         _put(handler, "reg-bad", [_BOX, {**_A1, "measurand": "phlogiston"}])
     with pytest.raises(BadInput, match="not under the 'measurand' start node"):
         _put(handler, "reg-bad", [_BOX, {**_A1, "measurand": "subject"}])
-    assert handler.store.get_ref(kind="se", id="reg-bad") is None
+    assert host_of(handler.store).designs.find("reg-bad") is None
 
 
 def test_acceptance_6_pockets_view_on_a_design_without_pockets(
@@ -1575,6 +1575,7 @@ def _rename_taxon(store: Store, ref_id: int, slug: str) -> None:
         )
 
 
+@pytest.mark.sql_designs
 def test_a_renamed_taxon_slug_still_works_and_shows_the_new_name(
     handler: SeHandler,
 ) -> None:

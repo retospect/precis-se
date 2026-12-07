@@ -29,7 +29,6 @@ from precis.errors import BadInput, Unsupported
 from precis.handlers.structure import StructureHandler
 from precis.store import Store
 from precis_chain.pdb import read_trace
-from precis_se import persist
 from precis_se.atomic.apply import HANDLER_LEVEL_OPS
 from precis_se.chain import nucleic
 from precis_se.chain.atoms import (
@@ -42,6 +41,7 @@ from precis_se.chain.atoms import (
 from precis_se.chain.export import to_cadnano, to_oxdna, to_scadnano
 from precis_se.chain.layout import helix_geometry
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree, apply_ops
 from precis_se.web.design_turn import _SE_STORE_AWARE_SIGNATURES, dry_run_se
 from tests.test_se_chain_origami import _rectangle_tree
@@ -144,9 +144,9 @@ def _put(handler: SeHandler, slug: str, ops: list[dict[str, Any]]) -> str:
 
 
 def _loaded(store: Store, slug: str) -> SeTree:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(store, ref.id)
+    return host_of(store).designs.load(ref.id)
 
 
 def _atoms(store: Store, slug: str) -> tuple[np.ndarray, dict[str, Any]]:
@@ -297,7 +297,7 @@ def test_a_later_failing_op_leaves_no_structure_row(
             [*_duplex_ops(), _realize("h", 0, 21), {"op": "set_pose", "block": "nope"}],
         )
     assert store.get_ref(kind="structure", id="orphan-h.s0") is None
-    assert store.get_ref(kind="se", id="orphan") is None
+    assert host_of(store).designs.find("orphan") is None
 
 
 def test_region_refusals_name_the_fix(handler: SeHandler, store: Store) -> None:
@@ -324,7 +324,7 @@ def test_hairpin_stem_realizes_and_the_loop_waits_for_relax(
 
     with pytest.raises(Unsupported, match="4-nt loop of strand 'hp'.*no placed curve"):
         _put(handler, "hp-early", [*_hairpin_ops(), _realize("stem", 0, 4, loops=True)])
-    assert store.get_ref(kind="se", id="hp-early") is None
+    assert host_of(store).designs.find("hp-early") is None
 
     echo = _put(
         handler,

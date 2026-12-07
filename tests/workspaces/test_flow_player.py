@@ -28,9 +28,9 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
 import precis_se
-from precis_se import persist
 from precis_se.flow import flow_pockets
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_web.app import create_app
 from precis_web.config import WebConfig
 from tests._flow_hex import seed_flow_measurands
@@ -163,9 +163,9 @@ def test_imported_run_plays_in_the_flow_tab(
 ) -> None:
     _se, _out, echo = imported
     assert "script_mismatch" not in echo and "uncomputable" not in echo
-    ref = store.get_ref(kind="se", id="flow-player")
+    ref = host_of(store).designs.find("flow-player")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     assert [(f.block, f.pocket) for f in flow_pockets(tree)] == [("c", "flow")]
 
     page = flow_client.get("/se/flow-player/flow")
@@ -198,9 +198,9 @@ def test_editing_the_bound_cad_design_misses_the_memo(
     params = {"n": 40, "frames": 4, "nx": 60}
     before = flow_client.get("/se/flow-player/flow.json", params=params).json()
     assert before["scale"]["L"] == pytest.approx(0.1)
-    ref = store.get_ref(kind="se", id="flow-player")
+    ref = host_of(store).designs.find("flow-player")
     assert ref is not None
-    bound = persist.load_tree(store, ref.id).blocks["c"].bound
+    bound = host_of(store).designs.load(ref.id).blocks["c"].bound
     wider = flow_chamber.CHAMBER_DSL.replace("w70mm", "w90mm").replace("35mm", "45mm")
     store.cad_save(slug=bound, title="wider", spec=parse_source(wider), card_text="w")
     after = flow_client.get("/se/flow-player/flow.json", params=params).json()

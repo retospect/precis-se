@@ -19,6 +19,7 @@ from precis.structure import Scene, apply_ops
 from precis.structure.cell import Cell
 from precis.structure.importers.extxyz import bonds_from_json, extxyz_to_scene
 from precis_geom import out, trace_schema
+from precis_se.host import host_of
 from precis_se.workspace_import import (
     _spec_from_cad_json,
     _vet_manifest,
@@ -147,7 +148,7 @@ def test_written_out_imports(store: Store, tmp_path: Path) -> None:
     """A scratch-run ``out/`` the writer produced imports through
     :func:`import_workspace_run` — the dev-loop run and the sandboxed
     ``precis_ws.out`` run are the same tree."""
-    store.insert_ref(kind="se", slug="ws-test", title="ws test", meta={})
+    host_of(store).designs.create(slug="ws-test", title="ws test", meta={})
     job = store.insert_ref(kind="job", slug=None, title="scratch run", meta={})
     out_dir = tmp_path / "out" / "r1"
     with out.run(out_dir, work_root=ROOT) as o:

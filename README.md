@@ -189,6 +189,39 @@ The load requires the design folder, its sibling catalogue, and the scenario
 library to be vacant. It submits one unit. If a directory load stops midway,
 clear the partial destination and rerun from the sealed source.
 
+## Upgrading an installation that keeps designs in the database
+
+Up to now precis-se keeps its designs in the `se_*` tables of precis-mcp's
+database. The release after this one keeps them only as documents, which
+precis-mcp hands it (`Host.documents()`); it ships no migration and reads
+none of those tables. Until then the setting `PRECIS_SE_DESIGNS` chooses:
+`sql` (the default) keeps the tables, `documents` uses the documents of the
+host and answers "this host hands se no documents yet" where precis-mcp
+does not give any.
+
+An installation upgrades in this order:
+
+1. With the release it runs now, export the designs:
+   `precis se export-documents --root DIR` (it opens the database
+   read-only; see above). Keep `DIR` sealed.
+2. Install the new precis-se with a precis-mcp that hands se its documents.
+3. Load the export into the host's store and check it (the section
+   above). The check must end with `PASS`.
+
+What changes for the designs:
+
+- The host gives a design its number; a live design keeps the one it had.
+- The saves made before the upgrade are listed, and their trees stay in the
+  export's archive: undo starts at the upgrade.
+- A retired design whose slug a newer design took is listed with the
+  retired designs and read by its path (`by-id/retired-<identity>`); it is
+  no longer found by its number.
+- Structures bound by a design are made again; a binding to one that is not
+  there is reported as missing.
+
+The `se_*` tables stay where they are. Dropping them is the host's, when
+the operator decides; precis-se does not touch them.
+
 ## Tests
 
 The tests need three things this repository does not hold: a precis-mcp

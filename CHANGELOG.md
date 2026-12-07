@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Under precis-mcp, `PRECIS_SE_DESIGNS=documents` puts designs, history,
+block states and the hexfold catalogue in the documents supplied by the
+host's `use_documents` hook. SQL remains the default. Accessing these
+needs before precis-mcp installs the hook raises `NotSetUp`.
+
 `precis se load-documents` loads a sealed format 1 export into an empty
 directory and reports PASS or FAIL. Use `--check-only` to verify an existing
 destination. The same `load` and `check` functions accept a host's document

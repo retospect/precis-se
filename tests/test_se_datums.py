@@ -18,7 +18,6 @@ import pytest
 
 from precis.dispatch import Hub
 from precis.store import Store
-from precis_se import persist
 from precis_se.datums import (
     Selector,
     _hull_area_2d,
@@ -29,6 +28,7 @@ from precis_se.datums import (
     resolve,
 )
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.measures import MeasureError, MeasureSpec, stackup, validate_relation
 from precis_se.ops import OpError, SeTree, apply_ops
 
@@ -318,9 +318,9 @@ def test_c8_datum_persists_and_null_defaults_frame(
         }
     )
     handler.put(id="dt1", text=doc)
-    ref = store.get_ref(kind="se", id="dt1")
+    ref = host_of(store).designs.find("dt1")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     by_name = {m.name: m for m in tree.measures}
     assert by_name["thick"].datum == "port:seat"
     assert by_name["plain"].datum is None
@@ -693,6 +693,7 @@ def test_c17_datums_view_empty_tree_and_multi_block_measure_isolation(
     assert "m (default)" not in b_section
 
 
+@pytest.mark.sql_designs
 def test_c17_datums_view_survives_hand_corrupted_datum_selector(
     handler: SeHandler, store: Store
 ) -> None:
@@ -706,7 +707,7 @@ def test_c17_datums_view_survives_hand_corrupted_datum_selector(
         }
     )
     handler.put(id="dt6", text=doc)
-    ref = store.get_ref(kind="se", id="dt6")
+    ref = host_of(store).designs.find("dt6")
     assert ref is not None
     with store.pool.connection() as c:
         c.execute(

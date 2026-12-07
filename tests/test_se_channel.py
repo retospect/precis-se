@@ -11,10 +11,10 @@ import pytest
 from hexfold.channel import channel_junction
 from precis.dispatch import Hub
 from precis.store import Store
-from precis_se import persist
 from precis_se.atomic.generators import GeneratorError
 from precis_se.atomic.generators.hexfold_scene import build_hexfold_scene
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 
 
 def params(
@@ -87,9 +87,9 @@ def test_public_channel_tethered_test_db_roundtrip(
     }
     handler = SeHandler(hub=hub_no_embedder)
     handler.put(id=slug, args={"ops": [op]})
-    se_ref = store.get_ref(kind="se", id=slug)
+    se_ref = host_of(store).designs.find(slug)
     assert se_ref is not None
-    node = persist.load_tree(store, se_ref.id).blocks["s"]
+    node = host_of(store).designs.load(se_ref.id).blocks["s"]
     assert node.bound is not None
     ref = store.get_ref(kind="structure", id=node.bound)
     assert ref is not None

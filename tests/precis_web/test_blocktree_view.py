@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 
 import precis_se
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_web.app import create_app
 from precis_web.config import WebConfig
 
@@ -260,7 +261,7 @@ def test_se_detail_pages_link_to_the_eye_page_of_the_design(
     from precis.utils import handle_registry
 
     _seed_se(runtime_with_store)
-    ref = store.get_ref(kind="se", id="unicycle_web")
+    ref = host_of(store).designs.find("unicycle_web")
     handle = handle_registry.try_format("se", int(ref.id))
     assert handle
     r = blocktree_client.get(page)
@@ -666,14 +667,9 @@ def test_se_scene3d_json_shapes_tree_and_connections(
     assert leaves  # at least one leaf rendered
     for name, info in leaves.items():
         assert info["id"] == info["expected_id"], name
-    ref = store.get_ref(kind="se", id="unicycle_web")
+    ref = host_of(store).designs.find("unicycle_web")
     assert ref is not None
-    with store.pool.connection() as conn:
-        rows = conn.execute(
-            "SELECT name, uid FROM se_blocks WHERE ref_id = %s AND retired_at IS NULL",
-            (ref.id,),
-        ).fetchall()
-    uid_by_name = {str(row[0]): int(row[1]) for row in rows}
+    uid_by_name = host_of(store).designs.block_uids(ref.id)
     # stable identity now lives in the explicit ``uid`` field, not the path.
     assert {name: info["uid"] for name, info in leaves.items()} == {
         name: uid_by_name[name] for name in leaves
@@ -716,15 +712,9 @@ def test_se_scene3d_json_container_paths_flags_doubled_uid_leaf(
     assert r.status_code == 200
     body = r.json()
 
-    ref = store.get_ref(kind="se", id="unicycle_web")
+    ref = host_of(store).designs.find("unicycle_web")
     assert ref is not None
-    with store.pool.connection() as conn:
-        rows = conn.execute(
-            "SELECT name, uid FROM se_blocks WHERE ref_id = %s"
-            " AND name IN ('fork', 'fork_arm') AND retired_at IS NULL",
-            (ref.id,),
-        ).fetchall()
-    uids = {str(r[0]): int(r[1]) for r in rows}
+    uids = host_of(store).designs.block_uids(ref.id)
     fork_uid = uids["fork"]
     fork_arm_uid = uids["fork_arm"]
     root = "/Structural envelopes"
@@ -1074,11 +1064,9 @@ def test_view3d_page_mounts_the_cloud_without_mermaid(
 
 
 def _load_notes(store: Any, slug: str = "unicycle_web") -> list[Any]:
-    from precis_se import persist as se_persist
-
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    return se_persist.load_tree(store, ref.id).notes
+    return host_of(store).designs.load(ref.id).notes
 
 
 def test_se_note_save_appends_interview_note(

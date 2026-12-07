@@ -38,9 +38,9 @@ from typing import Any
 from precis.dispatch import Hub
 from precis.handlers.component import ComponentHandler
 from precis.mcpd.calls import extract
-from precis_se import persist
 from precis_se import printgroup as se_printgroup
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from tests._skill_roots import skill_path
 from tests.test_se_print_intent import _3mf_objects, handler, register_se_simp
 from tests.test_se_print_manufacture import _cut_bore
@@ -165,9 +165,9 @@ def test_print_help_2d_model_group_renders_two_members_and_exports_two_objects(
     handler.edit(
         id="skillpin-2d", ops=[{"op": "realize", "block": "clamp", "mode": "fdm/asa"}]
     )
-    ref = handler.store.get_ref(kind="se", id="skillpin-2d")
+    ref = host_of(handler.store).designs.find("skillpin-2d")
     assert ref is not None
-    tree = persist.load_tree(handler.store, ref.id)
+    tree = host_of(handler.store).designs.load(ref.id)
     report = se_printgroup.report_for(tree, "assy", cad_store_reader=handler.store)
     assert report is not None and report.intent == "model"
     assert {m.block for m in report.members} == {"bolt", "clamp"}

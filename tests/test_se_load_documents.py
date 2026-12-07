@@ -160,6 +160,7 @@ def test_load_old_layout(files, tmp_path):
 
 
 @pytest.mark.db
+@pytest.mark.sql_designs
 def test_load_database_export(host_export):
     sql, host, ref, child, _, source = host_export
     destination = MemoryStore()

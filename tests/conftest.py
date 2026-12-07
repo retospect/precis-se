@@ -29,6 +29,8 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Iterator
+from typing import Any
+from weakref import WeakKeyDictionary
 
 # An OpenMP runtime reads OMP_STACKSIZE once, when its first carrier in the
 # process initialises; tblite needs the larger stack. Must precede every
@@ -79,6 +81,9 @@ os.environ.setdefault("PRECIS_MCP_PROFILE", "typed")
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
+        "markers", "sql_designs: reads or writes the se_* tables directly"
+    )
+    config.addinivalue_line(
         "markers",
         "allow_network: permit outbound Python sockets for this test "
         "(tests/_network.py blocks them otherwise).",
@@ -114,11 +119,50 @@ def pytest_collection_modifyitems(
         "runtime_with_store",
         "fresh_db",
     }
+    documents = os.environ.get("PRECIS_SE_DESIGNS") == "documents"
     for item in items:
+        if documents and item.get_closest_marker("sql_designs") is not None:
+            item.add_marker(
+                pytest.mark.skip(reason="reads or writes the se_* tables directly")
+            )
         if db_fixtures.intersection(getattr(item, "fixturenames", ())):
             item.add_marker(pytest.mark.db)
         if item.get_closest_marker("nightly") is not None:
             item.add_marker(pytest.mark.slow)
+
+
+@pytest.fixture
+def sql_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Select SQL for tests that stub its store calls or persist functions."""
+    monkeypatch.setenv("PRECIS_SE_DESIGNS", "sql")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _precis_documents() -> Iterator[None]:
+    if os.environ.get("PRECIS_SE_DESIGNS") != "documents":
+        yield
+        return
+
+    from mcp_dispatch_store import MemoryStore
+
+    from precis_se import host_precis
+    from precis_se.design_documents import NAMESPACE
+    from tests._things import ThingStore
+
+    stores: WeakKeyDictionary[Any, ThingStore] = WeakKeyDictionary()
+
+    def documents_for(store: Any) -> ThingStore:
+        try:
+            return stores[store]
+        except KeyError:
+            return stores.setdefault(store, ThingStore(MemoryStore(), NAMESPACE))
+
+    previous = host_precis.documents_for
+    host_precis.use_documents(documents_for)
+    try:
+        yield
+    finally:
+        host_precis.use_documents(previous)
 
 
 # ---------------------------------------------------------------------------

@@ -17,6 +17,8 @@ from typing import Any
 
 import pytest
 
+from precis_se.host import host_of
+
 # The whole file binds a block to a real pcb design, so it needs precis-pcb
 # (the optional dependency `precis-se[pcb]`). What a pcb-bound block does
 # without it is tests/test_se_pcb_absent.py.
@@ -288,9 +290,9 @@ def _se_design(name: str, slug: str) -> str:
 
 def _load(se: SeHandler, store: Store, name: str, body: str) -> SeTree:
     se.put(id=name, text=body)
-    ref = store.get_ref(kind="se", id=name)
+    ref = host_of(store).designs.find(name)
     assert ref is not None
-    return persist.load_tree(store, ref.id)
+    return host_of(store).designs.load(ref.id)
 
 
 class TestLoadPass:

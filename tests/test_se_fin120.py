@@ -13,10 +13,10 @@ from hexfold.fin120 import seam_tube, wall_radius
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
-from precis_se import persist
 from precis_se.atomic.generators import GeneratorError
 from precis_se.atomic.generators.hexfold_scene import build_hexfold_scene
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 
 
 def params(
@@ -151,9 +151,9 @@ def test_public_seam_tube_tethered_test_db_roundtrip(
     }
     handler = SeHandler(hub=hub_no_embedder)
     handler.put(id=slug, args={"ops": [op]})
-    se_ref = store.get_ref(kind="se", id=slug)
+    se_ref = host_of(store).designs.find(slug)
     assert se_ref is not None
-    node = persist.load_tree(store, se_ref.id).blocks["y"]
+    node = host_of(store).designs.load(se_ref.id).blocks["y"]
     assert node.bound is not None
     ref = store.get_ref(kind="structure", id=node.bound)
     assert ref is not None
@@ -205,4 +205,4 @@ def test_public_inward_misfit_refuses_without_persistence(
                 ]
             },
         )
-    assert store.get_ref(kind="se", id=slug) is None
+    assert host_of(store).designs.find(slug) is None

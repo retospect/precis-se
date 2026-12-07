@@ -11,10 +11,10 @@ import pytest
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
-from precis_se import persist
 from precis_se.atomic.apply import HANDLER_LEVEL_OPS
 from precis_se.enclosure.generator import enclosure_box
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree
 from precis_se.web.design_turn import _SE_STORE_AWARE_SIGNATURES, dry_run_se
 
@@ -55,9 +55,9 @@ def test_mints_two_bound_blocks_and_replayable_cad(
     handler: SeHandler, store: Store
 ) -> None:
     handler.put(id="enclosure", ops=[_op()])
-    ref = store.get_ref(kind="se", id="enclosure")
+    ref = host_of(store).designs.find("enclosure")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     assert set(tree.blocks) == {"box", "lid"}
     assert _cad_slugs(store, "enclosure") == ["enclosure-box", "enclosure-lid"]
     for name, block in tree.blocks.items():
@@ -83,9 +83,9 @@ def test_rerun_updates_existing_designs_without_suffixes(
     }
     handler.edit(id="enclosure", ops=[_op(x=90, boss_count=2, ribs=False)])
     assert _cad_slugs(store, "enclosure") == ["enclosure-box", "enclosure-lid"]
-    ref = store.get_ref(kind="se", id="enclosure")
+    ref = host_of(store).designs.find("enclosure")
     assert ref is not None
-    assert set(persist.load_tree(store, ref.id).blocks) == {"box", "lid"}
+    assert set(host_of(store).designs.load(ref.id).blocks) == {"box", "lid"}
     for name, old in before.items():
         updated = store.get_ref(kind="cad", id=f"enclosure-{name}")
         assert old is not None and updated is not None and updated.id == old.id
@@ -113,7 +113,7 @@ def test_multiple_ops_keep_last_params_and_preserve_other_metadata(
             assert cad is not None
             spec, _ = store.cad_load(cad.id)
             assert spec.meta["enclosure"]["x"] == expected_x
-    ref = store.get_ref(kind="se", id="enclosure")
+    ref = host_of(store).designs.find("enclosure")
     assert ref is not None
     assert ref.meta["description"] == "sensor housing"
     assert _cad_slugs(store, "enclosure") == ["enclosure-box", "enclosure-lid"]
@@ -138,7 +138,7 @@ def test_refused_put_leaves_no_design_or_cad_writes(
     with pytest.raises(BadInput):
         handler.put(id="refused", ops=ops)
     assert _write_counts(store) == before
-    assert store.get_ref(kind="se", id="refused") is None
+    assert host_of(store).designs.find("refused") is None
     assert _cad_slugs(store, "refused") == []
 
 
@@ -146,10 +146,10 @@ def test_later_invalid_edit_preserves_existing_tree_cad_and_params(
     handler: SeHandler, store: Store
 ) -> None:
     handler.put(id="enclosure", ops=[_op()])
-    ref = store.get_ref(kind="se", id="enclosure")
+    ref = host_of(store).designs.find("enclosure")
     assert ref is not None
     original_meta = copy.deepcopy(ref.meta)
-    original_tree = persist.load_tree(store, ref.id)
+    original_tree = host_of(store).designs.load(ref.id)
     original_cad = {}
     for name in ("box", "lid"):
         cad = store.get_ref(kind="cad", id=f"enclosure-{name}")
@@ -162,9 +162,9 @@ def test_later_invalid_edit_preserves_existing_tree_cad_and_params(
             ops=[_op(x=90), {"op": "set_desc", "block": "missing", "desc": "bad"}],
         )
     assert _write_counts(store) == counts
-    current = store.get_ref(kind="se", id="enclosure")
+    current = host_of(store).designs.find("enclosure")
     assert current is not None and current.meta == original_meta
-    assert persist.load_tree(store, ref.id) == original_tree
+    assert host_of(store).designs.load(ref.id) == original_tree
     for cad_id, spec in original_cad.values():
         assert store.cad_load(cad_id)[0] == spec
 

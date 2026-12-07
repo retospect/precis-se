@@ -13,6 +13,7 @@ from precis.dispatch import Hub
 from precis.mcpd.verbcall import render_verb
 from precis.store import Store
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import OpError, SeTree, apply_ops
 
 #: A synthetic export: two leaves implying rigid+screw, one rigid+snap,
@@ -340,8 +341,6 @@ def test_leaf_rows_empty_export(
 
 
 def test_principles_note_roundtrips(handler: SeHandler, store: Store) -> None:
-    from precis_se import persist
-
     handler.put(
         id="principled",
         args={
@@ -358,9 +357,9 @@ def test_principles_note_roundtrips(handler: SeHandler, store: Store) -> None:
             ]
         },
     )
-    ref = store.get_ref(kind="se", id="principled")
+    ref = host_of(store).designs.find("principled")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     (note,) = tree.notes
     assert (note.name, note.kind, note.about) == (
         "principles-hub",
@@ -427,15 +426,13 @@ def test_finish_gate_warns_never_refuses(handler: SeHandler) -> None:
     assert "parts with no principles note: hub, wheel" in resp.body
     assert "connects with no params.leaf: hub.axle—wheel.bore" in resp.body
     # the tag landed despite the warnings — soft gate, never a refusal.
-    ref = handler.store.get_ref(kind="se", id="unfin")
+    ref = host_of(handler.store).designs.find("unfin")
     assert ref is not None
 
 
 def test_finish_gate_clean_design_silent(
     handler: SeHandler, store: Store, export: dict[str, Any]
 ) -> None:
-    from precis_se import persist
-
     handler.put(
         id="fin",
         args={
@@ -471,8 +468,8 @@ def test_finish_gate_clean_design_silent(
     )
     resp = handler.tag(id="fin", add=["STATUS:done"])
     assert "finish check" not in resp.body
-    ref = store.get_ref(kind="se", id="fin")
-    assert ref is not None and persist.load_tree(store, ref.id) is not None
+    ref = host_of(store).designs.find("fin")
+    assert ref is not None and host_of(store).designs.load(ref.id) is not None
 
 
 def test_finish_gate_only_on_status_done(handler: SeHandler) -> None:

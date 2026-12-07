@@ -20,6 +20,7 @@ from precis.errors import BadInput
 from precis.store import Store
 from precis_geom import fit as geom_fit
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.workspace_import import import_workspace_run
 
 DATA = Path(__file__).resolve().parent / "workspaces" / "data"
@@ -32,7 +33,7 @@ def handler(hub: Hub, store: Store) -> SeHandler:
 
 
 def _design(store: Store, slug: str = "ws-fit") -> str:
-    store.insert_ref(kind="se", slug=slug, title="fit test", meta={})
+    host_of(store).designs.create(slug=slug, title="fit test", meta={})
     return slug
 
 
@@ -72,7 +73,7 @@ def _conform(out: Path, dst: Path) -> Path:
 
 
 def _fit_meta(store: Store, design: str = "ws-fit") -> dict[str, Any]:
-    ref = store.get_ref(kind="se", id=design)
+    ref = host_of(store).designs.find(design)
     assert ref is not None
     return (((ref.meta or {}).get("workspaces") or {}).get("fit-test") or {}).get(
         "fit"
@@ -216,11 +217,11 @@ def test_stored_report_labelled_stale_after_edit(
     assert "stale" not in fresh
 
     # Age the stored report an hour; stamping bumps the design's updated_at.
-    ref = store.get_ref(kind="se", id="ws-fit")
+    ref = host_of(store).designs.find("ws-fit")
     assert ref is not None
     ws = json.loads(json.dumps((ref.meta or {})["workspaces"]))
     ws["fit-test"]["fit"]["at"] = "2020-01-01T00:00:00+00:00"
-    store.stamp_ref_meta(int(ref.id), {"workspaces": ws})
+    host_of(store).designs.stamp_meta(int(ref.id), {"workspaces": ws})
     body = handler.get(id="ws-fit", view="fit").body
     assert body.startswith("# view='fit' — stored report")
     assert "# stale: design edited after this report" in body

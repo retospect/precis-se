@@ -55,6 +55,7 @@ pytest.importorskip("rdkit")
 import precis_geom.out as geom_out
 from precis.store import Store
 from precis_geom import steps
+from precis_se.host import host_of
 from precis_se.workspace_import import import_workspace_run
 from tests._host import host_path
 
@@ -253,7 +254,7 @@ def test_example_out_dir_imports(store: Store, tmp_path: Path, name: str) -> Non
     the instance, and (decorated-prism) the ``relaxed_by`` row."""
     out_dir = run_example(name, tmp_path)
     slug = f"ex-{name}"
-    store.insert_ref(kind="se", slug=slug, title=slug, meta={})
+    host_of(store).designs.create(slug=slug, title=slug, meta={})
     job = store.insert_ref(kind="job", slug=None, title="ws run", meta={})
     res = import_workspace_run(
         store,

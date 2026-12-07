@@ -15,12 +15,12 @@ from hexfold.report import Severity
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
-from precis_se import persist
 from precis_se.atomic import apply as atomic_apply
 from precis_se.atomic.generators import GeneratorError
 from precis_se.atomic.generators import authored_foot as af
 from precis_se.atomic.generators import hexfold_scene as hs
 from precis_se.handler import SeHandler, _generated_section
+from precis_se.host import host_of
 from precis_se.ops import SeBlock
 
 SPHERE: dict[str, Any] = {
@@ -76,6 +76,7 @@ class RefStore:
         ),
     ],
 )
+@pytest.mark.usefixtures("sql_adapter")
 def test_h1_handler_refuses_before_geometry_store_or_job(
     no_compute: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -146,9 +147,9 @@ def test_h1_test_db_absence_survives_refusal(
     """Real test-DB reads plus forbidden materialization/persistence boundaries."""
     slug = "hexfold-h1-synthetic-01a108d5"
     monkeypatch.setattr(type(store), "insert_ref", forbidden)
-    monkeypatch.setattr(persist, "save_tree", forbidden)
+    monkeypatch.setattr(type(host_of(store).designs), "save", forbidden)
     monkeypatch.setattr(hub_no_embedder, "sibling", forbidden)
-    assert store.get_ref(kind="se", id=slug) is None
+    assert host_of(store).designs.find(slug) is None
     assert store.get_ref(kind="structure", id=f"{slug}-below_bound") is None
     with pytest.raises(BadInput):
         SeHandler(hub=hub_no_embedder).put(
@@ -164,7 +165,7 @@ def test_h1_test_db_absence_survives_refusal(
                 ]
             },
         )
-    assert store.get_ref(kind="se", id=slug) is None
+    assert host_of(store).designs.find(slug) is None
     assert store.get_ref(kind="structure", id=f"{slug}-below_bound") is None
 
 

@@ -25,6 +25,7 @@ from precis.handlers.component import ComponentHandler
 from precis.store import Store
 from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import PortSpec, SeBlock, SeTree, effective_envelope, effective_ports
 
 _CORE_MIGRATIONS = Path(precis.__file__).parent / "migrations"
@@ -107,9 +108,9 @@ def _design(name: str, slug: str, *, envelope: str | None = None) -> str:
 
 def _load(handler: SeHandler, store: Store, name: str, body: str) -> SeTree:
     handler.put(id=name, text=body)
-    ref = store.get_ref(kind="se", id=name)
+    ref = host_of(store).designs.find(name)
     assert ref is not None
-    return persist.load_tree(store, ref.id)
+    return host_of(store).designs.load(ref.id)
 
 
 class TestDerivedEnvelope:
@@ -176,6 +177,7 @@ class TestDerivedPorts:
 
 
 class TestDerivationIsNotStored:
+    @pytest.mark.sql_designs
     def test_the_envelope_column_stays_null(
         self, handler: SeHandler, store: Store, hub: Hub
     ) -> None:
@@ -184,7 +186,7 @@ class TestDerivationIsNotStored:
         slug = _bolt(hub, "iso-4762-m6x30-nostore")
         tree = _load(handler, store, "cat-nostore", _design("cat-nostore", slug))
         assert effective_envelope(tree, tree.blocks["bolt"]) is not None
-        ref = store.get_ref(kind="se", id="cat-nostore")
+        ref = host_of(store).designs.find("cat-nostore")
         assert ref is not None
         with store.pool.connection() as conn:
             row = conn.execute(
@@ -205,10 +207,12 @@ class TestDerivationIsNotStored:
         slug = _bolt(hub, "iso-4762-m6x30-resave")
         tree = _load(handler, store, "cat-resave", _design("cat-resave", slug))
         assert tree.blocks["bolt"].derived is not None  # loaded populated
-        ref = store.get_ref(kind="se", id="cat-resave")
+        ref = host_of(store).designs.find("cat-resave")
         assert ref is not None
-        persist.save_tree(store, ref_id=ref.id, tree=tree, card_text="one bought bolt")
-        again = persist.load_tree(store, ref.id)
+        host_of(store).designs.save(
+            ref_id=ref.id, tree=tree, card_text="one bought bolt"
+        )
+        again = host_of(store).designs.load(ref.id)
         assert again.blocks["bolt"].envelope is None  # still not stored
         assert effective_envelope(again, again.blocks["bolt"]) == "cyl:r0.005h0.036"
 

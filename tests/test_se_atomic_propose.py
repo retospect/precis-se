@@ -37,9 +37,9 @@ from precis.structure.scene import Scene as StructScene
 from precis.utils.claude_agent import AgentResult
 from precis.utils.llm.router import Tier, resolve_model
 from precis.workers.job_types import get_job_type
-from precis_se import persist
 from precis_se.atomic import propose as sej
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree
 
 
@@ -96,9 +96,9 @@ _ROTAXANE_OPS = [
 
 def _seeded_tree(se_handler: SeHandler) -> SeTree:
     se_handler.put(id="rotaxane1", text=json.dumps({"ops": _ROTAXANE_OPS}))
-    ref = se_handler.store.get_ref(kind="se", id="rotaxane1")
+    ref = host_of(se_handler.store).designs.find("rotaxane1")
     assert ref is not None
-    return persist.load_tree(se_handler.store, ref.id)
+    return host_of(se_handler.store).designs.load(ref.id)
 
 
 # ── registry ─────────────────────────────────────────────────────────────
@@ -194,9 +194,9 @@ def test_build_prompt_labels_authored_and_composed_pose_separately(
     ``precis_se.handler._render_block``'s ``view='block'`` wording so the
     two surfaces teach the model/human the same vocabulary."""
     se_handler.put(id="nested1", text=json.dumps({"ops": _NESTED_POSE_OPS}))
-    ref = se_handler.store.get_ref(kind="se", id="nested1")
+    ref = host_of(se_handler.store).designs.find("nested1")
     assert ref is not None
-    tree = persist.load_tree(se_handler.store, ref.id)
+    tree = host_of(se_handler.store).designs.load(ref.id)
     child = tree.blocks["child"]
     # Sanity: composition really did move this block off its authored value
     # — otherwise the differing-value branch under test never fires.
@@ -341,9 +341,9 @@ def test_dry_run_rejects_instance_target(se_handler: SeHandler) -> None:
             }
         ),
     )
-    ref = se_handler.store.get_ref(kind="se", id="withinst")
+    ref = host_of(se_handler.store).designs.find("withinst")
     assert ref is not None
-    tree = persist.load_tree(se_handler.store, ref.id)
+    tree = host_of(se_handler.store).designs.load(ref.id)
     err, warnings = sej.dry_run(
         tree, "core2", [{"op": "ring", "element": "C", "n": 6}], {}
     )
@@ -516,7 +516,7 @@ class _FakeCtx:
 @pytest.fixture
 def seeded_ctx(se_handler: SeHandler) -> tuple[Store, int]:
     _seeded_tree(se_handler)
-    ref = se_handler.store.get_ref(kind="se", id="rotaxane1")
+    ref = host_of(se_handler.store).designs.find("rotaxane1")
     assert ref is not None
     return se_handler.store, ref.id
 

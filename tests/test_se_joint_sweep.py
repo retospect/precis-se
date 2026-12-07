@@ -17,14 +17,14 @@ from typing import Any
 
 import pytest
 
-from precis.design import states as design_states
 from precis.dispatch import Hub
 from precis.errors import BadInput
 from precis.store import Store
 from precis.utils.units import format_quantity
 from precis_se import joints as se_joints
-from precis_se import kinematics_drc, persist
+from precis_se import kinematics_drc
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeTree, apply_ops
 
 
@@ -122,12 +122,12 @@ def _arm_states(
         }
     ]
     _put(handler, slug, ops)
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
-    uid = persist.load_tree(store, ref.id).blocks["arm"].uid
+    uid = host_of(store).designs.load(ref.id).blocks["arm"].uid
     assert uid is not None
     for name, pose in poses.items():
-        design_states.set_state_pose(store, ref.id, uid, name, pose)
+        host_of(store).states.set_state_pose(ref.id, uid, name, pose)
 
 
 def test_discrete_states_at_zero_and_pi_pass_sweep_without_a_range(
@@ -332,9 +332,9 @@ def test_joints_past_the_evaluation_budget_are_named(
     ]
     _put(handler, "rotor_budget", ops)
     assert kinematics_drc.SWEEP_EVAL_BUDGET < 200 + 60
-    ref = store.get_ref(kind="se", id="rotor_budget")
+    ref = host_of(store).designs.find("rotor_budget")
     assert ref is not None
-    tree = persist.load_tree(store, ref.id)
+    tree = host_of(store).designs.load(ref.id)
     before = {n: (list(b.pose), list(b.rot)) for n, b in tree.blocks.items()}
     found = kinematics_drc.sweep_findings(tree)
     after = {n: (list(b.pose), list(b.rot)) for n, b in tree.blocks.items()}

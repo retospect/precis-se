@@ -27,9 +27,9 @@ import pytest
 
 from precis.dispatch import Hub
 from precis.store import Store
-from precis_se import persist
 from precis_se import validate as se_validate
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from tests._script import load_script
 
 _SCRIPT = (
@@ -56,9 +56,9 @@ def _build(handler: SeHandler, store: Store, *, broken: bool) -> Any:
     """
     with mock.patch.object(se_validate, "validate", return_value=[]):
         handler.put(id=_SLUG, text=json.dumps(_MOD.payload(broken=broken)))
-    ref = store.get_ref(kind="se", id=_SLUG)
+    ref = host_of(store).designs.find(_SLUG)
     assert ref is not None
-    return persist.load_tree(store, ref.id)
+    return host_of(store).designs.load(ref.id)
 
 
 def _yspan(tree: Any, name: str) -> tuple[float, float]:

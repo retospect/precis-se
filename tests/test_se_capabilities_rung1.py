@@ -18,8 +18,8 @@ from precis.blocktree.types import OpError
 from precis.dispatch import Hub
 from precis.store import Store
 from precis_se import capabilities as se_caps
-from precis_se import persist
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from precis_se.ops import SeBlock, SeTree, apply_ops
 
 #: Every field the rung-1 widening adds, plus the three rung-3c fields —
@@ -404,7 +404,7 @@ def handler(hub: Hub, store: Store) -> SeHandler:
 
 
 def _ref_id(store: Store, slug: str) -> int:
-    ref = store.get_ref(kind="se", id=slug)
+    ref = host_of(store).designs.find(slug)
     assert ref is not None
     return int(ref.id)
 
@@ -433,7 +433,7 @@ def test_process_overrides_persist_round_trip(handler: SeHandler, store: Store) 
     )
     assert "created" in resp.body
     ref_id = _ref_id(store, "clamp1")
-    tree = persist.load_tree(store, ref_id)
+    tree = host_of(store).designs.load(ref_id)
     assert tree.blocks["clamp"].process_overrides == {"max_overhang": 35.0}
     resolved = se_caps.resolve(tree, tree.blocks["clamp"], "max_overhang")
     assert resolved is not None
@@ -452,5 +452,5 @@ def test_process_overrides_persist_round_trip(handler: SeHandler, store: Store) 
             }
         ],
     )
-    tree2 = persist.load_tree(store, ref_id)
+    tree2 = host_of(store).designs.load(ref_id)
     assert tree2.blocks["clamp"].process_overrides is None

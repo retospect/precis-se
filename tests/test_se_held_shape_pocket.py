@@ -27,6 +27,7 @@ from precis.structure.cell import Cell
 from precis.structure.scene import Atom as StructAtom
 from precis.structure.scene import Scene as StructScene
 from precis_se.handler import SeHandler
+from precis_se.host import host_of
 from tests import _tblite
 from tests.test_se_pocket_from_molecule import _run_migration
 
@@ -145,11 +146,9 @@ _HELD = {
 
 
 def _tree(handler: SeHandler, slug: str) -> Any:
-    from precis_se import persist
-
-    ref = handler.store.get_ref(kind="se", id=slug)
+    ref = host_of(handler.store).designs.find(slug)
     assert ref is not None
-    return persist.load_tree(handler.store, ref.id)
+    return host_of(handler.store).designs.load(ref.id)
 
 
 def _pocket(tree: Any) -> Any:
