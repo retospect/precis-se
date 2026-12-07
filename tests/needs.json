@@ -3406,6 +3406,19 @@
    "test_public_sp3_seam_route_tethered_test_db_roundtrip"
   ]
  },
+ "tests/test_se_spatial_needs.py": {
+  "host": [
+   "test_implements_through_edit_and_validation",
+   "test_placed_array_extent_and_port_tolerances"
+  ],
+  "kernel": [
+   "test_implements_through_edit_and_validation",
+   "test_need_conflict_and_undo",
+   "test_need_lifecycle_and_same_apply",
+   "test_placed_array_extent_and_port_tolerances",
+   "test_sql_implements_is_refused"
+  ]
+ },
  "tests/test_se_springs.py": {
   "kernel": [
    "test_axial_spring_in_coupled_load_path",
