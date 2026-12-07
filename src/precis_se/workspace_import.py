@@ -161,7 +161,14 @@ from precis_se.atomic.generate import (
 )
 from precis_se.host import Host, Record, host_of
 from precis_se.measures import MeasureError
-from precis_se.ops import BoundScene, OpError, SeTree, _find_measure, apply_ops
+from precis_se.ops import (
+    BoundScene,
+    OpError,
+    SeTree,
+    _find_measure,
+    apply_ops,
+    pose_close,
+)
 from precis_se.pockets import stamp_class_hashes
 from precis_se.rays import DEFAULT_REACH_A, DEFAULT_STEP_A
 
@@ -1545,20 +1552,6 @@ def _macro_dsl_spec(entry: BlockEntry, body: str) -> SceneSpec:
         raise BadInput(f"block {entry.name!r}: cad DSL parse failed: {exc}") from exc
 
 
-#: Re-import pose compare tolerance (gr514249) — ``local_pose``/
-#: ``local_rot`` are already SI metres/radians, the same bound the
-#: writer-side manifest diff uses (:data:`precis_geom.out._POSE_REL_TOL`).
-_POSE_REL_TOL = 1e-9
-_POSE_ABS_TOL = 1e-12
-
-
-def _vec_close(a: list[float], b: list[float]) -> bool:
-    return len(a) == len(b) and all(
-        math.isclose(x, y, rel_tol=_POSE_REL_TOL, abs_tol=_POSE_ABS_TOL)
-        for x, y in zip(a, b)
-    )
-
-
 def _solve_physics(
     tree: SeTree | None,
     rows: list[dict[str, Any]],
@@ -2930,8 +2923,8 @@ def _compute_import(
         if was_pose is not None:
             new_inst = tree.blocks[name]
             if not (
-                _vec_close(was_pose[0], new_inst.local_pose)
-                and _vec_close(was_pose[1], new_inst.local_rot)
+                pose_close(was_pose[0], new_inst.local_pose)
+                and pose_close(was_pose[1], new_inst.local_rot)
             ):
                 result.moved.append(name)
     for c in manifest["connects"]:

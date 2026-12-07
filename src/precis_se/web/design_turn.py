@@ -124,6 +124,7 @@ from precis_se.ops import SeTree
 from precis_se.ops import apply_ops as se_apply_ops
 from precis_se.ops import known_ops as se_known_ops
 from precis_se.realize import prepare_realize
+from precis_se.spatial_needs import op_implements
 from precis_se.web.design_prompt import (
     ModelCall,
     design_digest,
@@ -214,6 +215,7 @@ _SE_OP_SIGNATURES: dict[str, str] = {
 
 #: The store-aware se ops, shown with the propose-only marker.
 _SE_STORE_AWARE_SIGNATURES: dict[str, str] = {
+    "implements": "implements{need:<namespace path>,remove?:bool}",
     "bind_structure": "bind_structure{block,design:<structure slug>,ports?:{port: atom label}}",
     "unbind_structure": "unbind_structure{block}",
     "generate": "generate{generator:cnt|fullerene|cone|cyclodextrin|hexfold,params:{…},name,parent?,pose?}",
@@ -507,6 +509,7 @@ def is_auto_apply(ops: list[dict[str, Any]], *, kind: DesignKind) -> bool:
 #: once maintained by hand and drifted (``join`` fell through to the pure
 #: table, which reported it as an unknown op in every workbench proposal).
 _SE_DRY_RUN_PREPARE: dict[str, Callable[[Any, SeTree, dict[str, Any], str], Any]] = {
+    "implements": op_implements,
     "bind_structure": lambda store, tree, op, _slug: bind_structure(store, tree, op),
     "unbind_structure": lambda _store, tree, op, _slug: unbind_structure(tree, op),
     "generate": prepare_generate,

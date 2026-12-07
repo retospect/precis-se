@@ -64,6 +64,10 @@ process DRC, STL/3MF export, `view='fab'` —
   `rad`: `90°` about z is `"rot": "[0 0 90] deg"`.
 - `pose` is the block origin in the parent frame, e.g. `"[0 0 4] mm"`.
 
+## Implement another block’s spatial need
+
+On the document store, a block with its own envelope publishes its local bounding box and ports at `se/<design>/needs/<block-uid>.json`. To take on that need, edit the implementing design, for example `create {"path":"se/edit","id":"motor-module","ops":[{"op":"implements","need":"se/frame/needs/41.json"}]}`. The edit pins the current revision. Open `view="validate"` to check the assembled extent and port positions, or see whether the need changed or disappeared. Repeat the op to accept a change, or add `"remove":true` to drop the reference.
+
 ## put vs edit — put is a full REPLACE
 
 `create {"path": "se/put", "id": "<id>", "text": "<json>"}` **replaces the whole design** (or

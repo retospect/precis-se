@@ -10,8 +10,8 @@ ask. This module names those needs as interfaces. The code reaches them through
 Two hosts are meant:
 
 * **precis-mcp** (:mod:`precis_se.host_precis`). It fills the needs from its
-  store, hub and model router. The designs are rows of the ``se_*`` tables
-  (:mod:`precis_se.persist`).
+  store, hub and model router. Designs default to rows of the ``se_*`` tables
+  (:mod:`precis_se.persist`). The documents setting also fills references for se.
 * **a host that keeps designs as documents**
   (:mod:`precis_se.design_documents`). Its design store is written against
   :class:`Documents`. The host supplies named, revisioned JSON and byte
@@ -26,6 +26,7 @@ The needs, by the attribute of :class:`Host` that fills them:
 ``designs``     :class:`Designs`     the package's own designs: the record of
                                      each and its block tree
 ``documents``   :class:`Documents`   named documents and the things of se designs
+``references``  :class:`References`  documents read by namespace path and revision
 ``history``     :class:`History`     revisions, checkpoints and branches
 ``states``      :class:`States`      block states, transitions and scenarios
 ``records``     :class:`Records`     things of any kind, by kind and slug or
@@ -128,6 +129,18 @@ class Need(Protocol):
 # ── the package's own designs ────────────────────────────────────────────
 
 
+class References(Need, Protocol):
+    """Documents of any namespace, read by reference: a path and a revision."""
+
+    def read(self, path: str, revision: str | None = None) -> Document | None:
+        """Read a full path such as ``se/<slug>/needs/<uid>.json`` or
+        ``pcb/<slug>/profile.json``. Omit the revision for the current
+        document. Return None for a missing document or an unavailable
+        version. A namespace absent from this host or not kept as documents
+        raises NotSetUp. References are read only."""
+        ...
+
+
 class Designs(Need, Protocol):
     """The designs: the record of each (slug, title, meta) and its block
     tree. :mod:`precis_se.persist` is one implementation (rows of the
@@ -183,7 +196,7 @@ class Designs(Need, Protocol):
 
     def restore(self, ref_id: int, state: str, *, tx: Tx) -> None:
         """Stage a held version of design.json in the design's mutation.
-        Block states and other side documents keep their current contents."""
+        Published needs follow the restored tree. States keep their current contents."""
         ...
 
     def save(
@@ -199,7 +212,9 @@ class Designs(Need, Protocol):
         uid it was saved under. The op trace is kept in the design; with
         ``index_op_frames`` the records the new frames bound also point back
         to them. A workspace import passes False: it writes those records
-        itself, with the other host writes, before the design."""
+        itself, with the other host writes, before the design.
+        ``fills("publish_needs")`` says whether the save also publishes the
+        blocks’ own envelopes and ports as revisioned need documents."""
         ...
 
     def uses(self, kind: str, slug: str, *, tx: Tx | None = None) -> list[int]:
@@ -945,6 +960,7 @@ class Host:
     __slots__ = ()
 
     designs: Designs = _Unfilled("designs")  # type: ignore[assignment]
+    references: References = _Unfilled("references")  # type: ignore[assignment]
     history: History = _Unfilled("history")  # type: ignore[assignment]
     states: States = _Unfilled("states")  # type: ignore[assignment]
     records: Records = _Unfilled("records")  # type: ignore[assignment]

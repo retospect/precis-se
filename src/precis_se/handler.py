@@ -180,6 +180,7 @@ from precis_se.ops import (
     template_names,
 )
 from precis_se.pocket_realize import PocketRealizeRequest
+from precis_se.spatial_needs import implements_meta
 from precis_se.state_arg import resolve_state_arg
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -1114,6 +1115,8 @@ class SeHandler(Handler):
         )
         ttl = (title or slug).strip() or slug
         meta: dict[str, Any] = {"description": description}
+        if tree.implemented_needs:
+            meta["implements"] = implements_meta(tree)
         # The flatpack params home (build 3): a put that ran the op writes
         # the new params; a put that didn't keeps the existing record —
         # a replace doesn't mint panels, but the sheet job regenerates
@@ -1349,7 +1352,7 @@ class SeHandler(Handler):
         # se_simp job's bind, whichever committed first. A failing op
         # raises before anything is written and the tx rolls back.
         with host_of(self.store).designs.mutation(ref.id) as conn:
-            tree = host_of(self.store).designs.load(ref.id)
+            tree = host_of(self.store).designs.load(ref.id, tx=conn)
             tree.own_slug = str(ref.slug)
             tree.foreign = self._foreign_resolver()
             if "prefunits" in payload:
@@ -1370,6 +1373,10 @@ class SeHandler(Handler):
                     pending_jobs=pending_jobs,
                     flatpack_params=flatpack_params,
                 )
+                if any(op["op"] == "implements" for op in op_list):
+                    host_of(self.store).designs.merge_meta(
+                        ref.id, {"implements": implements_meta(tree)}, tx=conn
+                    )
                 if flatpack_params:
                     # meta['flatpack'] is a top-level merge, not a replace —
                     # the rest of the meta (description, …) is untouched.
@@ -1466,8 +1473,7 @@ class SeHandler(Handler):
         return Response(body="\n".join(lines))
 
     def _undo(self, ref: Any, op: dict[str, Any], *, turn: str | None) -> Response:
-        """Restore design.json and record the undo in the same unit. Block
-        states and other side documents are not restored."""
+        """Restore design.json, synchronize published needs and record the undo in one unit."""
         host = host_of(self.store)
         designs = host.designs
         menu = render_verb("get", "se", id=str(ref.slug), view="revisions")

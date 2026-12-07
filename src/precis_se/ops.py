@@ -449,6 +449,7 @@ StructureSceneResolver = Callable[[str], "BoundScene | None"]
 
 if TYPE_CHECKING:
     from precis.cad.dsl import FieldLoader
+    from precis_se.spatial_needs import TakenNeed
 
 #: Characters a block name may not contain: the region selectors
 #: (:mod:`precis_se.datums`) use ``/`` (``sites:``), ``@`` (``patch:``) and
@@ -824,6 +825,10 @@ class SeTree(Tree[SeBlock, ConnectSpec]):
     fields below this line are se's own extension over the shared
     :class:`~precis.blocktree.types.Tree`."""
 
+    #: Loaded from design metadata and current need documents, outside the tree snapshot.
+    implemented_needs: dict[str, TakenNeed] = field(
+        default_factory=dict, repr=False, compare=False
+    )
     #: named measures + tolerance relations (:mod:`precis_se.measures`),
     #: unordered — identity is ``(block, name)``.
     measures: list[MeasureSpec] = field(default_factory=list)
@@ -954,6 +959,13 @@ class SeTree(Tree[SeBlock, ConnectSpec]):
         # A tree whose keys and names diverged (a paste, a branch merge):
         # identity is the NODE, so hand back the key actually holding it.
         return next((k for k, v in self.blocks.items() if v is node), None)
+
+
+def pose_close(a: list[float], b: list[float]) -> bool:
+    """Component-wise SI pose tolerance shared with the workspace manifest diff."""
+    return len(a) == len(b) and all(
+        math.isclose(x, y, rel_tol=1e-9, abs_tol=1e-12) for x, y in zip(a, b)
+    )
 
 
 def compose_world_pose(tree: SeTree) -> None:

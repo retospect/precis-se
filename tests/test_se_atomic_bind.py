@@ -182,6 +182,7 @@ def test_the_store_aware_ops_are_in_the_roster_but_not_the_pure_table() -> None:
     part geometry it cuts the cavity from. ``enclosure_box`` likewise defers
     the two generated box/lid CAD saves until batch validation."""
     assert set(HANDLER_LEVEL_OPS) == {
+        "implements",
         "bind_structure",
         "unbind_structure",
         "generate",

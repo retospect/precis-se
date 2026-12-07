@@ -756,6 +756,8 @@ def test_a_design_is_one_document_beside_the_index() -> None:
     )
     assert documents.names() == [
         "designs/caster/design.json",
+        "designs/caster/needs/1.json",
+        "designs/caster/needs/2.json",
         "designs/caster/traces/op.json",
         "designs/index.json",
     ]
@@ -860,6 +862,10 @@ def test_a_retired_design_keeps_the_tree_it_had() -> None:
         ("write", dest + ".json"),
         ("write", dest + "/traces/op.json"),
         ("delete", "designs/caster/traces/op.json"),
+        ("write", dest + "/needs/1.json"),
+        ("delete", "designs/caster/needs/1.json"),
+        ("write", dest + "/needs/2.json"),
+        ("delete", "designs/caster/needs/2.json"),
         ("write", "designs/caster/design.json"),
     ]
     assert documents.read_json(dest + ".json") == {

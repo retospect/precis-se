@@ -509,7 +509,9 @@ def validate(
     sign-aware completeness rule (6): each ``(name, {block: [x, y, z]})``
     adds a case on top of the implicit ``'declared'`` case the stored
     ``objectives.force`` field makes."""
-    findings: list[ValidationIssue] = []
+    from precis_se import spatial_needs
+
+    findings = spatial_needs.findings(tree)
 
     # 1. dangling_connect (error) — an endpoint that no longer resolves
     # (defense in depth; ops.py's connect op gates this at write time).

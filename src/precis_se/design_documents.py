@@ -11,6 +11,11 @@ retired design keeps its last tree in ``retired_tree``. When a new design
 claims the slug the retired document moves to ``by-id/retired-<identity>.json``
 with ``slug_was`` recording the former slug.
 
+Each ordinary block with its own envelope publishes ``<slug>/needs/<uid>.json``
+beside the design, with its local bounding box and ports in metres. A design
+implementing it pins ``se/<slug>/needs/<uid>.json`` and its revision in
+``meta.implements``. The SQL store does not publish needs.
+
 Beside each design are its history, revisions, states and traces. Op traces
 live in ``traces/op.json`` and workspace runs in ``traces/runs/<n>.json``.
 On slug reuse the side documents move to ``by-id/retired-<identity>/``.
@@ -103,6 +108,7 @@ from precis_se import persist
 from precis_se.catalogue_documents import DocumentHexfold
 from precis_se.host import Described, Documents, Host, NotSetUp, host_of
 from precis_se.ops import OP_TRACE_ROOT, SeBlock, SeTree
+from precis_se.spatial_needs import load_implements, need_content
 
 INDEX_FORMAT: Final = "se-designs/2"
 DESIGN_FORMAT: Final = "se-design/2"
@@ -129,6 +135,7 @@ _FILLED: Final = frozenset(
         "mutation",
         "load",
         "save",
+        "publish_needs",
         "uses",
         "set_ray_digests",
         "keep_run",
@@ -206,6 +213,30 @@ class SeNamespace:
         )
 
 
+class DocumentReferences:
+    """Resolve public se paths against this store's design prefix."""
+
+    def __init__(self, documents: Documents, prefix: str) -> None:
+        self.documents = documents
+        self.prefix = prefix
+
+    def fills(self, *operations: str) -> bool:
+        return all(op == "read" for op in operations)
+
+    def read(self, path: str, revision: str | None = None) -> Document | None:
+        namespace, _, rest = path.partition("/")
+        if namespace != "se":
+            raise NotSetUp(
+                f"references to {namespace!r} are not available on this host"
+            )
+        if revision is not None and not self.documents.history:
+            return None
+        try:
+            return self.documents.read(f"{self.prefix}/{rest}", revision)
+        except DocumentMissing:
+            return None
+
+
 NAMESPACE = SeNamespace()
 
 
@@ -254,6 +285,7 @@ class _Mutation:
         self.op_record_updates: list[tuple[SeBlock, int]] = []
         self.reads: dict[str, Document | None] = {}
         self.writes: dict[str, Write] = {}
+        self.need_deletes: dict[str, Delete] = {}
         self.snapshots: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
 
     @property
@@ -283,6 +315,29 @@ class _Mutation:
     def stage(self, name: str, value: Any) -> None:
         found = self.read(name)
         self.writes[name] = Write(name, value, expect=found.revision if found else None)
+
+    def stage_needs(self, tree: SeTree) -> None:
+        """Reconcile against the first read so repeated saves publish only the final diff."""
+        prefix = f"{self.folder}/needs/"
+        existing = set() if self.creating else set(self.documents.names(prefix))
+        existing.update(name for name in self.writes if name.startswith(prefix))
+        self.need_deletes.clear()
+        for node in tree.blocks.values():
+            if node.template is not None or node.envelope is None:
+                continue
+            name = f"{prefix}{node.uid}.json"
+            existing.discard(name)
+            content = need_content(tree, node)
+            found = self.read(name)
+            if found is not None and found.json == content:
+                self.writes.pop(name, None)
+            else:
+                self.stage(name, content)
+        for name in sorted(existing):
+            self.writes.pop(name, None)
+            found = self.read(name)
+            if found is not None:
+                self.need_deletes[name] = Delete(name, expect=found.revision)
 
     def numbers(self, folder: str) -> list[int]:
         """Numbered JSON documents below the design, including staged writes."""
@@ -377,6 +432,7 @@ class _Mutation:
         # first, then the immutable saves, then the menu that names them.
         history = f"{self.folder}/history.json"
         changes.extend(write for name, write in self.writes.items() if name != history)
+        changes.extend(self.need_deletes.values())
         if history in self.writes:
             changes.append(self.writes[history])
         try:
@@ -408,6 +464,7 @@ class DocumentDesigns:
         self._host = host_of(host) if host is not None else None
         self.namespace = SeNamespace(prefix)
         self._prefix = self.namespace.prefix
+        self.references = DocumentReferences(documents, self._prefix)
         self._index_name = f"{self._prefix}/index.json"
         self._now = now if now is not None else lambda: datetime.now(UTC)
 
@@ -733,6 +790,7 @@ class DocumentDesigns:
         folder = f"{self._prefix}/{slug}/"
         names = self._documents.names(folder + "revisions/")
         names.extend(self._documents.names(folder + "traces/"))
+        names.extend(self._documents.names(folder + "needs/"))
         names.extend([folder + "history.json", folder + "states.json"])
         changes: list[Write | Delete] = []
         for name in names:
@@ -849,7 +907,12 @@ class DocumentDesigns:
     def load(self, ref_id: int, *, tx: Any = None) -> SeTree:
         """The live tree of a design. A design that is retired, or that is
         not there, has no live blocks, as with the SQL store."""
-        return self._tree(ref_id, self._body(ref_id, tx) or {}, tx=tx)
+        body = self._body(ref_id, tx) or {}
+        tree = self._tree(ref_id, body, tx=tx)
+        load_implements(
+            tree, (body.get("meta") or {}).get("implements") or [], self.references
+        )
+        return tree
 
     def restore(self, ref_id: int, state: str, *, tx: _Mutation) -> None:
         """Stage a Restore against the revision read on entry to the mutation."""
@@ -873,6 +936,7 @@ class DocumentDesigns:
         if body["identity"] != kept.body["identity"]:
             raise NotFound("that version belongs to a previous design with this slug")
         tx.kept = kept._replace(body=body)
+        tx.stage_needs(self._tree(ref_id, body, tx=tx))
         tx.restore_state = state
         tx.changed = True
 
@@ -951,6 +1015,19 @@ class DocumentDesigns:
                 )
             if not self._change(ref_id, unit, keep):
                 raise NotFound(f"se design {ref_id} not found")
+            if self._host is not None:
+                # A put or workspace save may hand us a freshly built tree.
+                # Resolve ports and field geometry as a loaded tree would.
+                persist.attach_catalog(self._tree_handle, tree)
+                persist.attach_boards(self._tree_handle, tree)
+                if tree.field_loader is None and any(
+                    (block.envelope or "").startswith("field:")
+                    for block in tree.blocks.values()
+                ):
+                    cad = self._host.cad
+                    if cad.fills("field_loader"):
+                        tree.field_loader = cad.field_loader()
+            unit.stage_needs(tree)
             if not tree.op_frames:
                 return
             name = f"{unit.folder}/traces/op.json"
@@ -1194,7 +1271,7 @@ def _uids(body: dict[str, Any]) -> dict[str, int]:
 
 
 class DocumentHost(Host):
-    """A host that keeps designs, history, states and the hexfold catalogue
+    """A host that reads se references and keeps designs, history, states and the hexfold catalogue
     as documents. Loaded trees use ``tree_host`` for their other needs when
     supplied. On its own this host keeps no structures, CAD designs or components."""
 
@@ -1216,6 +1293,7 @@ class DocumentHost(Host):
             prefix=prefix,
             now=now,
         )
+        self.references = self.designs.references
         self.history = DocumentHistory(self.designs)
         self.states = DocumentStates(self.designs)
         self.hexfold = DocumentHexfold(documents, prefix, self.designs._now)

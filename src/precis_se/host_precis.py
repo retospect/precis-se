@@ -11,7 +11,7 @@ With ``PRECIS_SE_DESIGNS=sql`` (the default), designs are rows of the
 ``se_*`` tables. :class:`_Designs` hands operations on those rows to
 :mod:`precis_se.persist`. :class:`_Hexfold` uses :mod:`precis_se.catalogue_sql`
 for the environment-keyed catalogue table. With ``PRECIS_SE_DESIGNS=documents``,
-designs, history, states and hexfold use the documents precis-mcp supplies
+designs, references, history, states and hexfold use the documents precis-mcp supplies
 through :func:`use_documents`. Every other need still uses precis-mcp.
 
 A few operations have no operation of the store behind them and are a
@@ -49,6 +49,7 @@ from precis_se.host import (
     Item,
     NotSetUp,
     Queued,
+    References,
     States,
     Turn,
     Tx,
@@ -129,7 +130,7 @@ class _Designs(_Need):
     }
 
     def _has(self, operation: str) -> bool:
-        if operation == "restore":
+        if operation in ("restore", "publish_needs"):
             return False
         if operation == "creation":
             return super()._has("creation") and super()._has("create")
@@ -1344,6 +1345,11 @@ class PrecisHost(Host):
     def designs(self) -> Designs:  # type: ignore[override]
         host = self._document_host()
         return host.designs if host is not None else _Designs(self.store)
+
+    @property
+    def references(self) -> References:  # type: ignore[override]
+        host = self._document_host()
+        return host.references if host is not None else super().references
 
     @property
     def history(self) -> History:  # type: ignore[override]

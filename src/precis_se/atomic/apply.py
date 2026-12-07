@@ -57,6 +57,7 @@ from precis_se.properties import pocket_spec
 from precis_se.properties.measurand import measurand_resolver
 from precis_se.realize import PendingRealize, finish_realize, prepare_realize
 from precis_se.simp_bridge import SimpRequest, prepare_simp
+from precis_se.spatial_needs import op_implements
 from precis_se.state_arg import resolve_state_arg
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -81,6 +82,7 @@ PendingJob = SimpRequest | ManufactureRequest | PocketRealizeRequest
 #: (gripe 334767: the roster used to come from ``known_ops()`` alone,
 #: silently omitting these from what was actually accepted).
 HANDLER_LEVEL_OPS = (
+    "implements",
     "bind_structure",
     "unbind_structure",
     "generate",
@@ -272,6 +274,9 @@ def apply_ops_with_atomic(
                 raise BadInput(
                     f"unknown op: {name!r}; known: {', '.join(sorted(roster))}"
                 )
+            if name == "implements":
+                op_implements(store, tree, op, design_slug)
+                continue
             if name == "bind_structure":
                 echoes.append(bind_structure(store, tree, op))
                 continue

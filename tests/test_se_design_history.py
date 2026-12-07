@@ -213,6 +213,8 @@ def test_undo_restores_the_document_and_records_the_target(backend):
         assert store.apply_calls == applies + 1
         assert store.log == [
             ("restore", path),
+            ("write", "designs/caster1/needs/1.json"),
+            ("write", "designs/caster1/needs/2.json"),
             ("write", "designs/caster1/revisions/3.json"),
             ("write", "designs/caster1/history.json"),
         ]

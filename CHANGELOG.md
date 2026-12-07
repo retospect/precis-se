@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Document-backed designs publish each block’s own envelope and ports as a
+need named by its uid. The `implements` edit op pins another design’s need
+by path and revision. The validate view reports changed or missing needs,
+assembled extents outside their bounds, and missing port positions.
+
 `precis_se.needs` declares what the kind needs where it runs: its documents
 (`Documents("se")`), five settings and one secret, in pcb's shape, until
 mcp-dispatch's mechanism for needs exists. Every setting the package reads is

@@ -83,12 +83,13 @@ mcp-dispatch's mechanism for needs exists. No other module reads the
 environment, and importing `precis_se.needs` loads the standard library alone
 (`tests/test_se_needs.py`).
 
-`precis_se.host` names what the package needs from outside itself. Its fourteen
-needs have 111 named operations.
+`precis_se.host` names what the package needs from outside itself. Its fifteen
+needs have 112 named operations.
 
 | Need | What it is | Operations |
 |---|---|---|
 | `designs` | the package's own designs: the record of a design, its tree, its workspace import runs, a unit of work on one design, bindings across designs and ray digests | 21 |
+| `references` | read a namespaced document at its current or a held revision | 1 |
 | `history` | revisions, checkpoints and branches of a design | 13 |
 | `states` | the states and transitions of a design's blocks, and its scenario | 13 |
 | `records` | things of other kinds, found by kind and slug or id | 10 |
@@ -109,8 +110,17 @@ Unset, empty and `sql` use the SQL adapters. With `documents`, precis-mcp
 supplies the se namespace's documents and numbered things by registering
 `precis_se.host_precis.use_documents(factory)`. `PrecisHost.documents()`
 calls the factory with the precis-mcp store. Until precis-mcp installs it,
-those four needs raise `NotSetUp` in document mode. Loaded trees use the
+those needs raise `NotSetUp` in document mode. Loaded trees use the
 same precis-mcp host for records, structures, cad and the other needs.
+
+The document setting also fills `references.read(path, revision=None)` for
+the se namespace. SQL leaves this need unfilled. An ordinary block’s
+`designs/<slug>/needs/<uid>.json` records its own envelope, local bounding
+box and effective ports in metres. A save publishes changed needs and removes
+obsolete ones in its design unit. They move with the other side documents
+when a retired design gives up its slug. The `implements` edit records the
+public path `se/<slug>/needs/<uid>.json` and revision in the implementing
+design’s metadata. Loads read each need live for the validator.
 
 Both design stores offer `designs.creation` and `designs.mutation`.
 The host opens the connections for job lane queries, checks a chat’s owner
@@ -277,8 +287,8 @@ that the handler already reserves for saves.
 
 The `undo` edit op stages a document-store `Restore` of `design.json`
 against the version read by the mutation. The same apply records the undo
-as a new save, so another undo can return to the state it replaced. Block
-states and other side documents keep their current values. The revisions
+as a new save, so another undo can return to the state it replaced. Published
+needs follow the restored tree. Block states keep their current values. The revisions
 view checks the store's held versions. Pre-port saves have no document
 state, and directory and SQL stores have no design version history.
 
