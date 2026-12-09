@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (9 Dec 2026)
+
+A design can live on the host's documents: a setting puts se's designs
+there, the host gives each design its number, and history, block states,
+the scenario, op traces and the hexfold catalogue are asked of the host.
+Jobs and models are asked of the host too, and `precis_se.needs` declares
+what the kind needs where it runs.
+
+Breaking: `design.json` is format `se-design/2` and carries a minted identity instead
+of the design's number; the load converter reads version 1 exports. A
+pcb-bound block reads pcb's published `profile.json` (precis-pcb 0.4) by
+reference instead of importing precis-pcb, and the `pcb` extra is gone.
+The `docstore` module is gone; the package requires `mcp-dispatch-store`
+0.2.
 
 PCB bindings record the published mechanical profile’s path and revision.
 Each load reads the current profile through the host’s `references` need.
@@ -66,7 +79,7 @@ slug moves its retired owner and history to an identity-based path. Branches
 record the parent path and revision. The new load converter reads version 1
 database exports and preserves the numbers of designs that still hold a slug.
 
-The document store now comes from `mcp-dispatch-store` 0.1.0. The `docstore`
+The document store now comes from `mcp-dispatch-store` (0.2). The `docstore`
 module was removed from `precis_se`. Import its names from `mcp_dispatch_store`.
 A directory store now raises `TimeoutError` after waiting 30 seconds for another writer.
 
