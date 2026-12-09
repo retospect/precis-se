@@ -41,8 +41,9 @@ dependencies = [
     # class. Same range as precis-mcp.
     "mcp-dispatch>=0.3.2,<0.4",
     # Designs are kept in named documents. This package provides the store
-    # that se used to carry in its own docstore module.
-    "mcp-dispatch-store>=0.1.0,<0.2",
+    # that se used to carry in its own docstore module. 0.2 keeps every
+    # name this package imports; it deprecates DirectoryStore (removed in 0.3).
+    "mcp-dispatch-store>=0.2.0,<0.3",
     "numpy>=1.24",
     "shapely>=2.0",
     # Lazy at every use site (clearance hulls, the SIMP bridge, kinematics).
