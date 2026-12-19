@@ -39,7 +39,7 @@ dependencies = [
     "hexfold>=0.3.6",
     # The call-form wrapper (`precis_se.mcpd.Se`) is an mcp-dispatch plugin
     # class. Same range as precis-mcp.
-    "mcp-dispatch>=0.3.2,<0.4",
+    "mcp-dispatch>=1.2.0,<2",
     # Designs are kept in named documents. This package provides the store
     # that se used to carry in its own docstore module. 0.2 keeps every
     # name this package imports; it deprecates DirectoryStore (removed in 0.3).
